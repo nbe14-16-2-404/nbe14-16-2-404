@@ -1,0 +1,173 @@
+# 🔤 어의없네
+
+> **"어의없게 지지 마세요"**
+> 봇과 끝말잇기하면 단어장이 저절로 쌓이는 어휘 게임
+
+프로그래머스 백엔드 데브코스 2차 팀 프로젝트 · 팀 **404** · 2026.12.17 ~ 2027.01.11
+
+## 소개
+
+"어이없네"를 "어의없네"로 쓰는 것처럼, 우리는 생각보다 단어 뜻을 정확히 모르고 지나칩니다.
+그런데 **어의(語義)** 는 "단어의 뜻"이라는 진짜 단어입니다.
+
+**어의없네**는 표준국어대사전으로 단어를 검증하는 **봇과 1:1 끝말잇기**를 하는 서비스입니다.
+상대를 기다릴 필요 없이 짧은 틈에도 바로 한 판 할 수 있고,
+게임에서 만난 단어는 뜻과 함께 단어장에 자동으로 쌓여 놀다 보면 어휘력이 늘어 있습니다.
+
+### 차별점
+- **대결 = 학습**: 대전에서 만난 단어가 단어장에 자동으로 저장됩니다.
+- **대기 없는 대전**: 상대를 기다리지 않고 봇과 바로 시작합니다.
+- **표준 사전 기반 검증**: 국립국어원 사전으로 검증해서 "이게 단어야?" 논쟁이 없습니다.
+
+## 주요 기능 (MVP)
+
+| 기능 | 설명 | 게스트 | 회원 |
+|---|---|:---:|:---:|
+| 단어 대전 | 봇과 끝말잇기 시작·기권, 단어 제출 → 규칙·사전 검증 → 봇 응답, 승패 판정 | ✅ | ✅ |
+| 단어장 | 대전 단어 자동 저장, 조회·추가·삭제, 암기 상태 변경 | ❌ | ✅ |
+| 전적 / 랭킹 | 내 전적·승률 조회, 전체 회원 랭킹 | ❌ | ✅ |
+
+> 로그인 없이 **게스트**로 바로 플레이할 수 있습니다. 단, 게스트 게임은 전적·단어장에 저장되지 않고 랭킹에 반영되지 않습니다.
+> 로그인: 아이디/비밀번호, 소셜 로그인 (카카오·구글·네이버)
+
+### 끝말잇기 규칙
+- 앞 단어의 끝 글자로 시작해야 합니다.
+- 두 글자 이상의 **명사**만 인정합니다. (표준국어대사전 기준)
+- 이미 나온 단어는 다시 쓸 수 없습니다.
+- 단어를 잇지 못하거나 기권하면 패배합니다.
+
+### 이번 범위에서 제외한 기능
+실시간 사람 대전 · 단어 퀴즈 · 다국어 지원 · 모바일 앱 (반응형 웹으로 대체)
+
+## 기술 스택
+
+| 구분 | 기술 |
+|---|---|
+| Backend | Java 25, Spring Boot 4.2, Spring Security, JWT(jjwt), OAuth2 (카카오·구글·네이버), Spring Data JPA |
+| Database | H2 (개발·테스트) |
+| API 문서 | springdoc-openapi (Swagger UI) |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, openapi-fetch |
+| 외부 API | 국립국어원 표준국어대사전 Open API |
+
+## 프로젝트 구조
+
+```
+.
+├── back/    # Spring Boot API 서버 (localhost:8080)
+└── front/   # Next.js 웹 클라이언트 (localhost:3000)
+```
+
+## 실행 방법
+
+### 사전 준비
+- JDK 25
+- Node.js 26.13.1, pnpm 12.21.0 (`front/.node-version` 참고)
+
+### 1. 환경 변수 파일 만들기 (최초 1회, 필수)
+
+비밀값(JWT 키, 소셜 로그인 키)은 Git에 올리지 않고 `back/.env`에 따로 보관합니다.
+`.env`가 없으면 **서버 실행과 테스트가 모두 실패**합니다.
+
+```sh
+cd back
+cp .env.default .env
+```
+
+`back/.env`를 열어 `NEED_TO_SET` 값을 채웁니다.
+
+- `CUSTOM__JWT__SECRET_KEY`: 충분히 긴 랜덤 문자열 (예: `openssl rand -hex 48`의 결과)
+- 소셜 로그인 키: 팀 비공개 채널에서 공유받습니다. 비워 두면 아이디/비밀번호 로그인만 동작합니다.
+
+> ⚠️ `back/.env`는 절대 커밋하지 마세요. 이 리포는 Public입니다.
+> `front/.env`는 공개돼도 되는 값(`NEXT_PUBLIC_*`)만 넣는 파일입니다. 비밀값을 넣지 마세요.
+
+### 2. 백엔드 실행
+
+```sh
+cd back
+./gradlew bootRun        # Windows: gradlew.bat bootRun
+```
+
+| 주소 | 설명 |
+|---|---|
+| http://localhost:8080/swagger-ui/index.html | Swagger API 문서 |
+| http://localhost:8080/h2-console | H2 DB 콘솔 (JDBC URL: `jdbc:h2:./db_dev`, user: `sa`) |
+
+개발 환경에서는 테스트 계정이 자동으로 생성됩니다. (`NotProdInitData`)
+
+| 아이디 | 비밀번호 | 권한 |
+|---|---|---|
+| `admin` | `1234` | 관리자 |
+| `user1` ~ `user3` | `1234` | 일반 회원 |
+
+### 3. 프론트엔드 실행
+
+```sh
+cd front
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+http://localhost:3000 에서 확인합니다.
+
+### 4. 테스트
+
+```sh
+cd back
+./gradlew test
+```
+
+### API 타입 갱신 (백엔드 API를 바꾼 경우)
+
+프론트의 API 타입(`front/src/global/backend/apiV1/schema.d.ts`)은 Swagger 문서에서 자동 생성합니다.
+백엔드를 실행한 상태에서 아래 명령을 실행하세요. 이 파일은 직접 수정하지 않습니다.
+
+```sh
+cd front
+pnpm dlx openapi-typescript http://localhost:8080/v3/api-docs \
+  --properties-required-by-default \
+  -o src/global/backend/apiV1/schema.d.ts
+```
+
+## 협업 규칙
+
+### 브랜치 전략
+
+```
+main  ← 발표·배포용. 마일스톤마다 dev에서 병합
+ └ dev  ← 개발 통합 브랜치 (기본 브랜치, PR 대상)
+    └ feature/#이슈번호-기능명   예) feature/#3-bot-game
+```
+
+- `main`, `dev`에는 직접 push할 수 없습니다. **반드시 PR**로 병합합니다.
+- PR은 **팀원 1명 이상 승인** 후 병합합니다.
+
+### 작업 흐름
+
+```sh
+git switch dev && git pull                 # 1. 최신 dev 받기
+git switch -c feature/#3-bot-game          # 2. 기능 브랜치 만들기
+# ... 작업 & 커밋 ...
+git push -u origin feature/#3-bot-game     # 3. 원격에 올리기
+# 4. GitHub에서 PR 생성 (base: dev) → 리뷰 승인 → Merge
+```
+
+### 커밋 메시지
+
+`타입: 내용` 형식으로 작성합니다.
+
+| 타입 | 용도 |
+|---|---|
+| `feat` | 새 기능 |
+| `fix` | 버그 수정 |
+| `refactor` | 동작 변경 없는 코드 개선 |
+| `test` | 테스트 추가·수정 |
+| `docs` | 문서 |
+| `chore` | 빌드, 설정 등 기타 |
+
+예) `feat: 봇 응답 단어 선택 로직 추가`
+
+## 참고
+
+- 인증·인가 기반 코드: [강사님 스타터키트 (p-14184)](https://www.slog.gg/p/14184)
+- [국립국어원 표준국어대사전 Open API](https://stdict.korean.go.kr/openapi/openApiInfo.do)

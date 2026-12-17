@@ -71,6 +71,8 @@ logging:
     com.back: DEBUG
     org.springframework.transaction.interceptor: TRACE
 custom:
+  site:
+    cookieDomain: localhost
   jwt:
     secretKey: ${CUSTOM__JWT__SECRET_KEY}
   accessToken:
