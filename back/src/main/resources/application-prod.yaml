@@ -1,0 +1,30 @@
+server:
+  # Render는 PORT 환경변수로 포트를 지정한다.
+  port: ${PORT:8080}
+spring:
+  output:
+    ansi:
+      enabled: never
+  datasource:
+    # TODO(팀): 운영 DB 확정 전까지 인메모리 H2. 재배포·재시작하면 데이터가 초기화된다.
+    url: jdbc:h2:mem:db_prod
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  h2:
+    console:
+      enabled: false
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+        highlight_sql: false
+        use_sql_comments: false
+logging:
+  level:
+    com.back: INFO
+    org.springframework.transaction.interceptor: INFO
+custom:
+  site:
+    cookieDomain: ""

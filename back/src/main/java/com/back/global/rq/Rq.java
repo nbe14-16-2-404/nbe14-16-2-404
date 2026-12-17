@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,10 @@ public class Rq {
     private final HttpServletRequest req;
     private final HttpServletResponse resp;
     private final MemberService memberService;
+
+    // 비어 있으면 Domain 속성을 넣지 않아, 응답한 호스트에만 쿠키가 붙는다. (운영)
+    @Value("${custom.site.cookieDomain:}")
+    private String cookieDomain;
 
     public Member getActor() {
         return Optional.ofNullable(
@@ -77,7 +82,7 @@ public class Rq {
         Cookie cookie = new Cookie(name, value);
         cookie.setPath("/");
         cookie.setHttpOnly(true);
-        cookie.setDomain("localhost");
+        if (!cookieDomain.isBlank()) cookie.setDomain(cookieDomain);
         cookie.setSecure(true);
         cookie.setAttribute("SameSite", "Strict");
 
