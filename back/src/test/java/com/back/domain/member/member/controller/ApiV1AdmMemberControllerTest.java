@@ -119,4 +119,42 @@ public class ApiV1AdmMemberControllerTest {
                 .andExpect(jsonPath("$.resultCode").value("403-1"))
                 .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
     }
+
+    @Test
+    @DisplayName("다건조회, 관리자의 accessToken만으로 인증")
+    void t5() throws Exception {
+        Member admin = memberService.findByUsername("admin").get();
+        String accessToken = memberService.genAccessToken(admin);
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/adm/members")
+                                .header("Authorization", "Bearer wrong-api-key " + accessToken)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1AdmMemberController.class))
+                .andExpect(handler().methodName("getItems"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("다건조회, 일반 회원의 accessToken으로는 권한 없음")
+    void t6() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        String accessToken = memberService.genAccessToken(user1);
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/adm/members")
+                                .header("Authorization", "Bearer wrong-api-key " + accessToken)
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"))
+                .andExpect(jsonPath("$.msg").value("권한이 없습니다."));
+    }
 }

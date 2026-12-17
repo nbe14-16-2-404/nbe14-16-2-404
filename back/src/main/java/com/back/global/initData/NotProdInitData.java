@@ -1,6 +1,7 @@
 package com.back.global.initData;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.entity.MemberRole;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.app.CustomConfigProperties;
 import lombok.RequiredArgsConstructor;
@@ -48,9 +49,11 @@ public class NotProdInitData {
 
         Member memberSystem = memberService.join("system", "1234", "시스템");
         memberSystem.modifyApiKey(memberSystem.getUsername());
+        memberSystem.changeRole(MemberRole.ADMIN);
 
         Member memberAdmin = memberService.join("admin", "1234", "관리자");
         memberAdmin.modifyApiKey(memberAdmin.getUsername());
+        memberAdmin.changeRole(MemberRole.ADMIN);
 
         Member memberUser1 = memberService.join("user1", "1234", "유저1");
         memberUser1.modifyApiKey(memberUser1.getUsername());

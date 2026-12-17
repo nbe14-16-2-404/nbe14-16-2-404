@@ -19,11 +19,12 @@ public class AuthTokenService {
         long id = member.getId();
         String username = member.getUsername();
         String name = member.getName();
+        String role = member.getRole().name();
 
         return Ut.jwt.toString(
                 secret,
                 expireSeconds,
-                Map.of("id", id, "username", username, "name", name)
+                Map.of("id", id, "username", username, "name", name, "role", role)
         );
     }
 
@@ -36,6 +37,9 @@ public class AuthTokenService {
         String username = (String) parsedPayload.get("username");
         String name = (String) parsedPayload.get("name");
 
-        return Map.of("id", id, "username", username, "name", name);
+        // role이 없는 토큰(role 추가 전에 발급된 토큰)은 유효하지 않은 것으로 보고 apiKey로 재발급받게 한다.
+        if (!(parsedPayload.get("role") instanceof String role)) return null;
+
+        return Map.of("id", id, "username", username, "name", name, "role", role);
     }
 }
