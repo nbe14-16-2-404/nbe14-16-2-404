@@ -2,17 +2,26 @@ package com.back.standard.dto;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@ActiveProfiles("test")
+@SpringBootTest
 public class PageDtoTest {
+    // 실제 API 응답에 쓰는 Spring의 매퍼. 전역 Jackson 설정이 바뀌어도 그대로 반영된다.
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @Test
     @DisplayName("Spring Page(0부터)를 PageDto(1부터)로 변환한다")
     void t1() {
@@ -46,7 +55,7 @@ public class PageDtoTest {
     void t3() {
         Page<String> page = new PageImpl<>(List.of("a"), PageRequest.of(0, 20), 1);
 
-        JsonNode json = JsonMapper.builder().build().valueToTree(new PageDto<>(page));
+        JsonNode json = objectMapper.valueToTree(new PageDto<>(page));
 
         assertThat(json.get("content").get(0).asString()).isEqualTo("a");
         assertThat(json.get("pageable").get("pageNumber").asInt()).isEqualTo(1);
