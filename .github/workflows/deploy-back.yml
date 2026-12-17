@@ -1,0 +1,59 @@
+name: Deploy Back
+
+# main에 백엔드 변경이 푸시되면 테스트를 돌리고, 통과하면 Render에 배포한다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "back/**"
+      - ".github/workflows/deploy-back.yml"
+  workflow_dispatch: # Actions 탭에서 수동 실행
+
+concurrency:
+  group: deploy-back
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: back
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test
+        # CI 전용 더미 값. 실제 비밀값이 아니다.
+        env:
+          CUSTOM__JWT__SECRET_KEY: ci-only-dummy-jwt-secret-key-0123456789abcdef0123456789abcdef
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_ID: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_SECRET: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_ID: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_SECRET: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_ID: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_SECRET: ci-dummy
+        run: |
+          chmod +x gradlew
+          ./gradlew test --no-daemon
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL 시크릿이 없습니다. (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+          echo "Render 배포를 요청했습니다. 진행 상황은 Render 대시보드에서 확인하세요."
