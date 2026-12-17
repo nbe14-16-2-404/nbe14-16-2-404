@@ -1,9 +1,14 @@
-# 🔤 어의없네
+# 어의없네
 
 > **"어의없게 지지 마세요"**
 > 봇과 끝말잇기하면 단어장이 저절로 쌓이는 어휘 게임
 
 프로그래머스 백엔드 데브코스 2차 팀 프로젝트 · 팀 **404** · 2026.12.17 ~ 2027.01.11
+
+| 구분 | 배포 주소 |
+|---|---|
+| FE (Vercel) | https://nbe14-16-2-404.vercel.app |
+| BE (Render) | https://eouieopne-back.onrender.com |
 
 ## 소개
 
@@ -44,10 +49,11 @@
 | 구분 | 기술 |
 |---|---|
 | Backend | Java 25, Spring Boot 4.2, Spring Security, JWT(jjwt), OAuth2 (카카오·구글·네이버), Spring Data JPA |
-| Database | H2 (개발·테스트) |
+| Database | H2 (개발·테스트), PostgreSQL – Supabase (운영) |
 | API 문서 | springdoc-openapi (Swagger UI) |
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, openapi-fetch |
 | 외부 API | 국립국어원 표준국어대사전 Open API |
+| Deploy | Render (BE), Vercel (FE), GitHub Actions (CI/CD) |
 
 ## 프로젝트 구조
 
@@ -167,7 +173,10 @@ git push -u origin feature/#3-bot-game     # 3. 원격에 올리기
 
 예) `feat: 봇 응답 단어 선택 로직 추가`
 
+> Jira 티켓과 연결하려면 브랜치명·커밋 메시지·PR 제목 중 한 곳에 이슈 키(예: `WORD-1`)를 넣습니다.
+> PR을 열면 티켓이 "진행 중"으로, 병합하면 "완료"로 자동 이동합니다.
+
 ## 참고
 
 - 인증·인가 기반 코드: [강사님 스타터키트 (p-14184)](https://www.slog.gg/p/14184)
-- [국립국어원 표준국어대사전 Open API](https://stdict.korean.go.kr/openapi/openApiInfo.do)
+- [국립국어원 표준국어대사전 Open API](https://kdict.korean.go.kr/standard/openapi/openApiInfo.do)

@@ -8,7 +8,9 @@ spring:
   datasource:
     # Supabase Postgres. 값은 Render Secret File(.env)에서 읽는다.
     # Render는 IPv4만 지원하므로 Direct 연결이 아닌 Session pooler 주소를 쓴다.
-    #   DB_URL=jdbc:postgresql://aws-1-<리전>.pooler.supabase.com:5432/postgres?sslmode=require
+    # 호스트는 프로젝트 리전마다 다르니 Supabase → Connect → Session pooler에서 그대로 복사한다.
+    # 호스트와 ref가 다른 프로젝트 것이면 "tenant/user ... not found"로 기동에 실패한다.
+    #   DB_URL=jdbc:postgresql://aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require
     #   DB_USERNAME=postgres.<프로젝트 ref>
     url: ${DB_URL}
     username: ${DB_USERNAME}
