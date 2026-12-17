@@ -39,7 +39,7 @@ public class ApiV1AdmMemberController {
     @Transactional(readOnly = true)
     @Operation(summary = "단건 조회")
     public MemberWithUsernameDto getItem(
-            @PathVariable int id
+            @PathVariable long id
     ) {
         Member member = memberService.findById(id).get();
 

@@ -25,7 +25,7 @@ public class Member extends BaseEntity {
     private String apiKey;
     private String profileImgUrl;
 
-    public Member(int id, String username, String nickname) {
+    public Member(long id, String username, String nickname) {
         setId(id);
         this.username = username;
         this.nickname = nickname;

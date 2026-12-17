@@ -155,12 +155,12 @@ export interface components {
             nickname: string;
         };
         MemberDto: {
-            /** Format: int32 */
+            /** Format: int64 */
             id: number;
             /** Format: date-time */
-            createDate: string;
+            createdAt: string;
             /** Format: date-time */
-            modifyDate: string;
+            modifiedAt: string;
             name: string;
             isAdmin: boolean;
             profileImgUrl: string;
@@ -185,12 +185,12 @@ export interface components {
             data: components["schemas"]["MemberLoginResBody"];
         };
         MemberWithUsernameDto: {
-            /** Format: int32 */
+            /** Format: int64 */
             id: number;
             /** Format: date-time */
-            createDate: string;
+            createdAt: string;
             /** Format: date-time */
-            modifyDate: string;
+            modifiedAt: string;
             name: string;
             isAdmin: boolean;
             profileImgUrl: string;

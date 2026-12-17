@@ -93,7 +93,7 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
             Map<String, Object> payload = memberService.payload(accessToken);
 
             if (payload != null) {
-                int id = (int) payload.get("id");
+                long id = ((Number) payload.get("id")).longValue();
                 String username = (String) payload.get("username");
                 String name = (String) payload.get("name");
                 member = new Member(id, username, name);

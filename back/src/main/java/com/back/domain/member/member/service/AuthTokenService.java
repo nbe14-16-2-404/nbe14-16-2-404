@@ -32,7 +32,7 @@ public class AuthTokenService {
 
         if (parsedPayload == null) return null;
 
-        int id = (int) parsedPayload.get("id");
+        long id = ((Number) parsedPayload.get("id")).longValue();
         String username = (String) parsedPayload.get("username");
         String name = (String) parsedPayload.get("name");
 
