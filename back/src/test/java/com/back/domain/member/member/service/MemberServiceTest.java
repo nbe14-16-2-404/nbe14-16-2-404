@@ -7,10 +7,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -49,5 +51,38 @@ public class MemberServiceTest {
         assertThat(member.getAuthorities())
                 .extracting("authority")
                 .containsExactly("ROLE_ADMIN");
+    }
+
+    @Test
+    @DisplayName("소셜 로그인으로 처음 들어온 회원은 provider와 providerId가 저장된다.")
+    void t4() {
+        Member member = memberService
+                .modifyOrJoin("KAKAO__12345", "", "카카오 회원", null, MemberProvider.KAKAO, "12345")
+                .data();
+
+        assertThat(member.getRole()).isEqualTo(MemberRole.USER);
+        assertThat(member.getProvider()).isEqualTo(MemberProvider.KAKAO);
+        assertThat(member.getProviderId()).isEqualTo("12345");
+        assertThat(member.getPassword()).isNull();
+    }
+
+    @Test
+    @DisplayName("소셜 로그인 샘플 계정은 username에 맞는 provider와 providerId를 가진다.")
+    void t5() {
+        Member member = memberService.findByUsername("KAKAO__sample1").get();
+
+        assertThat(member.getProvider()).isEqualTo(MemberProvider.KAKAO);
+        assertThat(member.getProviderId()).isEqualTo("sample1");
+    }
+
+    @Test
+    @DisplayName("같은 provider와 providerId를 가진 회원은 중복 저장되지 않는다.")
+    void t6() {
+        memberService.join("KAKAO__12345", null, "카카오 회원", null, MemberProvider.KAKAO, "12345");
+
+        assertThatThrownBy(() ->
+                memberService.join("other-username", null, "다른 회원", null, MemberProvider.KAKAO, "12345")
+        )
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

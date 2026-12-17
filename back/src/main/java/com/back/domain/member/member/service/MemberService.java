@@ -1,6 +1,7 @@
 package com.back.domain.member.member.service;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.entity.MemberProvider;
 import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import com.back.global.rsData.RsData;
@@ -29,6 +30,17 @@ public class MemberService {
     }
 
     public Member join(String username, String password, String nickname, String profileImgUrl) {
+        return join(username, password, nickname, profileImgUrl, MemberProvider.LOCAL, null);
+    }
+
+    public Member join(
+            String username,
+            String password,
+            String nickname,
+            String profileImgUrl,
+            MemberProvider provider,
+            String providerId
+    ) {
         findByUsername(username)
                 .ifPresent(_ -> {
                     throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
@@ -36,7 +48,7 @@ public class MemberService {
 
         password = (password != null && !password.isBlank()) ? passwordEncoder.encode(password) : null;
 
-        Member member = new Member(username, password, nickname, profileImgUrl);
+        Member member = new Member(username, password, nickname, profileImgUrl, provider, providerId);
 
         return memberRepository.save(member);
     }
@@ -70,11 +82,19 @@ public class MemberService {
         return memberRepository.findAll();
     }
 
-    public RsData<Member> modifyOrJoin(String username, String password, String nickname, String profileImgUrl) {
+    // 소셜 로그인 회원을 가입시키거나, 이미 있으면 닉네임·프로필 이미지를 갱신한다.
+    public RsData<Member> modifyOrJoin(
+            String username,
+            String password,
+            String nickname,
+            String profileImgUrl,
+            MemberProvider provider,
+            String providerId
+    ) {
         Member member = findByUsername(username).orElse(null);
 
         if (member == null) {
-            member = join(username, password, nickname, profileImgUrl);
+            member = join(username, password, nickname, profileImgUrl, provider, providerId);
             return new RsData<>("201-1", "회원가입이 완료되었습니다.", member);
         }
 
