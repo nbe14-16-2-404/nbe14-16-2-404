@@ -5,7 +5,10 @@ server:
         strategy: web-server
 spring:
   config:
-    import: optional:file:.env[.properties]
+    import:
+      - optional:file:.env[.properties]
+      # Render Secret Files로 올린 .env (운영)
+      - optional:file:/etc/secrets/.env[.properties]
   application:
     name: back
   profiles:
