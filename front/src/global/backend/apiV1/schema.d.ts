@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/api/v1/vocabularies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 단어장 목록
+         * @description 최근 저장 순. isMemorized·kw(단어 이름 포함 검색)는 선택.
+         */
+        get: operations["getItems"];
+        put?: never;
+        /**
+         * 단어장에 추가
+         * @description 이미 있는 단어면 409-2
+         */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members": {
         parameters: {
             query?: never;
@@ -38,6 +62,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vocabularies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 단어장에서 삭제
+         * @description 본인 단어장 항목이 아니면 403-2
+         */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        /**
+         * 암기 상태 변경
+         * @description 본인 단어장 항목이 아니면 403-2
+         */
+        patch: operations["modify"];
+        trace?: never;
+    };
     "/session": {
         parameters: {
             query?: never;
@@ -47,6 +95,23 @@ export interface paths {
         };
         /** 세션 확인 */
         get: operations["session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 단어 검색 (임시) */
+        get: operations["search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -80,7 +145,7 @@ export interface paths {
             cookie?: never;
         };
         /** 다건 조회 */
-        get: operations["getItems"];
+        get: operations["getItems_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -149,6 +214,30 @@ export interface components {
             msg: string;
             data: unknown;
         };
+        VocabularyCreateReqBody: {
+            /** Format: int64 */
+            wordId: number;
+        };
+        RsDataVocabularyDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["VocabularyDto"];
+        };
+        VocabularyDto: {
+            /** Format: int64 */
+            id: number;
+            word: components["schemas"]["WordDto"];
+            isMemorized: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        WordDto: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            meaning: string;
+            partOfSpeech: string;
+        };
         MemberJoinReqBody: {
             username: string;
             password: string;
@@ -182,6 +271,33 @@ export interface components {
             msg: string;
             data: components["schemas"]["MemberLoginResBody"];
         };
+        VocabularyModifyReqBody: {
+            isMemorized: boolean;
+        };
+        RsDataListWordDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["WordDto"][];
+        };
+        PageDtoVocabularyDto: {
+            content: components["schemas"]["VocabularyDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        PageableDto: {
+            /** Format: int32 */
+            pageNumber: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
+        };
+        RsDataPageDtoVocabularyDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoVocabularyDto"];
+        };
         MemberWithUsernameDto: {
             /** Format: int64 */
             id: number;
@@ -203,6 +319,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getItems: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                isMemorized?: boolean;
+                kw?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyCreateReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     join: {
         parameters: {
             query?: never;
@@ -269,6 +452,72 @@ export interface operations {
             };
         };
     };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    modify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyModifyReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     session: {
         parameters: {
             query?: never;
@@ -287,6 +536,37 @@ export interface operations {
                     "application/json;charset=UTF-8": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: {
+                kw?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListWordDto"];
                 };
             };
             /** @description Bad Request */
@@ -329,7 +609,7 @@ export interface operations {
             };
         };
     };
-    getItems: {
+    getItems_1: {
         parameters: {
             query?: never;
             header?: never;
