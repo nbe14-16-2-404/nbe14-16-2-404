@@ -1,11 +1,12 @@
 name: CI Front
 
-# dev·main으로 가는 모든 PR에서 프론트를 검사한다. 배포는 Vercel이 Git 연동으로 직접 한다.
-# paths 필터를 두지 않는 이유: 필터로 워크플로가 건너뛰어지면 체크가 아예 보고되지 않아,
-# Ruleset의 필수 체크(Require status checks)로 걸었을 때 PR이 "대기 중"으로 멈춘다.
+# dev·main으로 가는 PR에 프론트 변경이 있으면 검사한다. 배포는 Vercel이 Git 연동으로 직접 한다.
 on:
   pull_request:
     branches: [dev, main]
+    paths:
+      - "front/**"
+      - ".github/workflows/ci-front.yml"
   workflow_dispatch: # Actions 탭에서 수동 실행
 
 concurrency:
