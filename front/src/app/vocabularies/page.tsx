@@ -1,0 +1,173 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import {
+  deleteVocabulary,
+  getVocabularies,
+  modifyVocabulary,
+} from "@/domain/vocabulary/api";
+import Pagination from "@/domain/vocabulary/components/Pagination";
+import VocabularyAddForm from "@/domain/vocabulary/components/VocabularyAddForm";
+import VocabularyItem from "@/domain/vocabulary/components/VocabularyItem";
+import type { PageDto, VocabularyDto } from "@/domain/vocabulary/types";
+import withLogin from "@/global/auth/hoc/withLogin";
+
+const PAGE_SIZE = 10;
+
+type Filter = "all" | "notMemorized" | "memorized";
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "전체" },
+  { value: "notMemorized", label: "안 외움" },
+  { value: "memorized", label: "외움" },
+];
+
+const toIsMemorized = (filter: Filter) =>
+  filter === "all" ? undefined : filter === "memorized";
+
+export default withLogin(function Page() {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [page, setPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [pageDto, setPageDto] = useState<PageDto<VocabularyDto> | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+
+    const load = async () => {
+      const res = await getVocabularies({
+        page,
+        pageSize: PAGE_SIZE,
+        isMemorized: toIsMemorized(filter),
+      });
+      if (ignore) return;
+
+      if (res.error) {
+        setErrorMsg(res.error.msg);
+        return;
+      }
+
+      setErrorMsg("");
+      setPageDto(res.data);
+    };
+
+    load();
+
+    return () => {
+      ignore = true;
+    };
+  }, [filter, page, reloadKey]);
+
+  const reload = () => setReloadKey((k) => k + 1);
+
+  const changeFilter = (next: Filter) => {
+    setFilter(next);
+    setPage(1);
+  };
+
+  const toggleMemorized = async (vocabulary: VocabularyDto) => {
+    setBusyId(vocabulary.id);
+    const res = await modifyVocabulary(vocabulary.id, !vocabulary.isMemorized);
+    setBusyId(null);
+
+    if (res.error) {
+      alert(res.error.msg);
+      return;
+    }
+
+    reload();
+  };
+
+  const remove = async (vocabulary: VocabularyDto) => {
+    if (!confirm(`'${vocabulary.word.name}'을(를) 단어장에서 삭제할까요?`))
+      return;
+
+    setBusyId(vocabulary.id);
+    const res = await deleteVocabulary(vocabulary.id);
+    setBusyId(null);
+
+    if (res.error) {
+      alert(res.error.msg);
+      return;
+    }
+
+    // 현재 페이지의 마지막 항목을 지웠으면 앞 페이지로 이동
+    if (pageDto?.content.length === 1 && page > 1) {
+      setPage(page - 1);
+      return;
+    }
+
+    reload();
+  };
+
+  return (
+    <div className="w-full max-w-xl mx-auto p-4 flex flex-col gap-4">
+      <div className="flex items-baseline justify-between">
+        <h1 className="text-xl font-bold">내 단어장</h1>
+        {pageDto && (
+          <span className="text-sm text-gray-500">
+            {pageDto.pageable.totalElements}개
+          </span>
+        )}
+      </div>
+
+      <VocabularyAddForm onAdded={reload} />
+
+      <div className="flex gap-2" role="tablist">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            role="tab"
+            aria-selected={filter === f.value}
+            onClick={() => changeFilter(f.value)}
+            className={`px-3 py-1 rounded-full border text-sm ${
+              filter === f.value
+                ? "bg-gray-800 text-white border-gray-800"
+                : "hover:bg-gray-100"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {errorMsg && <p className="text-red-600">{errorMsg}</p>}
+
+      {!pageDto && !errorMsg && <p className="text-gray-500">불러오는 중</p>}
+
+      {pageDto && pageDto.content.length === 0 && (
+        <p className="py-10 text-center text-gray-500">
+          {filter === "all"
+            ? "아직 저장한 단어가 없어요. 대전에서 만난 단어를 저장해 보세요."
+            : "해당하는 단어가 없어요."}
+        </p>
+      )}
+
+      {pageDto && pageDto.content.length > 0 && (
+        <ul className="border rounded divide-y">
+          {pageDto.content.map((vocabulary) => (
+            <VocabularyItem
+              key={vocabulary.id}
+              vocabulary={vocabulary}
+              disabled={busyId === vocabulary.id}
+              onToggleMemorized={toggleMemorized}
+              onDelete={remove}
+            />
+          ))}
+        </ul>
+      )}
+
+      {pageDto && (
+        <Pagination
+          page={page}
+          totalPages={pageDto.pageable.totalPages}
+          onChange={setPage}
+        />
+      )}
+    </div>
+  );
+});
