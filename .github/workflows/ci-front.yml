@@ -1,0 +1,49 @@
+name: CI Front
+
+# dev·main으로 가는 PR에 프론트 변경이 있으면 검사한다. 배포는 Vercel이 Git 연동으로 직접 한다.
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "front/**"
+      - ".github/workflows/ci-front.yml"
+  workflow_dispatch: # Actions 탭에서 수동 실행
+
+concurrency:
+  group: ci-front-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: front
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm 버전은 front/package.json의 packageManager를 따른다.
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: front/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: front/.node-version
+          cache: pnpm
+          cache-dependency-path: front/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm exec prettier --check .
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
