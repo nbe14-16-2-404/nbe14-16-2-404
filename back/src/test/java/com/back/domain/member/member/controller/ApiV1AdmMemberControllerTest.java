@@ -52,8 +52,8 @@ public class ApiV1AdmMemberControllerTest {
             Member member = members.get(i);
             resultActions
                     .andExpect(jsonPath("$[%d].id".formatted(i)).value(member.getId()))
-                    .andExpect(jsonPath("$[%d].createDate".formatted(i)).value(Matchers.startsWith(member.getCreateDate().toString().substring(0, 20))))
-                    .andExpect(jsonPath("$[%d].modifyDate".formatted(i)).value(Matchers.startsWith(member.getModifyDate().toString().substring(0, 20))))
+                    .andExpect(jsonPath("$[%d].createdAt".formatted(i)).value(Matchers.startsWith(member.getCreatedAt().toString().substring(0, 20))))
+                    .andExpect(jsonPath("$[%d].modifiedAt".formatted(i)).value(Matchers.startsWith(member.getModifiedAt().toString().substring(0, 20))))
                     .andExpect(jsonPath("$[%d].name".formatted(i)).value(member.getName()))
                     .andExpect(jsonPath("$[%d].username".formatted(i)).value(member.getUsername()))
                     .andExpect(jsonPath("$[%d].isAdmin".formatted(i)).value(member.isAdmin()));
@@ -80,7 +80,7 @@ public class ApiV1AdmMemberControllerTest {
     @DisplayName("단건조회")
     @WithUserDetails("admin")
     void t2() throws Exception {
-        int id = 1;
+        long id = 1;
 
         ResultActions resultActions = mvc
                 .perform(
@@ -95,8 +95,8 @@ public class ApiV1AdmMemberControllerTest {
                 .andExpect(handler().methodName("getItem"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(member.getId()))
-                .andExpect(jsonPath("$.createDate").value(Matchers.startsWith(member.getCreateDate().toString().substring(0, 20))))
-                .andExpect(jsonPath("$.modifyDate").value(Matchers.startsWith(member.getModifyDate().toString().substring(0, 20))))
+                .andExpect(jsonPath("$.createdAt").value(Matchers.startsWith(member.getCreatedAt().toString().substring(0, 20))))
+                .andExpect(jsonPath("$.modifiedAt").value(Matchers.startsWith(member.getModifiedAt().toString().substring(0, 20))))
                 .andExpect(jsonPath("$.name").value(member.getName()))
                 .andExpect(jsonPath("$.username").value(member.getUsername()))
                 .andExpect(jsonPath("$.isAdmin").value(member.isAdmin()));
@@ -106,7 +106,7 @@ public class ApiV1AdmMemberControllerTest {
     @DisplayName("단건조회, without permission")
     @WithUserDetails("user1")
     void t4() throws Exception {
-        int id = 1;
+        long id = 1;
 
         ResultActions resultActions = mvc
                 .perform(
