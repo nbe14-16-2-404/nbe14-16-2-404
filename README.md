@@ -1,9 +1,14 @@
-# 🔤 어의없네
+# 어의없네
 
 > **"어의없게 지지 마세요"**
 > 봇과 끝말잇기하면 단어장이 저절로 쌓이는 어휘 게임
 
 프로그래머스 백엔드 데브코스 2차 팀 프로젝트 · 팀 **404** · 2026.12.17 ~ 2027.01.11
+
+| 구분 | 배포 주소 |
+|---|---|
+| FE (Vercel) | https://nbe14-16-2-404.vercel.app |
+| BE (Render) | https://eouieopne-back.onrender.com |
 
 ## 소개
 
@@ -170,4 +175,4 @@ git push -u origin feature/#3-bot-game     # 3. 원격에 올리기
 ## 참고
 
 - 인증·인가 기반 코드: [강사님 스타터키트 (p-14184)](https://www.slog.gg/p/14184)
-- [국립국어원 표준국어대사전 Open API](https://stdict.korean.go.kr/openapi/openApiInfo.do)
+- [국립국어원 표준국어대사전 Open API](https://kdict.korean.go.kr/standard/openapi/openApiInfo.do)
