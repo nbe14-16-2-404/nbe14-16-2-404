@@ -49,10 +49,11 @@
 | 구분 | 기술 |
 |---|---|
 | Backend | Java 25, Spring Boot 4.2, Spring Security, JWT(jjwt), OAuth2 (카카오·구글·네이버), Spring Data JPA |
-| Database | H2 (개발·테스트) |
+| Database | H2 (개발·테스트), PostgreSQL – Supabase (운영) |
 | API 문서 | springdoc-openapi (Swagger UI) |
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, openapi-fetch |
 | 외부 API | 국립국어원 표준국어대사전 Open API |
+| Deploy | Render (BE), Vercel (FE), GitHub Actions (CI/CD) |
 
 ## 프로젝트 구조
 
