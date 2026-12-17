@@ -6,11 +6,17 @@ spring:
     ansi:
       enabled: never
   datasource:
-    # TODO(팀): 운영 DB 확정 전까지 인메모리 H2. 재배포·재시작하면 데이터가 초기화된다.
-    url: jdbc:h2:mem:db_prod
-    username: sa
-    password:
-    driver-class-name: org.h2.Driver
+    # Supabase Postgres. 값은 Render Secret File(.env)에서 읽는다.
+    # Render는 IPv4만 지원하므로 Direct 연결이 아닌 Session pooler 주소를 쓴다.
+    #   DB_URL=jdbc:postgresql://aws-1-<리전>.pooler.supabase.com:5432/postgres?sslmode=require
+    #   DB_USERNAME=postgres.<프로젝트 ref>
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      # Supabase Free 풀러 연결 수와 Render Free 메모리에 맞춰 작게 둔다.
+      maximum-pool-size: 5
   h2:
     console:
       enabled: false
