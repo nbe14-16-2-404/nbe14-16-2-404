@@ -146,4 +146,23 @@ public class AuthTokenServiceTest {
 
         assertThat(authTokenService.payload(accessTokenWithoutRole)).isNull();
     }
+
+    @Test
+    @DisplayName("role이 모르는 값인 accessToken은 payload를 추출하지 못한다.")
+    void t6() {
+        Member memberUser1 = memberService.findByUsername("user1").get();
+
+        String accessTokenWithUnknownRole = Ut.jwt.toString(
+                secret,
+                expireSeconds,
+                Map.of(
+                        "id", memberUser1.getId(),
+                        "username", memberUser1.getUsername(),
+                        "name", memberUser1.getName(),
+                        "role", "UNKNOWN"
+                )
+        );
+
+        assertThat(authTokenService.payload(accessTokenWithUnknownRole)).isNull();
+    }
 }
