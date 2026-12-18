@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { addVocabulary } from "@/domain/vocabulary/api";
 import { ALREADY_IN_VOCABULARY } from "@/domain/vocabulary/types";
@@ -28,14 +28,32 @@ export default function SaveWordButton({
   className = "",
 }: Props) {
   const { isLogin } = useAuthContext();
-  const [status, setStatus] = useState<Status>(initialSaved ? "saved" : "idle");
+  const initialStatus: Status = initialSaved ? "saved" : "idle";
+  const [status, setStatus] = useState<Status>(initialStatus);
   const [errorMsg, setErrorMsg] = useState("");
+
+  // 같은 자리의 버튼이 다른 단어를 보여 주게 되면(예: ③ 봇이 낸 단어가 바뀜) 상태를 처음으로 되돌린다.
+  // 렌더 중에 비교해서 바로 고쳐야 앞 단어의 "저장됨"이 한 번도 보이지 않는다.
+  const [shownWordId, setShownWordId] = useState(wordId);
+  if (shownWordId !== wordId) {
+    setShownWordId(wordId);
+    setStatus(initialStatus);
+    setErrorMsg("");
+  }
+
+  // 저장 요청 중에 단어가 바뀌면, 늦게 온 앞 단어의 응답이 새 단어 상태를 바꾸지 않게 한다.
+  const currentWordId = useRef(wordId);
+  useEffect(() => {
+    currentWordId.current = wordId;
+  }, [wordId]);
 
   if (!isLogin) return null;
 
   const save = async () => {
+    const savingWordId = wordId;
     setStatus("saving");
-    const res = await addVocabulary(wordId);
+    const res = await addVocabulary(savingWordId);
+    if (currentWordId.current !== savingWordId) return;
 
     // 409-2: 이미 단어장에 있음 → 저장된 것과 같게 보여준다.
     if (!res.error || res.error.resultCode === ALREADY_IN_VOCABULARY) {
