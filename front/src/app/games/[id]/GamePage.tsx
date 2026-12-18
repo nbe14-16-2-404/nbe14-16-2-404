@@ -25,6 +25,12 @@ export default function GamePage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // /games/abc처럼 숫자가 아닌 주소면 요청하지 않고 대전 시작 화면으로 보낸다.
+    if (!Number.isInteger(gameId) || gameId <= 0) {
+      router.replace("/games");
+      return;
+    }
+
     client
       .GET("/api/v1/games/{id}", { params: { path: { id: gameId } } })
       .then((res) => {
@@ -36,6 +42,11 @@ export default function GamePage() {
         }
 
         setGame(res.data);
+      })
+      .catch(() => {
+        // 서버가 꺼져 있거나 네트워크 오류일 때 "불러오는 중..."에서 멈추지 않게 한다.
+        alert("대전 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+        router.replace("/games");
       });
   }, [gameId, router]);
 
@@ -61,33 +72,32 @@ export default function GamePage() {
     setIsSubmitting(true);
     setErrorMsg(null);
 
-    submitWord(gameId, input.value).then((res) => {
-      setIsSubmitting(false);
+    submitWord(game, input.value)
+      .then((res) => {
+        setIsSubmitting(false);
 
-      if (!res.ok) {
-        // 400-2 앞 글자, 400-3 중복, 400-4 글자 수, 400-5 사전에 없음, 400-6 이미 끝난 대전
-        setErrorMsg(res.msg);
+        if (!res.ok) {
+          // 400-2 앞 글자, 400-3 중복, 400-4 글자 수, 400-5 사전에 없음, 400-6 이미 끝난 대전
+          setErrorMsg(res.msg);
+          input.focus();
+          return;
+        }
+
+        setTurns((prev) => [
+          ...prev,
+          res.userTurn,
+          ...(res.botTurn ? [res.botTurn] : []),
+        ]);
+        input.value = "";
         input.focus();
-        return;
-      }
 
-      setTurns((prev) => [
-        ...prev,
-        res.userTurn,
-        ...(res.botTurn ? [res.botTurn] : []),
-      ]);
-      input.value = "";
-      input.focus();
-
-      if (res.finished) {
-        setGame({
-          ...game,
-          status: "FINISHED",
-          result: "WIN",
-          endReason: "NO_WORD",
-        });
-      }
-    });
+        // 대전 상태(끝났는지, 승패)는 서버가 준 값을 그대로 쓴다.
+        setGame(res.game);
+      })
+      .catch(() => {
+        setIsSubmitting(false);
+        setErrorMsg("단어를 보내지 못했어요. 잠시 후 다시 시도해 주세요.");
+      });
   };
 
   const surrender = () => {
@@ -109,6 +119,10 @@ export default function GamePage() {
         }
 
         setGame(res.data.data);
+      })
+      .catch(() => {
+        setIsSurrendering(false);
+        alert("기권하지 못했어요. 잠시 후 다시 시도해 주세요.");
       });
   };
 
