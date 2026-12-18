@@ -56,6 +56,14 @@ export default withLogin(function Page() {
         return;
       }
 
+      // 마지막 쪽의 단어가 모두 빠지면(삭제, 외움 탭에서 토글, 다른 탭에서 삭제 등) 빈 쪽이 온다.
+      // 응답을 받은 뒤에 판단해야 연달아 처리한 경우도 놓치지 않는다.
+      const lastPage = Math.max(1, res.data.pageable.totalPages);
+      if (res.data.content.length === 0 && page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+
       setErrorMsg("");
       setPageDto(res.data);
     };
@@ -95,26 +103,14 @@ export default withLogin(function Page() {
     return true;
   };
 
-  // 현재 목록에서 항목 하나가 빠졌을 때 호출한다.
-  // 그 항목이 페이지의 마지막이었으면 빈 페이지가 남지 않게 앞 페이지로 간다.
-  const reloadAfterItemLeft = () => {
-    if (pageDto?.content.length === 1 && page > 1) {
-      setPage(page - 1);
-      return;
-    }
-
-    reload();
-  };
-
   const toggleMemorized = async (vocabulary: VocabularyDto) => {
     const ok = await runOnItem(vocabulary.id, () =>
       modifyVocabulary(vocabulary.id, !vocabulary.isMemorized),
     );
     if (!ok) return;
 
-    // 외움/안 외움 탭에서는 토글한 항목이 목록에서 빠진다.
-    if (filter === "all") reload();
-    else reloadAfterItemLeft();
+    // 외움/안 외움 탭에서는 토글한 항목이 목록에서 빠진다. 빈 쪽 처리는 load()가 한다.
+    reload();
   };
 
   const remove = async (vocabulary: VocabularyDto) => {
@@ -126,7 +122,7 @@ export default withLogin(function Page() {
     );
     if (!ok) return;
 
-    reloadAfterItemLeft();
+    reload();
   };
 
   return (

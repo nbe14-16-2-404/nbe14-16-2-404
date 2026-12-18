@@ -6,11 +6,20 @@ type Props = {
   onChange: (page: number) => void;
 };
 
+// 한 번에 보여 줄 쪽 번호 수. 쪽이 많아도 한 줄을 넘지 않게 한다.
+const MAX_VISIBLE = 5;
+
 // 1부터 세는 페이지 번호 (PageDto.pageable.pageNumber 기준)
 export default function Pagination({ page, totalPages, onChange }: Props) {
   if (totalPages <= 1) return null;
 
-  const pages = Array.from({ length: totalPages }, (_, i) => i + 1);
+  // 현재 쪽을 가운데에 두고, 처음·끝에 가까우면 그쪽으로 붙인다.
+  const count = Math.min(MAX_VISIBLE, totalPages);
+  const start = Math.min(
+    Math.max(1, page - Math.floor(count / 2)),
+    totalPages - count + 1,
+  );
+  const pages = Array.from({ length: count }, (_, i) => start + i);
 
   return (
     <nav className="flex justify-center gap-1" aria-label="페이지">
