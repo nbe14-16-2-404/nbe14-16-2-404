@@ -58,27 +58,11 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        String apiKey;
-        String accessToken;
+        Rq.AuthTokens authTokens = rq.getAuthTokens();
 
-        String headerAuthorization = rq.getHeader("Authorization", "");
-        boolean isFromCookie = headerAuthorization.isBlank();
-
-        if (!isFromCookie) {
-            if (headerAuthorization.equals("Bearer")) headerAuthorization += " ";
-
-            if (!headerAuthorization.startsWith("Bearer "))
-                throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
-
-            String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
-
-            apiKey = headerAuthorizationBits[1];
-            accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
-        } else {
-            apiKey = rq.getCookieValue("apiKey", "");
-            accessToken = rq.getCookieValue("accessToken", "");
-        }
-
+        String apiKey = authTokens.apiKey();
+        String accessToken = authTokens.accessToken();
+        boolean isFromCookie = authTokens.fromCookie();
 
         boolean isApiKeyExists = !apiKey.isBlank();
         boolean isAccessTokenExists = !accessToken.isBlank();

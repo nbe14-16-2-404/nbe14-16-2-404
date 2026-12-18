@@ -65,7 +65,16 @@ public class MemberService {
     }
 
     public Optional<Member> findByApiKey(String apiKey) {
+        // 로그아웃한 회원은 apiKey가 null이다. 빈 값으로 조회해 그런 회원이 잡히지 않게 한다.
+        if (apiKey == null || apiKey.isBlank()) return Optional.empty();
+
         return memberRepository.findByApiKey(apiKey);
+    }
+
+    // 로그아웃하면 apiKey를 지운다. 이 apiKey를 쓰던 모든 기기가 더 이상 accessToken을 재발급받지 못한다.
+    @Transactional
+    public void deleteApiKey(String apiKey) {
+        findByApiKey(apiKey).ifPresent(member -> member.modifyApiKey(null));
     }
 
     // 로그인할 때마다 apiKey를 새로 발급한다. 이전 apiKey(다른 기기 포함)는 더 이상 쓸 수 없다.
