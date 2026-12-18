@@ -8,7 +8,11 @@ import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
-import { type GameTurnDto, submitWord } from "./mockTurnApi";
+import {
+  type GameTurnDto,
+  MOCK_SAVE_DISABLED_REASON,
+  submitWord,
+} from "./mockTurnApi";
 
 type GameDto = components["schemas"]["GameDto"];
 
@@ -175,7 +179,11 @@ export default function GamePage() {
                   {turn.word.meaning}
                 </div>
               </div>
-              <SaveWordButton wordId={turn.word.id} wordName={turn.word.name} />
+              <SaveWordButton
+                wordId={turn.word.id}
+                wordName={turn.word.name}
+                disabledReason={MOCK_SAVE_DISABLED_REASON}
+              />
             </div>
           ) : (
             <div key={turn.turnNumber} className="flex justify-end">

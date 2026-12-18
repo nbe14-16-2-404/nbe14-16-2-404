@@ -5,6 +5,11 @@ import type { components } from "@/global/backend/apiV1/schema";
 
 type GameDto = components["schemas"]["GameDto"];
 
+// 목업 단어의 id는 1부터 매기는 가짜 값이라 실제 DB 단어와 다르다. 이 id로 단어장에 저장하면 엉뚱한 단어가 들어간다.
+// 그래서 목업인 동안 단어 저장 버튼을 막는다. 이 파일을 지우면 GamePage의 import가 깨지므로 막는 코드도 함께 지우게 된다.
+export const MOCK_SAVE_DISABLED_REASON =
+  "단어 제출이 연결되면 저장할 수 있어요.";
+
 export type WordDto = {
   id: number;
   name: string;

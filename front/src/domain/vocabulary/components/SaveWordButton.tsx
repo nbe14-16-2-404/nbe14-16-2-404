@@ -15,6 +15,8 @@ type Props = {
   wordName: string;
   // 이미 단어장에 있는 단어면 true (알 수 있을 때만)
   initialSaved?: boolean;
+  // 값이 있으면 버튼을 막고 이 문구를 안내한다. (예: 아직 실제 단어 id를 모를 때)
+  disabledReason?: string;
   className?: string;
 };
 
@@ -27,6 +29,7 @@ export default function SaveWordButton({
   wordId,
   wordName,
   initialSaved = false,
+  disabledReason,
   className = "",
 }: Props) {
   const { isLogin } = useAuthContext();
@@ -50,6 +53,23 @@ export default function SaveWordButton({
   }, [wordId]);
 
   if (!isLogin) return <GuestSaveButton className={className} />;
+
+  if (disabledReason) {
+    // 막힌 버튼에는 마우스를 올려도 title이 안 뜨는 브라우저가 있어서, 감싼 span에 안내를 단다.
+    return (
+      <span title={disabledReason} className="inline-flex">
+        <button
+          type="button"
+          disabled
+          aria-label={`${wordName} 저장 (${disabledReason})`}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs whitespace-nowrap opacity-40 cursor-not-allowed ${className}`}
+        >
+          <FloppyDiskIcon />
+          저장
+        </button>
+      </span>
+    );
+  }
 
   const save = async () => {
     const savingWordId = wordId;
@@ -94,13 +114,33 @@ export default function SaveWordButton({
 }
 
 // 게스트용 저장 버튼. 모양은 같고, 누르면 로그인 안내를 펼친다.
-// 누르자마자 로그인 화면으로 보내지 않는다. 대전 중에 화면이 바뀌지 않게, 이동은 안내의 링크를 누를 때만 한다.
+// 대전 기록은 화면 상태에만 있고 로그인하면 메인으로 이동하므로, 로그인 링크는 새 탭으로 연다. 진행 중인 대전을 잃지 않는다.
 function GuestSaveButton({ className }: { className: string }) {
   const [isHintOpen, setIsHintOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+
+  // 안내가 열려 있으면 바깥을 누르거나 Esc를 눌러 닫는다. 다른 말풍선의 안내와 겹쳐 쌓이지 않게 한다.
+  useEffect(() => {
+    if (!isHintOpen) return;
+
+    const closeOnOutside = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setIsHintOpen(false);
+    };
+    const closeOnEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsHintOpen(false);
+    };
+
+    document.addEventListener("pointerdown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isHintOpen]);
 
   return (
     // 안내는 버튼 아래에 떠서 보인다. 옆에 붙이면 말풍선 옆 좁은 자리에서 글자가 몇 자씩 줄바꿈된다.
-    <span className="relative inline-flex">
+    <span ref={rootRef} className="relative inline-flex">
       <button
         type="button"
         onClick={() => setIsHintOpen((open) => !open)}
@@ -116,8 +156,13 @@ function GuestSaveButton({ className }: { className: string }) {
           className="absolute right-0 top-full z-10 mt-1 w-max max-w-64 rounded border bg-white px-2 py-1 text-xs text-gray-600 shadow"
         >
           단어장은 회원 전용이에요.{" "}
-          <Link href="/members/login" className="underline">
-            로그인
+          <Link
+            href="/members/login"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            로그인(새 탭)
           </Link>
           하면 저장할 수 있어요.
         </span>
