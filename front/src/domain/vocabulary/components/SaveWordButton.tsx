@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { addVocabulary } from "@/domain/vocabulary/api";
+import { ALREADY_IN_VOCABULARY } from "@/domain/vocabulary/types";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
 type Props = {
@@ -37,7 +38,7 @@ export default function SaveWordButton({
     const res = await addVocabulary(wordId);
 
     // 409-2: 이미 단어장에 있음 → 저장된 것과 같게 보여준다.
-    if (!res.error || res.error.resultCode === "409-2") {
+    if (!res.error || res.error.resultCode === ALREADY_IN_VOCABULARY) {
       setStatus("saved");
       return;
     }

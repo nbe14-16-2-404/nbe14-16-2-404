@@ -20,3 +20,6 @@ export type RsDataError = {
 // 화면에서는 RsData를 벗긴 data만 쓴다. 실패하면 error에 resultCode·msg가 온다.
 export type ApiResult<T> =
   { data: T; error?: undefined } | { data?: undefined; error: RsDataError };
+
+// 단어가 이미 단어장에 있을 때 POST /api/v1/vocabularies가 돌려주는 resultCode
+export const ALREADY_IN_VOCABULARY = "409-2";

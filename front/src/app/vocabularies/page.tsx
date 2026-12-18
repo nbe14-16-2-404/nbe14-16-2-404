@@ -10,7 +10,11 @@ import {
 import Pagination from "@/domain/vocabulary/components/Pagination";
 import VocabularyAddForm from "@/domain/vocabulary/components/VocabularyAddForm";
 import VocabularyItem from "@/domain/vocabulary/components/VocabularyItem";
-import type { PageDto, VocabularyDto } from "@/domain/vocabulary/types";
+import type {
+  ApiResult,
+  PageDto,
+  VocabularyDto,
+} from "@/domain/vocabulary/types";
 import withLogin from "@/global/auth/hoc/withLogin";
 
 const PAGE_SIZE = 10;
@@ -32,7 +36,8 @@ export default withLogin(function Page() {
   const [reloadKey, setReloadKey] = useState(0);
   const [pageDto, setPageDto] = useState<PageDto<VocabularyDto> | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
-  const [busyId, setBusyId] = useState<number | null>(null);
+  // 요청 중인 항목 ID들. 여러 항목을 연달아 눌러도 각자 잠금이 유지되도록 Set으로 둔다.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
 
   useEffect(() => {
     let ignore = false;
@@ -46,6 +51,8 @@ export default withLogin(function Page() {
       if (ignore) return;
 
       if (res.error) {
+        // 이전 목록이 오류 문구와 함께 남지 않도록 비운다.
+        setPageDto(null);
         setErrorMsg(res.error.msg);
         return;
       }
@@ -68,39 +75,59 @@ export default withLogin(function Page() {
     setPage(1);
   };
 
-  const toggleMemorized = async (vocabulary: VocabularyDto) => {
-    setBusyId(vocabulary.id);
-    const res = await modifyVocabulary(vocabulary.id, !vocabulary.isMemorized);
-    setBusyId(null);
+  // 항목 하나에 요청을 보내는 동안 그 항목만 잠근다. 실패하면 알리고 false를 돌려준다.
+  const runOnItem = async (
+    id: number,
+    request: () => Promise<ApiResult<unknown>>,
+  ) => {
+    setBusyIds((prev) => new Set(prev).add(id));
+    const res = await request();
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
 
     if (res.error) {
       alert(res.error.msg);
-      return;
+      return false;
     }
 
-    reload();
+    return true;
   };
 
-  const remove = async (vocabulary: VocabularyDto) => {
-    if (!confirm(`'${vocabulary.word.name}'을(를) 단어장에서 삭제할까요?`))
-      return;
-
-    setBusyId(vocabulary.id);
-    const res = await deleteVocabulary(vocabulary.id);
-    setBusyId(null);
-
-    if (res.error) {
-      alert(res.error.msg);
-      return;
-    }
-
-    // 현재 페이지의 마지막 항목을 지웠으면 앞 페이지로 이동
+  // 현재 목록에서 항목 하나가 빠졌을 때 호출한다.
+  // 그 항목이 페이지의 마지막이었으면 빈 페이지가 남지 않게 앞 페이지로 간다.
+  const reloadAfterItemLeft = () => {
     if (pageDto?.content.length === 1 && page > 1) {
       setPage(page - 1);
       return;
     }
 
     reload();
+  };
+
+  const toggleMemorized = async (vocabulary: VocabularyDto) => {
+    const ok = await runOnItem(vocabulary.id, () =>
+      modifyVocabulary(vocabulary.id, !vocabulary.isMemorized),
+    );
+    if (!ok) return;
+
+    // 외움/안 외움 탭에서는 토글한 항목이 목록에서 빠진다.
+    if (filter === "all") reload();
+    else reloadAfterItemLeft();
+  };
+
+  const remove = async (vocabulary: VocabularyDto) => {
+    if (!confirm(`'${vocabulary.word.name}'을(를) 단어장에서 삭제할까요?`))
+      return;
+
+    const ok = await runOnItem(vocabulary.id, () =>
+      deleteVocabulary(vocabulary.id),
+    );
+    if (!ok) return;
+
+    reloadAfterItemLeft();
   };
 
   return (
@@ -153,7 +180,7 @@ export default withLogin(function Page() {
             <VocabularyItem
               key={vocabulary.id}
               vocabulary={vocabulary}
-              disabled={busyId === vocabulary.id}
+              disabled={busyIds.has(vocabulary.id)}
               onToggleMemorized={toggleMemorized}
               onDelete={remove}
             />

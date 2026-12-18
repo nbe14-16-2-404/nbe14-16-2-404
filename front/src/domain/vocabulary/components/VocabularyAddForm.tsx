@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { addVocabulary, searchWords } from "@/domain/vocabulary/api";
-import type { WordDto } from "@/domain/vocabulary/types";
+import { ALREADY_IN_VOCABULARY, type WordDto } from "@/domain/vocabulary/types";
 
 type Props = {
   onAdded: () => void;
@@ -46,7 +46,7 @@ export default function VocabularyAddForm({ onAdded }: Props) {
 
     if (res.error) {
       setMessage(
-        res.error.resultCode === "409-2"
+        res.error.resultCode === ALREADY_IN_VOCABULARY
           ? `'${word.name}'은(는) 이미 단어장에 있어요.`
           : res.error.msg,
       );
