@@ -90,15 +90,19 @@ public class GameService {
         return game;
     }
 
-    // 대전을 바꾸는 요청(기권, 단어 제출)용: 대전 행을 잠그고 찾은 뒤 주인을 확인한다. 대전이 없으면 404-1, 주인이 아니면 403-2
+    // 대전을 바꾸는 요청(기권, 단어 제출)용: 주인을 먼저 확인한 뒤 대전 행을 잠그고 최신 상태로 다시 읽는다. 대전이 없으면 404-1, 주인이 아니면 403-2
+    // 주인 확인을 잠금보다 먼저 하는 이유: 주인이 아닌 요청이 남의 대전 행을 잠가 주인의 요청을 기다리게 만들지 못하게 하기 위함
+    // (주인 정보인 member·guestToken은 바뀌지 않으므로 잠그기 전에 확인해도 결과가 같다).
     // 같은 대전에 기권·종료·턴 저장이 동시에 와도 차례로 처리되므로, 두 번째 요청은 바뀐 상태(예: 이미 끝남 → 400-6)를 보게 된다.
     // 잠금은 트랜잭션이 끝날 때 풀리므로 트랜잭션 안에서 호출한다.
     @Transactional
     public Game findOwnedByIdForUpdate(long id, Member actor, String guestToken) {
-        Game game = gameRepository.findWithLockById(id)
-                .orElseThrow(() -> new ServiceException("404-1", "존재하지 않는 대전입니다."));
+        Game game = findOwnedById(id, actor, guestToken);
 
-        checkOwner(game, actor, guestToken);
+        // 이미 읽어 둔 객체는 다시 조회해도 값이 갱신되지 않으므로, refresh로 잠금과 함께 최신 상태를 다시 읽는다.
+        // refresh는 아직 DB에 반영하지 않은 변경을 덮어쓰므로, 먼저 flush한다.
+        entityManager.flush();
+        entityManager.refresh(game, LockModeType.PESSIMISTIC_WRITE);
 
         return game;
     }
