@@ -1,0 +1,52 @@
+package com.back.domain.game.game.entity;
+
+import com.back.domain.member.member.entity.Member;
+import com.back.global.jpa.entity.BaseEntity;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ManyToOne;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Getter
+@NoArgsConstructor
+public class Game extends BaseEntity {
+    @ManyToOne(fetch = FetchType.LAZY)
+    private Member member;        // 회원 대전이면 값 있음, 게스트면 null
+
+    private String guestToken;    // 게스트 대전이면 값 있음, 회원이면 null
+
+    @Enumerated(EnumType.STRING)
+    private GameStatus status;
+
+    @Enumerated(EnumType.STRING)
+    private GameResult result;    // 끝나기 전에는 null
+
+    @Enumerated(EnumType.STRING)
+    private GameEndReason endReason; // 끝나기 전에는 null
+
+    private LocalDateTime endedAt;   // 끝나기 전에는 null
+
+    private Game(Member member, String guestToken) {
+        this.member = member;
+        this.guestToken = guestToken;
+        this.status = GameStatus.IN_PROGRESS;
+    }
+
+    public static Game ofMember(Member member) {
+        return new Game(member, null);
+    }
+
+    public static Game ofGuest(String guestToken) {
+        return new Game(null, guestToken);
+    }
+
+    public boolean isGuest() {
+        return member == null;
+    }
+}
