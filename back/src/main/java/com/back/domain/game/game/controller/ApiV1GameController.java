@@ -39,9 +39,11 @@ public class ApiV1GameController {
         if (actor != null) {
             game = gameService.startForMember(actor);
         } else {
+            // 이전 대전의 쿠키를 덮어쓰기 전에 읽어 두어야, 그 대전을 기권패로 정리할 수 있다.
+            String previousGuestToken = rq.getCookieValue("guestToken", null);
             String guestToken = UUID.randomUUID().toString();
             rq.setCookie("guestToken", guestToken);
-            game = gameService.startForGuest(guestToken);
+            game = gameService.startForGuest(guestToken, previousGuestToken);
         }
 
         return new RsData<>(
@@ -62,5 +64,24 @@ public class ApiV1GameController {
         );
 
         return new GameDto(game);
+    }
+
+    @PostMapping("/{id}/surrender")
+    @Transactional
+    @Operation(summary = "기권 (대전 주인만)")
+    public RsData<GameDto> surrender(@PathVariable long id) {
+        Game game = gameService.findOwnedById(
+                id,
+                rq.getActor(),
+                rq.getCookieValue("guestToken", null)
+        );
+
+        gameService.surrender(game);
+
+        return new RsData<>(
+                "200-1",
+                "기권했습니다.",
+                new GameDto(game)
+        );
     }
 }

@@ -1,6 +1,7 @@
 package com.back.domain.game.game.entity;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.global.exception.ServiceException;
 import com.back.global.jpa.entity.BaseEntity;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -11,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Getter
@@ -48,5 +50,24 @@ public class Game extends BaseEntity {
 
     public boolean isGuest() {
         return member == null;
+    }
+
+    public boolean isFinished() {
+        return status == GameStatus.FINISHED;
+    }
+
+    // 대전을 끝낸다. 이미 끝난 대전이면 400-6
+    public void finish(GameResult result, GameEndReason endReason) {
+        if (isFinished()) {
+            throw new ServiceException("400-6", "이미 끝난 대전입니다.");
+        }
+
+        Objects.requireNonNull(result, "result는 null일 수 없습니다.");
+        Objects.requireNonNull(endReason, "endReason은 null일 수 없습니다.");
+
+        this.status = GameStatus.FINISHED;
+        this.result = result;
+        this.endReason = endReason;
+        this.endedAt = LocalDateTime.now();
     }
 }
