@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
 
 // 값이 없으면 프록시 주소가 "undefined/api/..."가 되어 모든 API가 엉뚱한 곳으로 간다. 빌드할 때 바로 알린다.
+// 단, 저장소의 front/.env에 로컬 주소가 들어 있어 보통은 여기 걸리지 않는다. 운영은 Vercel 환경변수로 백엔드 주소를 덮어써야 한다.
 if (!apiBaseUrl) {
   throw new Error(
     "NEXT_PUBLIC_API_BASE_URL이 필요합니다. 백엔드 주소를 넣어 주세요. (예: http://localhost:8080)",
