@@ -97,8 +97,8 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.data.item.modifiedAt").value(Matchers.startsWith(member.getModifiedAt().toString().substring(0, 20))))
                 .andExpect(jsonPath("$.data.item.name").value(member.getName()))
                 .andExpect(jsonPath("$.data.item.isAdmin").value(member.isAdmin()))
-                .andExpect(jsonPath("$.data.apiKey").value(member.getApiKey()))
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.apiKey").doesNotExist())
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist())
                 .andExpect(
                         result -> {
                             Cookie apiKeyCookie = result.getResponse().getCookie("apiKey");
@@ -109,7 +109,7 @@ public class ApiV1MemberControllerTest {
                             Cookie accessTokenCookie = result.getResponse().getCookie("accessToken");
                             assertThat(accessTokenCookie.getValue()).isNotBlank();
                             assertThat(accessTokenCookie.getPath()).isEqualTo("/");
-                            assertThat(apiKeyCookie.isHttpOnly()).isTrue();
+                            assertThat(accessTokenCookie.isHttpOnly()).isTrue();
                         }
                 );
     }
