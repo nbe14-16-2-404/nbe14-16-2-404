@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useRef, useState } from "react";
 
 import { addVocabulary } from "@/domain/vocabulary/api";
@@ -20,7 +22,7 @@ type Status = "idle" | "saving" | "saved" | "error";
 
 // 단어를 단어장에 저장하는 공용 버튼.
 // 사용처: ③ 봇 대전 화면의 봇 말풍선, ⑥ 내 기록의 지난 대전 단어
-// 단어장은 회원 전용이라 게스트에게는 보이지 않는다. (팀 결정에 따라 로그인 유도로 바꿀 수 있음)
+// 단어장은 회원 전용이다. 게스트가 누르면 저장 대신 로그인 안내를 보여 준다.
 export default function SaveWordButton({
   wordId,
   wordName,
@@ -47,7 +49,7 @@ export default function SaveWordButton({
     currentWordId.current = wordId;
   }, [wordId]);
 
-  if (!isLogin) return null;
+  if (!isLogin) return <GuestSaveButton className={className} />;
 
   const save = async () => {
     const savingWordId = wordId;
@@ -88,6 +90,39 @@ export default function SaveWordButton({
       {status === "saving" && "저장 중"}
       {status === "error" && "다시 저장"}
     </button>
+  );
+}
+
+// 게스트용 저장 버튼. 모양은 같고, 누르면 로그인 안내를 펼친다.
+// 누르자마자 로그인 화면으로 보내지 않는다. 대전 중에 화면이 바뀌지 않게, 이동은 안내의 링크를 누를 때만 한다.
+function GuestSaveButton({ className }: { className: string }) {
+  const [isHintOpen, setIsHintOpen] = useState(false);
+
+  return (
+    // 안내는 버튼 아래에 떠서 보인다. 옆에 붙이면 말풍선 옆 좁은 자리에서 글자가 몇 자씩 줄바꿈된다.
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => setIsHintOpen((open) => !open)}
+        aria-expanded={isHintOpen}
+        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs whitespace-nowrap hover:bg-gray-100 ${className}`}
+      >
+        <FloppyDiskIcon />
+        저장
+      </button>
+      {isHintOpen && (
+        <span
+          role="status"
+          className="absolute right-0 top-full z-10 mt-1 w-max max-w-64 rounded border bg-white px-2 py-1 text-xs text-gray-600 shadow"
+        >
+          단어장은 회원 전용이에요.{" "}
+          <Link href="/members/login" className="underline">
+            로그인
+          </Link>
+          하면 저장할 수 있어요.
+        </span>
+      )}
+    </span>
   );
 }
 
