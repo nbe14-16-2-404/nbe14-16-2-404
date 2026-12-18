@@ -17,13 +17,16 @@ import static lombok.AccessLevel.PROTECTED;
 @Entity
 @Table(
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_vocabulary_member_word",
+                name = Vocabulary.UK_MEMBER_WORD,
                 columnNames = {"member_id", "word_id"}
         )
 )
 @Getter
 @NoArgsConstructor(access = PROTECTED)
 public class Vocabulary extends BaseEntity {
+    /** (member_id, word_id) 유니크 제약 이름. 중복 저장 예외를 구분할 때도 쓴다. */
+    public static final String UK_MEMBER_WORD = "uk_vocabulary_member_word";
+
     @ManyToOne(fetch = LAZY, optional = false)
     @JoinColumn(name = "member_id")
     private Member member;
