@@ -16,15 +16,22 @@ export default function Page() {
     if (isStarting) return;
     setIsStarting(true);
 
-    client.POST("/api/v1/games").then((res) => {
-      if (res.error) {
-        alert(res.error.msg);
-        setIsStarting(false);
-        return;
-      }
+    client
+      .POST("/api/v1/games")
+      .then((res) => {
+        if (res.error) {
+          alert(res.error.msg);
+          setIsStarting(false);
+          return;
+        }
 
-      router.replace(`/games/${res.data.data.id}`);
-    });
+        router.replace(`/games/${res.data.data.id}`);
+      })
+      .catch(() => {
+        // 서버가 꺼져 있거나 네트워크 오류일 때 버튼이 계속 잠기지 않게 푼다.
+        alert("대전을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        setIsStarting(false);
+      });
   };
 
   return (
