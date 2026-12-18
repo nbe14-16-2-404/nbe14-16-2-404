@@ -11,6 +11,8 @@ import com.back.domain.game.gameTurn.repository.GameTurnRepository;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.word.word.entity.Word;
 import com.back.global.exception.ServiceException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,14 +25,19 @@ import java.util.Optional;
 public class GameService {
     private final GameRepository gameRepository;
     private final GameTurnRepository gameTurnRepository;
+    private final EntityManager entityManager;
 
     // 한 계정당 진행 중인 대전은 하나만 둔다: 진행 중인 대전이 있으면 기권패로 끝내고 새 대전을 만든다.
     @Transactional
     public Game startForMember(Member member) {
-        gameRepository.findByMemberAndStatus(member, GameStatus.IN_PROGRESS)
+        // 같은 회원의 대전 시작이 동시에 오면(더블클릭, 탭 두 개) 진행 중인 대전이 두 개 생길 수 있다.
+        // 회원 행을 잠가서 두 번째 요청은 첫 번째가 끝난 뒤 그 대전을 기권패로 정리하고 새 대전을 만들게 한다.
+        Member lockedMember = entityManager.find(Member.class, member.getId(), LockModeType.PESSIMISTIC_WRITE);
+
+        gameRepository.findByMemberAndStatus(lockedMember, GameStatus.IN_PROGRESS)
                 .forEach(this::surrender);
 
-        return gameRepository.save(Game.ofMember(member));
+        return gameRepository.save(Game.ofMember(lockedMember));
     }
 
     @Transactional
@@ -71,6 +78,19 @@ public class GameService {
     // 대전을 찾고 주인까지 확인한다. 대전이 없으면 404-1, 주인이 아니면 403-2
     public Game findOwnedById(long id, Member actor, String guestToken) {
         Game game = findById(id)
+                .orElseThrow(() -> new ServiceException("404-1", "존재하지 않는 대전입니다."));
+
+        checkOwner(game, actor, guestToken);
+
+        return game;
+    }
+
+    // 대전을 바꾸는 요청(기권, 단어 제출)용: 대전 행을 잠그고 찾은 뒤 주인을 확인한다. 대전이 없으면 404-1, 주인이 아니면 403-2
+    // 같은 대전에 기권·종료·턴 저장이 동시에 와도 차례로 처리되므로, 두 번째 요청은 바뀐 상태(예: 이미 끝남 → 400-6)를 보게 된다.
+    // 잠금은 트랜잭션이 끝날 때 풀리므로 트랜잭션 안에서 호출한다.
+    @Transactional
+    public Game findOwnedByIdForUpdate(long id, Member actor, String guestToken) {
+        Game game = gameRepository.findWithLockById(id)
                 .orElseThrow(() -> new ServiceException("404-1", "존재하지 않는 대전입니다."));
 
         checkOwner(game, actor, guestToken);
