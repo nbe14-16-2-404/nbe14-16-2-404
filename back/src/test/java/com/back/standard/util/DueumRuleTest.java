@@ -25,17 +25,17 @@ public class DueumRuleTest {
             "라, 나", "래, 내", "로, 노", "뢰, 뇌", "루, 누", "르, 느",
             "락, 낙", "론, 논", "릉, 능"
     })
-    @DisplayName("ㄹ + 그 외 모음은 ㄴ으로 바꾼 글자도 허용한다 (받침 유지)")
+    @DisplayName("ㄹ + ㅏ·ㅐ·ㅗ·ㅚ·ㅜ·ㅡ는 ㄴ으로 바꾼 글자도 허용한다 (받침 유지)")
     void t2(char lastChar, char converted) {
         assertThat(DueumRule.allowedFirstChars(lastChar)).containsExactly(lastChar, converted);
     }
 
     @ParameterizedTest(name = "{0} → {0}, {1}")
     @CsvSource({
-            "녀, 여", "뇨, 요", "뉴, 유", "니, 이", "녜, 예",
+            "녀, 여", "뇨, 요", "뉴, 유", "니, 이",
             "년, 연", "닉, 익"
     })
-    @DisplayName("ㄴ + ㅕ·ㅖ·ㅛ·ㅠ·ㅣ는 ㅇ으로 바꾼 글자도 허용한다 (받침 유지)")
+    @DisplayName("ㄴ + ㅕ·ㅛ·ㅠ·ㅣ는 ㅇ으로 바꾼 글자도 허용한다 (받침 유지)")
     void t3(char lastChar, char converted) {
         assertThat(DueumRule.allowedFirstChars(lastChar)).containsExactly(lastChar, converted);
     }
@@ -44,6 +44,13 @@ public class DueumRuleTest {
     @CsvSource({"사", "나", "냐", "노", "아", "역", "기"})
     @DisplayName("두음법칙 대상이 아니면 원래 글자만 허용한다")
     void t4(char lastChar) {
+        assertThat(DueumRule.allowedFirstChars(lastChar)).containsExactly(lastChar);
+    }
+
+    @ParameterizedTest(name = "{0} → {0}")
+    @CsvSource({"러", "레", "럐", "뤄", "뤼", "릐", "럭", "녜", "녠"})
+    @DisplayName("한글 맞춤법 제10~12항에 없는 모음은 ㄹ·ㄴ 초성이어도 바꾸지 않는다")
+    void t9(char lastChar) {
         assertThat(DueumRule.allowedFirstChars(lastChar)).containsExactly(lastChar);
     }
 
@@ -75,13 +82,15 @@ public class DueumRuleTest {
     }
 
     @Test
-    @DisplayName("전수 검사: 한글 음절 11,172자 중 ㄹ 초성 588자와 ㄴ+ㅕ·ㅖ·ㅛ·ㅠ·ㅣ 140자만 바뀌고, 바뀔 때 초성만 바뀐다")
+    @DisplayName("전수 검사: 한글 음절 11,172자 중 맞춤법 제10~12항 대상 448자만 바뀌고, 바뀔 때 초성만 바뀐다")
     void t8() {
         // 구현의 상수를 쓰지 않고 자모 문자로 따로 계산해, 구현과 독립적으로 검증한다.
         String cho = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
         String jung = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+        // 한글 맞춤법 제10항(녀·뇨·뉴·니), 제11항(랴·려·례·료·류·리), 제12항(라·래·로·뢰·루·르)
+        String nieunToIeung = "ㅕㅛㅠㅣ";
         String rieulToIeung = "ㅑㅕㅖㅛㅠㅣ";
-        String nieunToIeung = "ㅕㅖㅛㅠㅣ";
+        String rieulToNieun = "ㅏㅐㅗㅚㅜㅡ";
 
         int convertedCount = 0;
 
@@ -92,7 +101,8 @@ public class DueumRuleTest {
             int jong = offset % 28;
 
             Character expectedCho = null;
-            if (ch == 'ㄹ') expectedCho = rieulToIeung.indexOf(ju) >= 0 ? 'ㅇ' : 'ㄴ';
+            if (ch == 'ㄹ' && rieulToIeung.indexOf(ju) >= 0) expectedCho = 'ㅇ';
+            else if (ch == 'ㄹ' && rieulToNieun.indexOf(ju) >= 0) expectedCho = 'ㄴ';
             else if (ch == 'ㄴ' && nieunToIeung.indexOf(ju) >= 0) expectedCho = 'ㅇ';
 
             List<Character> actual = DueumRule.allowedFirstChars(c);
@@ -107,7 +117,7 @@ public class DueumRuleTest {
             convertedCount++;
         }
 
-        // ㄹ 초성: 모음 21 × 받침 28 = 588, ㄴ 초성 대상: 모음 5 × 받침 28 = 140
-        assertThat(convertedCount).isEqualTo(588 + 140);
+        // 모음 수 × 받침 28: ㄹ → ㅇ 6 × 28 = 168, ㄹ → ㄴ 6 × 28 = 168, ㄴ → ㅇ 4 × 28 = 112
+        assertThat(convertedCount).isEqualTo(168 + 168 + 112);
     }
 }

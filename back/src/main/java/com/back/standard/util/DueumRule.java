@@ -7,11 +7,13 @@ import java.util.Set;
  * 끝말잇기용 두음법칙. 앞 단어의 끝 글자로 다음 단어가 시작할 수 있는 글자를 알려준다.
  * <p>
  * 두음법칙은 끝 글자 → 첫 글자 방향으로 한 번만 적용한다. (력 → 역은 되지만 역 → 력, 리 → 니는 안 됨)
+ * 범위는 한글 맞춤법 제10~12항에 나오는 글자로 한정한다.
  * <ul>
- *     <li>ㄹ + ㅑ·ㅕ·ㅖ·ㅛ·ㅠ·ㅣ → ㅇ (력 → 역, 리 → 이)</li>
- *     <li>ㄹ + 그 외 모음 → ㄴ (라 → 나, 로 → 노)</li>
- *     <li>ㄴ + ㅕ·ㅖ·ㅛ·ㅠ·ㅣ → ㅇ (녀 → 여, 니 → 이)</li>
+ *     <li>제10항: ㄴ + ㅕ·ㅛ·ㅠ·ㅣ → ㅇ (녀 → 여, 니 → 이)</li>
+ *     <li>제11항: ㄹ + ㅑ·ㅕ·ㅖ·ㅛ·ㅠ·ㅣ → ㅇ (력 → 역, 리 → 이)</li>
+ *     <li>제12항: ㄹ + ㅏ·ㅐ·ㅗ·ㅚ·ㅜ·ㅡ → ㄴ (라 → 나, 로 → 노)</li>
  * </ul>
+ * 그 밖의 모음은 바꾸지 않는다. (러, 레, 럐, 뤄, 릐, 녜 등은 한자음에 없고 외래어에만 나온다)
  * 받침은 그대로 둔다. (량 → 양, 년 → 연)
  */
 public final class DueumRule {
@@ -27,8 +29,10 @@ public final class DueumRule {
 
     // 중성 인덱스: ㅑ(2) ㅕ(6) ㅖ(7) ㅛ(12) ㅠ(17) ㅣ(20)
     private static final Set<Integer> RIEUL_TO_IEUNG_VOWELS = Set.of(2, 6, 7, 12, 17, 20);
-    // 중성 인덱스: ㅕ(6) ㅖ(7) ㅛ(12) ㅠ(17) ㅣ(20)
-    private static final Set<Integer> NIEUN_TO_IEUNG_VOWELS = Set.of(6, 7, 12, 17, 20);
+    // 중성 인덱스: ㅏ(0) ㅐ(1) ㅗ(8) ㅚ(11) ㅜ(13) ㅡ(18)
+    private static final Set<Integer> RIEUL_TO_NIEUN_VOWELS = Set.of(0, 1, 8, 11, 13, 18);
+    // 중성 인덱스: ㅕ(6) ㅛ(12) ㅠ(17) ㅣ(20)
+    private static final Set<Integer> NIEUN_TO_IEUNG_VOWELS = Set.of(6, 12, 17, 20);
 
     private DueumRule() {
     }
@@ -60,7 +64,8 @@ public final class DueumRule {
     }
 
     private static Integer convertCho(int cho, int jung) {
-        if (cho == CHO_RIEUL) return RIEUL_TO_IEUNG_VOWELS.contains(jung) ? CHO_IEUNG : CHO_NIEUN;
+        if (cho == CHO_RIEUL && RIEUL_TO_IEUNG_VOWELS.contains(jung)) return CHO_IEUNG;
+        if (cho == CHO_RIEUL && RIEUL_TO_NIEUN_VOWELS.contains(jung)) return CHO_NIEUN;
         if (cho == CHO_NIEUN && NIEUN_TO_IEUNG_VOWELS.contains(jung)) return CHO_IEUNG;
         return null;
     }
