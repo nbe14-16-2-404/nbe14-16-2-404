@@ -67,6 +67,17 @@ public class Rq {
         }
     }
 
+    // 요청에 담긴 apiKey. Authorization 헤더(Bearer {apiKey} {accessToken})가 있으면 헤더를, 없으면 쿠키를 본다.
+    public String getApiKey() {
+        String headerAuthorization = getHeader("Authorization", "");
+
+        if (headerAuthorization.startsWith("Bearer ")) {
+            return headerAuthorization.split(" ", 3)[1];
+        }
+
+        return getCookieValue("apiKey", "");
+    }
+
     public String getCookieValue(String name, String defaultValue) {
         return Arrays.stream(Optional.ofNullable(req.getCookies()).orElse(new Cookie[0]))
                 .filter(cookie -> name.equals(cookie.getName()))

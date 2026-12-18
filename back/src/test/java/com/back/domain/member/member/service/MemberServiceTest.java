@@ -67,6 +67,17 @@ public class MemberServiceTest {
     }
 
     @Test
+    @DisplayName("apiKey가 비어 있으면 회원을 찾지 않는다. (로그아웃해 apiKey가 없는 회원이 잡히지 않는다)")
+    void t8() {
+        Member member = memberService.findByUsername("user1").get();
+        memberService.deleteApiKey(member.getApiKey());
+
+        assertThat(member.getApiKey()).isNull();
+        assertThat(memberService.findByApiKey(null)).isEmpty();
+        assertThat(memberService.findByApiKey("")).isEmpty();
+    }
+
+    @Test
     @DisplayName("소셜 로그인으로 처음 들어온 회원은 provider와 providerId가 저장된다.")
     void t4() {
         Member member = memberService

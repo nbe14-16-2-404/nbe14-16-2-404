@@ -200,6 +200,95 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
+    @DisplayName("로그아웃하면 DB의 apiKey가 삭제되어, 그 apiKey로는 더 이상 인증할 수 없다")
+    void t11() throws Exception {
+        String apiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .cookie(new Cookie("apiKey", apiKey))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"));
+
+        assertThat(memberService.findByUsername("user1").get().getApiKey()).isNull();
+
+        mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(new Cookie("apiKey", apiKey))
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"));
+    }
+
+    @Test
+    @DisplayName("로그아웃, Authorization 헤더의 apiKey도 삭제된다")
+    void t12() throws Exception {
+        String apiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .header("Authorization", "Bearer " + apiKey)
+                )
+                .andDo(print())
+                .andExpect(status().isOk());
+
+        assertThat(memberService.findByUsername("user1").get().getApiKey()).isNull();
+    }
+
+    @Test
+    @DisplayName("로그아웃, 무효인 apiKey여도 성공하고 다른 회원의 apiKey는 그대로다")
+    void t13() throws Exception {
+        String user1ApiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .cookie(new Cookie("apiKey", "wrong-api-key"))
+                )
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"));
+
+        assertThat(memberService.findByUsername("user1").get().getApiKey()).isEqualTo(user1ApiKey);
+    }
+
+    @Test
+    @DisplayName("로그아웃한 뒤 다시 로그인하면 새 apiKey가 발급된다")
+    void t14() throws Exception {
+        String oldApiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .cookie(new Cookie("apiKey", oldApiKey))
+                )
+                .andExpect(status().isOk());
+
+        mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "user1",
+                                            "password": "1234"
+                                        }
+                                        """.stripIndent())
+                )
+                .andExpect(status().isOk());
+
+        String newApiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        assertThat(newApiKey).isNotBlank().isNotEqualTo(oldApiKey);
+    }
+
+    @Test
     @DisplayName("엑세스 토큰이 만료되었거나 유효하지 않다면 apiKey를 통해서 재발급")
     void t7() throws Exception {
         Member actor = memberService.findByUsername("user1").get();

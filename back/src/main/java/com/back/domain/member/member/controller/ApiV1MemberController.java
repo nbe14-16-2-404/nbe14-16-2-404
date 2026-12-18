@@ -110,6 +110,9 @@ public class ApiV1MemberController {
     @DeleteMapping("/logout")
     @Operation(summary = "로그아웃")
     public RsData<Void> logout() {
+        // 로그아웃은 인증 필터를 거치지 않으므로, 요청에 담긴 apiKey로 회원을 찾아 지운다.
+        memberService.deleteApiKey(rq.getApiKey());
+
         rq.deleteCookie("apiKey");
         rq.deleteCookie("accessToken");
 
