@@ -67,6 +67,33 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
+    @DisplayName("회원가입, 소셜 회원 아이디 형식이면 400-1")
+    void t16() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/members")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "KAKAO__1",
+                                            "password": "1234",
+                                            "nickname": "무명"
+                                        }
+                                        """.stripIndent())
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1MemberController.class))
+                .andExpect(handler().methodName("join"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value("사용할 수 없는 아이디입니다."));
+
+        assertThat(memberService.findByUsername("KAKAO__1")).isEmpty();
+    }
+
+    @Test
     @DisplayName("로그인")
     void t2() throws Exception {
         String oldApiKey = memberService.findByUsername("user1").get().getApiKey();

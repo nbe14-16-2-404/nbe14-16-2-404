@@ -134,7 +134,9 @@ public class MemberService {
             String nickname,
             String profileImgUrl
     ) {
-        Member member = findByProviderAndProviderId(provider, providerId).orElse(null);
+        Member member = findByProviderAndProviderId(provider, providerId)
+                .or(() -> linkOldSocialMember(provider, providerId))
+                .orElse(null);
 
         if (member == null) {
             member = join(socialUsername(provider, providerId), null, nickname, profileImgUrl, provider, providerId);
@@ -144,6 +146,18 @@ public class MemberService {
         modify(member, nickname, profileImgUrl);
 
         return new RsData<>("200-1", "회원 정보가 수정되었습니다.", member);
+    }
+
+    // provider 컬럼이 생기기 전에 가입한 소셜 회원은 provider가 LOCAL, providerId가 null로 남아 있다.
+    // 그런 회원을 소셜 아이디(username)로 찾아 provider, providerId를 채워 준다.
+    // 비밀번호가 있는 회원은 누군가 직접 가입한 계정이므로 소셜 계정과 잇지 않는다.
+    private Optional<Member> linkOldSocialMember(MemberProvider provider, String providerId) {
+        return findByUsername(socialUsername(provider, providerId))
+                .filter(Member::isUnlinkedSocialMember)
+                .map(member -> {
+                    member.linkSocialAccount(provider, providerId);
+                    return member;
+                });
     }
 
     private void modify(Member member, String nickname, String profileImgUrl) {

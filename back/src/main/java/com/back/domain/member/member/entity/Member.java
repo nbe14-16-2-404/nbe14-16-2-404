@@ -90,6 +90,17 @@ public class Member extends BaseEntity {
         this.role = role;
     }
 
+    // provider 컬럼이 생기기 전에 가입한 소셜 회원에게 소셜 계정 정보를 채운다.
+    public void linkSocialAccount(MemberProvider provider, String providerId) {
+        this.provider = provider;
+        this.providerId = providerId;
+    }
+
+    // provider 컬럼이 생기기 전에 가입한 소셜 회원인지: 비밀번호 없이 LOCAL로 남아 있다.
+    public boolean isUnlinkedSocialMember() {
+        return provider == MemberProvider.LOCAL && providerId == null && password == null;
+    }
+
     public void modify(String nickname, String profileImgUrl) {
         this.nickname = nickname;
         this.profileImgUrl = profileImgUrl;

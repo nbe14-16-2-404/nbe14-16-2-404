@@ -147,6 +147,37 @@ public class MemberServiceTest {
     }
 
     @Test
+    @DisplayName("provider 컬럼이 생기기 전에 가입한 소셜 회원은 소셜 아이디로 찾아 provider, providerId를 채운다.")
+    void t13() {
+        // 옛 소셜 회원: 비밀번호가 없고 provider는 기본값 LOCAL, providerId는 null
+        Member old = memberService.join("KAKAO__12345", null, "옛 카카오 회원", null, MemberProvider.LOCAL, null);
+        long memberCount = memberService.count();
+
+        var rsData = memberService.modifyOrJoin(MemberProvider.KAKAO, "12345", "카카오 회원", null);
+
+        assertThat(rsData.resultCode()).isEqualTo("200-1");
+        assertThat(rsData.data()).isEqualTo(old);
+        assertThat(old.getProvider()).isEqualTo(MemberProvider.KAKAO);
+        assertThat(old.getProviderId()).isEqualTo("12345");
+        assertThat(memberService.count()).isEqualTo(memberCount);
+        assertThat(memberService.findByProviderAndProviderId(MemberProvider.KAKAO, "12345")).contains(old);
+    }
+
+    @Test
+    @DisplayName("비밀번호가 있는 회원은 아이디가 소셜 형식이어도 소셜 계정과 잇지 않는다.")
+    void t14() {
+        // 가입 차단이 생기기 전에 누군가 소셜 아이디 형식으로 직접 가입해 둔 경우
+        Member squatter = memberService.join("KAKAO__12345", "1234", "가짜", null, MemberProvider.LOCAL, null);
+
+        assertThatThrownBy(() -> memberService.modifyOrJoin(MemberProvider.KAKAO, "12345", "카카오 회원", null))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageContaining("409-1");
+
+        assertThat(squatter.getProvider()).isEqualTo(MemberProvider.LOCAL);
+        assertThat(squatter.getProviderId()).isNull();
+    }
+
+    @Test
     @DisplayName("소셜 로그인 샘플 계정은 username에 맞는 provider와 providerId를 가진다.")
     void t5() {
         Member member = memberService.findByUsername("KAKAO__sample1").get();
