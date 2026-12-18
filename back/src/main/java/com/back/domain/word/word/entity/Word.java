@@ -8,6 +8,8 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.Objects;
+
 /**
  * 표준국어대사전에서 가져온 단어를 저장하는 엔티티
  * 사전 API 를 매번 호출하지 않고 DB 에 저장하여 사용하기 위함
@@ -47,11 +49,17 @@ public class Word extends BaseEntity {
      * firstChar, lastChar는 인자로 받지 않고 name에서 계산한다. 따로 받으면 name과 어긋난 값이 들어갈 수 있다.
      *
      * @throws IllegalArgumentException name이 비어 있을 때
+     * @throws NullPointerException     dictionaryCode, meaning, partOfSpeech 중 하나가 null일 때
      */
     public Word(String dictionaryCode, String name, String meaning, String partOfSpeech) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("단어는 비어 있을 수 없습니다.");
         }
+        // 여기서 막지 않으면 null이 든 객체가 만들어지고, 나중에 flush할 때에야 DB의 NOT NULL 제약에서 예외가 난다.
+        // 그러면 스택 트레이스가 null을 넣은 곳이 아니라 flush한 곳을 가리켜서 원인을 찾기 어렵다.
+        Objects.requireNonNull(dictionaryCode, "dictionaryCode는 null일 수 없습니다.");
+        Objects.requireNonNull(meaning, "meaning은 null일 수 없습니다.");
+        Objects.requireNonNull(partOfSpeech, "partOfSpeech는 null일 수 없습니다.");
 
         this.dictionaryCode = dictionaryCode;
         this.name = name;

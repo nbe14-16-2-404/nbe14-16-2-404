@@ -78,5 +78,19 @@ public class WordRepositoryTest {
     void t6() {
         assertThatThrownBy(() -> new Word("100004", " ", "뜻", "명사"))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Word("100004", null, "뜻", "명사"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("dictionaryCode, meaning, partOfSpeech가 null이면 단어를 만들 수 없다.")
+    void t7() {
+        // DB까지 가지 않고 생성자에서 바로 실패해야 한다. 그래서 save 없이 new만 호출한다.
+        assertThatThrownBy(() -> new Word(null, "사과", "뜻", "명사"))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new Word("100005", "사과", null, "명사"))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new Word("100005", "사과", "뜻", null))
+                .isInstanceOf(NullPointerException.class);
     }
 }
