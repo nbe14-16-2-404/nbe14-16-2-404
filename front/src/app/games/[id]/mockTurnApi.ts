@@ -74,7 +74,7 @@ const MOCK_BOT_WORDS: Omit<WordDto, "id">[] = [
 
 let nextWordId = 1;
 
-// 목업: 대전마다 서버 대신 브라우저 메모리에 턴을 둔다. (새로고침하면 사라짐)
+// 목업: 대전마다 서버 대신 브라우저 메모리에 턴을 둔다. (새로고침하면 사라진다)
 const turnsByGame = new Map<number, GameTurnDto[]>();
 
 export function submitWord(
