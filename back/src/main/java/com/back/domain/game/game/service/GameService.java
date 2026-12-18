@@ -43,7 +43,8 @@ public class GameService {
 
     // 대전을 찾고 주인까지 확인한다. 대전이 없으면 404-1, 주인이 아니면 403-2
     public Game findOwnedById(long id, Member actor, String guestToken) {
-        Game game = findById(id).get();
+        Game game = findById(id)
+                .orElseThrow(() -> new ServiceException("404-1", "존재하지 않는 대전입니다."));
 
         checkOwner(game, actor, guestToken);
 
