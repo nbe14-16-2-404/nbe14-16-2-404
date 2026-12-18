@@ -5,7 +5,6 @@ import type {
   PageDto,
   RsDataError,
   VocabularyDto,
-  WordDto,
 } from "@/domain/vocabulary/types";
 import client from "@/global/backend/client";
 
@@ -105,11 +104,4 @@ export function deleteVocabulary(
       ? { error: res.error }
       : { data: { data: null } };
   });
-}
-
-// GET /api/v1/words?kw= (B 담당 API. 지금은 단어장 백엔드 브랜치의 임시 구현)
-export function searchWords(kw: string): Promise<ApiResult<WordDto[]>> {
-  return call(() =>
-    client.GET("/api/v1/words", { params: { query: { kw: kw.trim() } } }),
-  );
 }

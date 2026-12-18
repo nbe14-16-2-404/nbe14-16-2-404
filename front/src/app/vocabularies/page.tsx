@@ -8,7 +8,6 @@ import {
   modifyVocabulary,
 } from "@/domain/vocabulary/api";
 import Pagination from "@/domain/vocabulary/components/Pagination";
-import VocabularyAddForm from "@/domain/vocabulary/components/VocabularyAddForm";
 import VocabularyItem from "@/domain/vocabulary/components/VocabularyItem";
 import type {
   ApiResult,
@@ -140,8 +139,6 @@ export default withLogin(function Page() {
           </span>
         )}
       </div>
-
-      <VocabularyAddForm onAdded={reload} />
 
       <div className="flex gap-2" role="tablist">
         {FILTERS.map((f) => (
