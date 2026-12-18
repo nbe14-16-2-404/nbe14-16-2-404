@@ -176,8 +176,6 @@ export interface components {
         };
         MemberLoginResBody: {
             item: components["schemas"]["MemberDto"];
-            apiKey: string;
-            accessToken: string;
         };
         RsDataMemberLoginResBody: {
             resultCode: string;

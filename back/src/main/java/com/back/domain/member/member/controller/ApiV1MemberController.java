@@ -71,10 +71,9 @@ public class ApiV1MemberController {
     ) {
     }
 
+    // 토큰(apiKey, accessToken)은 HttpOnly 쿠키로만 내려주고 응답 바디에는 넣지 않는다.
     public record MemberLoginResBody(
-            MemberDto item,
-            String apiKey,
-            String accessToken
+            MemberDto item
     ) {
     }
 
@@ -101,9 +100,7 @@ public class ApiV1MemberController {
                 "200-1",
                 "%s님 환영합니다.".formatted(member.getName()),
                 new MemberLoginResBody(
-                        new MemberDto(member),
-                        member.getApiKey(),
-                        accessToken
+                        new MemberDto(member)
                 )
         );
     }
