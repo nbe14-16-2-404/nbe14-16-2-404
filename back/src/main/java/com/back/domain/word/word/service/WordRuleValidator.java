@@ -1,0 +1,78 @@
+package com.back.domain.word.word.service;
+
+import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.service.GameService;
+import com.back.domain.game.gameTurn.entity.GameTurn;
+import com.back.domain.word.word.dto.DictionaryEntry;
+import com.back.global.exception.ServiceException;
+import com.back.standard.util.DueumRule;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
+
+/**
+ * 제출한 단어가 끝말잇기 규칙에 맞는지 검증하는 클래스.
+ * 저장은 하지 않는다. 검사만 하고, 통과한 단어의 사전 항목을 돌려준다.
+ */
+@Service
+@RequiredArgsConstructor // final 필드를 받는 생성자를 만들어 준다 (생성자 주입)
+public class WordRuleValidator {
+    // 끝말잇기에서 낼 수 있는 가장 짧은 단어의 글자 수
+    private static final int MIN_LENGTH = 2;
+
+    private final DictionaryService dictionaryService;
+    private final GameService gameService;
+
+    /**
+     * 단어를 규칙 순서대로 검사한다.
+     * 비용이 싼 검사를 먼저 하고, 외부 API를 부르는 사전 조회는 맨 마지막에 한다.
+     * 앞에서 걸러질 입력으로 사전 API의 하루 호출 한도를 쓰지 않기 위해서다.
+     *
+     * @param game 단어를 낼 대전
+     * @param name 사용자가 낸 단어. 앞뒤 공백을 지운 값을 넘긴다.
+     * @return 사전에서 찾은 항목. 호출하는 쪽이 이걸로 Word를 저장한다.
+     * @throws ServiceException 규칙에 어긋나면 400-2 ~ 400-6
+     */
+    // 턴에서 단어를 꺼낼 때(turn.getWord().getName()) 지연 로딩이 일어나므로 트랜잭션이 필요하다.
+    // 읽기만 하므로 readOnly로 둔다. 호출하는 쪽에 이미 트랜잭션이 있으면 거기에 참여한다.
+    @Transactional(readOnly = true)
+    public DictionaryEntry validate(Game game, String name) {
+        // 400-6: 메모리에 있는 값만 보는 가장 싼 검사라서 맨 앞에 둔다.
+        if (game.isFinished()) {
+            throw new ServiceException("400-6", "이미 종료된 대전입니다.");
+        }
+
+        // 400-4: null도 여기서 함께 막아 아래 검사들이 null을 신경 쓰지 않게 한다.
+        if (name == null || name.length() < MIN_LENGTH) {
+            throw new ServiceException("400-4", "단어는 %d글자 이상이어야 합니다.".formatted(MIN_LENGTH));
+        }
+
+        // 400-2: 첫 턴에는 이전 단어가 없으므로 검사하지 않는다.
+        Optional<GameTurn> lastTurn = gameService.findLastTurn(game);
+
+        if (lastTurn.isPresent()) {
+            char lastChar = lastTurn.get().getWord().getLastChar().charAt(0);
+
+            // 글자를 직접 비교하지 않고 두음법칙을 거친다. (예: "력"으로 끝나면 "역"으로 시작해도 된다)
+            if (!DueumRule.canFollow(lastChar, name.charAt(0))) {
+                throw new ServiceException("400-2", "'%s'(으)로 시작하는 단어를 입력해 주세요.".formatted(lastChar));
+            }
+        }
+
+        // 400-3: 단어 글자(name)로 비교한다.
+        // Word 엔티티로 비교하면 글자가 같은 다른 뜻의 단어(동음이의어)는 다른 행이라 같은 글자를 두 번 낼 수 있다.
+        boolean alreadyUsed = gameService.findTurns(game)
+                .stream()
+                .anyMatch(turn -> turn.getWord().getName().equals(name));
+
+        if (alreadyUsed) {
+            throw new ServiceException("400-3", "이번 대전에서 이미 사용한 단어입니다.");
+        }
+
+        // 400-5: 사전에 없는 단어와 명사가 아닌 단어는 둘 다 빈 Optional로 온다.
+        return dictionaryService.findNoun(name)
+                .orElseThrow(() -> new ServiceException("400-5", "사전에 없는 단어이거나 명사가 아닙니다."));
+    }
+}
