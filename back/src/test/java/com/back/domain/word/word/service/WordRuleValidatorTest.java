@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 끝말잇기 규칙별로 정해진 resultCode가 나오는지 확인한다.
- * 사전은 FakeDictionaryService를 쓴다. (사과 → 과자 → …, 수박 ↔ 박수, 개나리 등)
+ * 사전은 FakeDictionaryService를 쓴다. (사과 → 과자 → …, 수박 ↔ 박수, 개나리 → 이름 등)
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -94,27 +94,16 @@ public class WordRuleValidatorTest {
     void t4() {
         Game game = newGame();
         // 수박 → 박수 다음에 다시 "수박": 앞 글자는 맞아서 400-2를 통과하고, 중복 검사에서 걸린다.
+        // 이미 낸 "수박"(사전 번호 T-1)과 가짜 사전의 "수박"(FAKE-…)은 번호가 다르다. 글자로 비교하므로 중복이다.
         addTurn(game, "T-1", "수박", PlayerType.USER);
         addTurn(game, "T-2", "박수", PlayerType.BOT);
 
         assertRejected(game, "수박", "400-3");
-    }
-
-    @Test
-    @DisplayName("400-3: 사전 번호가 다른 동음이의어도 글자가 같으면 중복으로 본다.")
-    void t5() {
-        Game game = newGame();
-        // 이미 낸 "수박"은 사전 번호가 T-1이고, 가짜 사전의 "수박"은 FAKE-로 시작하는 다른 번호다.
-        addTurn(game, "T-1", "수박", PlayerType.USER);
-        addTurn(game, "T-2", "박수", PlayerType.BOT);
-
-        assertRejected(game, "수박", "400-3");
-        assertThat(wordRepository.findByDictionaryCode("T-1")).isPresent();
     }
 
     @Test
     @DisplayName("400-4: 한 글자 단어는 거절한다.")
-    void t6() {
+    void t5() {
         Game game = newGame();
 
         assertRejected(game, "가", "400-4");
@@ -122,7 +111,7 @@ public class WordRuleValidatorTest {
 
     @Test
     @DisplayName("400-4: 빈 문자열과 null도 글자 수 부족으로 거절한다.")
-    void t7() {
+    void t6() {
         Game game = newGame();
 
         assertRejected(game, "", "400-4");
@@ -131,7 +120,7 @@ public class WordRuleValidatorTest {
 
     @Test
     @DisplayName("400-5: 앞 글자는 맞지만 사전에 없는 단어는 거절한다.")
-    void t8() {
+    void t7() {
         Game game = newGame();
         addTurn(game, "T-1", "사과", PlayerType.USER);
 
@@ -140,7 +129,7 @@ public class WordRuleValidatorTest {
 
     @Test
     @DisplayName("400-6: 이미 끝난 대전에는 단어를 낼 수 없다.")
-    void t9() {
+    void t8() {
         Game game = newGame();
         gameService.surrender(game);
 
@@ -148,13 +137,29 @@ public class WordRuleValidatorTest {
     }
 
     @Test
-    @DisplayName("두음법칙: '리'로 끝난 뒤 '이'로 시작하는 단어는 앞 글자 검사를 통과한다.")
+    @DisplayName("400-5: 한글 음절이 아닌 글자가 있으면 사전을 조회하지 않고 거절한다.")
+    void t9() {
+        Game game = newGame();
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+
+        // 앞 공백: 호출하는 쪽이 공백 제거를 잊어도 앞 글자 불일치(400-2)가 아니라 400-5로 안내된다.
+        assertRejected(game, " 과자", "400-5");
+        assertRejected(game, "과자 ", "400-5");
+        // 공백만 두 칸이면 글자 수(400-4)는 통과하지만 여기서 걸린다.
+        assertRejected(game, "  ", "400-5");
+        assertRejected(game, "apple", "400-5");
+        assertRejected(game, "과자1", "400-5");
+        // 자음·모음만 있는 글자는 완성된 음절이 아니다.
+        assertRejected(game, "ㄱㅏ", "400-5");
+    }
+
+    @Test
+    @DisplayName("두음법칙: '리'로 끝난 뒤 '이'로 시작하는 단어를 이을 수 있다.")
     void t10() {
         Game game = newGame();
         addTurn(game, "T-1", "개나리", PlayerType.USER);
 
-        // 가짜 사전에 "이사"가 없어서 400-5가 난다. 400-2가 아니라는 점이 앞 글자 검사를 통과했다는 뜻이다.
-        assertRejected(game, "이사", "400-5");
+        assertThat(wordRuleValidator.validate(game, "이름").name()).isEqualTo("이름");
         // 두음법칙 대상이 아닌 글자는 그대로 400-2다.
         assertRejected(game, "사과", "400-2");
     }

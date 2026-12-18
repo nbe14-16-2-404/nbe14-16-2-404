@@ -18,5 +18,9 @@ public interface GameTurnRepository extends JpaRepository<GameTurn, Long> {
     // 이 대전에서 이미 쓴 단어인지 (중복 단어 규칙 검사용)
     boolean existsByGameAndWord(Game game, Word word);
 
+    // 이 대전에서 이미 쓴 글자인지. Word 엔티티가 아니라 글자(name)로 비교해서 동음이의어도 중복으로 본다.
+    // Word_Name의 밑줄은 연관된 Word 엔티티의 name 필드로 들어간다는 뜻이다. 조인 쿼리 한 번으로 끝난다.
+    boolean existsByGameAndWord_Name(Game game, String name);
+
     long countByGame(Game game);
 }
