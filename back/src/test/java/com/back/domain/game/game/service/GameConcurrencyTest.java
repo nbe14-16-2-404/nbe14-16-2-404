@@ -1,6 +1,7 @@
 package com.back.domain.game.game.service;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameEndReason;
 import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.entity.GameStatus;
 import com.back.domain.game.game.repository.GameRepository;
@@ -139,5 +140,71 @@ public class GameConcurrencyTest {
         });
 
         assertThat(inProgressCount).isEqualTo(1);
+
+        // 두 요청이 모두 처리됐는지: 이 회원의 대전 2개 중 1개는 기권패로 끝났어야 한다.
+        List<Game> games = transactionTemplate.execute(status -> {
+            Member user1 = memberService.findByUsername("user1").get();
+
+            return gameRepository.findAll().stream()
+                    .filter(game -> !game.isGuest() && game.getMember().getId() == user1.getId())
+                    .toList();
+        });
+
+        assertThat(games).hasSize(2);
+        assertThat(games)
+                .filteredOn(Game::isFinished)
+                .singleElement()
+                .satisfies(game -> assertThat(game.getEndReason()).isEqualTo(GameEndReason.SURRENDER));
+    }
+
+    @Test
+    @DisplayName("단어 제출이 대전을 잠그고 승리로 끝내는 동안 대전 시작이 들어와도, 승리 결과가 기권패로 덮어써지지 않는다")
+    void t3() throws Exception {
+        long gameId = transactionTemplate.execute(status ->
+                gameService.startForMember(memberService.findByUsername("user1").get()).getId()
+        );
+
+        CountDownLatch locked = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            // 단어 제출 흉내: 대전을 잠그고 잠시 붙잡고 있다가, 봇이 단어를 잇지 못해 사용자 승리로 끝낸다.
+            Future<?> finishTask = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                Member user1 = memberService.findByUsername("user1").get();
+                Game game = gameService.findOwnedByIdForUpdate(gameId, user1, null);
+
+                locked.countDown();
+                sleep(300);
+
+                gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
+            }));
+
+            // 위 작업이 대전을 잠근 뒤에 대전 시작을 보낸다. (순서를 강제해 타이밍과 관계없이 같은 결과가 나오게 함)
+            assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+
+            Future<Long> startTask = executor.submit(() -> transactionTemplate.execute(status ->
+                    gameService.startForMember(memberService.findByUsername("user1").get()).getId()
+            ));
+
+            finishTask.get(10, TimeUnit.SECONDS);
+            long newGameId = startTask.get(10, TimeUnit.SECONDS);
+
+            Game finished = gameRepository.findById(gameId).get();
+
+            assertThat(finished.getStatus()).isEqualTo(GameStatus.FINISHED);
+            assertThat(finished.getResult()).isEqualTo(GameResult.WIN);
+            assertThat(finished.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
+            assertThat(gameRepository.findById(newGameId).get().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
