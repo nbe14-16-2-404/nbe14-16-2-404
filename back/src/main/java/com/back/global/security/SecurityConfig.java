@@ -39,6 +39,8 @@ public class SecurityConfig {
                                 // 규칙은 위에서부터 순서대로 검사하고, 처음 일치한 규칙이 적용된다.
                                 // TODO(팀): 게임(게스트 허용)·랭킹(회원 전용) 규칙을 이 위치에 추가
                                 .requestMatchers(HttpMethod.POST, "/api/*/games").permitAll()
+                                // 대전 조회: 게스트도 쓰므로 숫자 id 경로만 연다. 주인 확인(403-2)은 GameService에서 한다
+                                .requestMatchers(HttpMethod.GET, "/api/*/games/{id:\\d+}").permitAll()
                                 // 단어장: 회원 전용 (아래 /api/*/** 규칙에도 포함되지만 의도를 드러내려고 명시)
                                 .requestMatchers("/api/*/vocabularies/**").authenticated()
                                 .requestMatchers(
