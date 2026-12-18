@@ -63,10 +63,31 @@ export default function SaveWordButton({
             : "hover:bg-gray-100"
       } ${className}`}
     >
-      {isSaved && "★ 저장됨"}
-      {status === "idle" && "☆ 저장"}
+      <FloppyDiskIcon />
+      {isSaved && "저장됨"}
+      {status === "idle" && "저장"}
       {status === "saving" && "저장 중"}
       {status === "error" && "다시 저장"}
     </button>
+  );
+}
+
+// 플로피디스크 모양 저장 아이콘. 글자색(currentColor)을 따른다.
+function FloppyDiskIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-3.5 shrink-0"
+    >
+      <path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+      <path d="M7 3v5h8V3" />
+      <rect x="7" y="13" width="10" height="8" />
+    </svg>
   );
 }
