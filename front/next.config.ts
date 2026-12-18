@@ -1,7 +1,15 @@
 import type { NextConfig } from "next";
 
 // 백엔드 주소. 브라우저는 이 주소를 직접 부르지 않고, 아래 rewrites로 프론트 서버를 거쳐 간다.
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+// 끝의 "/"는 지운다. 남기면 "https://x.onrender.com//api/..."처럼 경로가 깨진다.
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
+
+// 값이 없으면 프록시 주소가 "undefined/api/..."가 되어 모든 API가 엉뚱한 곳으로 간다. 빌드할 때 바로 알린다.
+if (!apiBaseUrl) {
+  throw new Error(
+    "NEXT_PUBLIC_API_BASE_URL이 필요합니다. 백엔드 주소를 넣어 주세요. (예: http://localhost:8080)",
+  );
+}
 
 const nextConfig: NextConfig = {
   /* config options here */

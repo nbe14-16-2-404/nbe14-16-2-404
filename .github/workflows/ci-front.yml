@@ -18,6 +18,10 @@ jobs:
     # Ruleset의 필수 체크 목록에는 이 이름으로 표시된다.
     name: front-check
     runs-on: ubuntu-latest
+    # next.config.ts의 rewrites가 백엔드 주소를 요구한다(typecheck의 next typegen, build가 읽음).
+    # 검사용 더미 값이고 실제로 요청하지 않는다.
+    env:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8080
     defaults:
       run:
         working-directory: front
