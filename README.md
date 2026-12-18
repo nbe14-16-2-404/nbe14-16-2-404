@@ -82,7 +82,7 @@ cp .env.default .env
 `back/.env`를 열어 `NEED_TO_SET` 값을 채웁니다.
 
 - `CUSTOM__JWT__SECRET_KEY`: 충분히 긴 랜덤 문자열 (예: `openssl rand -hex 48`의 결과)
-- 소셜 로그인 키: 팀 비공개 채널에서 공유받습니다. 비워 두면 아이디/비밀번호 로그인만 동작합니다.
+- 소셜 로그인 키: 팀 비공개 채널에서 공유받습니다. 비워 두면 아이디/비밀번호 로그인만 동작합니다. 자세한 내용은 [소셜 로그인 설정](#소셜-로그인-설정)을 참고하세요.
 
 > ⚠️ `back/.env`는 절대 커밋하지 마세요. 이 리포는 Public입니다.
 > `front/.env`는 공개돼도 되는 값(`NEXT_PUBLIC_*`)만 넣는 파일입니다. 비밀값을 넣지 마세요.
@@ -134,6 +134,39 @@ pnpm dlx openapi-typescript http://localhost:8080/v3/api-docs \
   --properties-required-by-default \
   -o src/global/backend/apiV1/schema.d.ts
 ```
+
+### 소셜 로그인 설정
+
+카카오·구글·네이버 앱은 팀 공용으로 하나씩 등록해 두었습니다. 키를 공유받아 `back/.env`에 넣으면 로컬에서 바로 동작합니다.
+
+**로그인이 안 될 때 (팀원)**
+
+- 구글과 네이버 앱은 아직 테스트 상태라 **등록된 계정만** 로그인할 수 있습니다. 앱 관리자(회원·인증 담당)에게 본인 계정 등록을 요청하세요.
+  - 구글: OAuth 동의 화면 → 테스트 사용자에 구글 계정 추가
+  - 네이버: 멤버 관리에 네이버 아이디 추가
+- `back/.env`의 키 값 앞뒤에 공백이나 따옴표가 없는지 확인하세요.
+
+**콘솔에 등록된 설정 (앱 관리자)**
+
+Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다. `{provider}`는 `kakao`, `google`, `naver`입니다.
+
+| 환경 | Redirect URI |
+|---|---|
+| 로컬 | `http://localhost:8080/login/oauth2/code/{provider}` |
+| 운영 | `https://eouieopne-back.onrender.com/login/oauth2/code/{provider}` |
+
+| 제공자 | 콘솔 | 필요한 설정 |
+|---|---|---|
+| 카카오 | [Kakao Developers](https://developers.kakao.com) | 카카오 로그인 활성화, 동의 항목은 닉네임·프로필 사진, Client Secret 발급 후 "사용함" |
+| 구글 | [Google Cloud Console](https://console.cloud.google.com) | OAuth 동의 화면(외부), OAuth 클라이언트 ID(웹 애플리케이션) |
+| 네이버 | [NAVER Developers](https://developers.naver.com) | 네이버 로그인(PC 웹), 제공 정보는 별명·프로필 사진 |
+
+- 닉네임과 프로필 이미지만 받습니다. 이메일, 전화번호, 실명은 받지 않습니다.
+- 백엔드 주소가 바뀌면 세 콘솔의 Redirect URI도 함께 바꿔야 합니다.
+
+**운영 서버**
+
+운영에서는 Render의 Secret File(`.env`)에 같은 키 6개를 넣어야 소셜 로그인이 동작합니다.
 
 ## 협업 규칙
 
