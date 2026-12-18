@@ -80,6 +80,10 @@ custom:
     secretKey: ${CUSTOM__JWT__SECRET_KEY}
   accessToken:
     expirationSeconds: 1200 # 20분
+  dictionary:
+    # 표준국어대사전 Open API 키. 비어 있으면 가짜 사전(FakeDictionaryService)을 쓴다.
+    # 실제 값은 Git에 올리지 않고 환경 변수(.env, Render)로만 넣는다.
+    apiKey: ${CUSTOM__DICTIONARY__API_KEY:}
   notProdMembers:
     - username: KAKAO__sample1
       apiKey: sample-kakao
