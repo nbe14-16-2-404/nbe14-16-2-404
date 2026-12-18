@@ -1,6 +1,7 @@
 package com.back.global.security;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.entity.MemberRole;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
@@ -96,7 +97,8 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
                 long id = ((Number) payload.get("id")).longValue();
                 String username = (String) payload.get("username");
                 String name = (String) payload.get("name");
-                member = new Member(id, username, name);
+                MemberRole role = MemberRole.valueOf((String) payload.get("role"));
+                member = new Member(id, username, name, role);
 
                 isAccessTokenValid = true;
             }
