@@ -361,4 +361,39 @@ public class ApiV1GameControllerTest {
         assertThat(gameRepository.findById(previous.getId()).get().getStatus()).isEqualTo(GameStatus.FINISHED);
         assertThat(gameRepository.findById(previous.getId()).get().getResult()).isEqualTo(GameResult.LOSE);
     }
+
+    @Test
+    @DisplayName("기권 - 게스트 대전인데 guestToken 쿠키가 없으면 403-2, 대전은 그대로 진행 중")
+    void t17() throws Exception {
+        Game game = gameService.startForGuest("guest-token-owner");
+
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games/" + game.getId() + "/surrender"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-2"));
+
+        assertThat(gameRepository.findById(game.getId()).get().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("기권 - 게스트 대전인데 guestToken이 다르면 403-2, 대전은 그대로 진행 중")
+    void t18() throws Exception {
+        Game game = gameService.startForGuest("guest-token-owner");
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/games/" + game.getId() + "/surrender")
+                                .cookie(new Cookie("guestToken", "guest-token-other"))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-2"));
+
+        assertThat(gameRepository.findById(game.getId()).get().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+    }
 }
