@@ -34,7 +34,9 @@ public class GameService {
         // 회원 행을 잠가서 두 번째 요청은 첫 번째가 끝난 뒤 그 대전을 기권패로 정리하고 새 대전을 만들게 한다.
         Member lockedMember = entityManager.find(Member.class, member.getId(), LockModeType.PESSIMISTIC_WRITE);
 
-        gameRepository.findByMemberAndStatus(lockedMember, GameStatus.IN_PROGRESS)
+        // 진행 중인 대전도 잠그고 읽는다. 같은 대전을 단어 제출·기권이 먼저 끝냈다면, 잠금을 기다린 뒤 끝난 상태를 보게 되므로 건너뛴다.
+        gameRepository.findWithLockByMemberAndStatus(lockedMember, GameStatus.IN_PROGRESS).stream()
+                .filter(game -> !game.isFinished())
                 .forEach(this::surrender);
 
         return gameRepository.save(Game.ofMember(lockedMember));
@@ -46,10 +48,13 @@ public class GameService {
     }
 
     // 게스트는 새 대전마다 guestToken을 새로 받으므로, 이전 쿠키(previousGuestToken)의 진행 중인 대전을 기권패로 끝낸다.
+    // 게스트는 잠글 회원 행이 없어 대전 시작끼리의 동시 요청은 막지 않는다. 동시에 두 번 시작하면 쿠키를 잃은 대전이 진행 중으로 남지만,
+    // 아무도 접근할 수 없고 게스트 대전은 전적·랭킹에 들어가지 않아 피해가 없다.
     @Transactional
     public Game startForGuest(String guestToken, String previousGuestToken) {
         if (previousGuestToken != null) {
-            gameRepository.findByGuestTokenAndStatus(previousGuestToken, GameStatus.IN_PROGRESS)
+            gameRepository.findWithLockByGuestTokenAndStatus(previousGuestToken, GameStatus.IN_PROGRESS).stream()
+                    .filter(game -> !game.isFinished())
                     .forEach(this::surrender);
         }
 
