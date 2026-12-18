@@ -11,6 +11,8 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -47,5 +49,18 @@ public class ApiV1GameController {
                 "대전이 시작되었습니다.",
                 new GameDto(game)
         );
+    }
+
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    @Operation(summary = "대전 조회 (대전 주인만)")
+    public GameDto getItem(@PathVariable long id) {
+        Game game = gameService.findOwnedById(
+                id,
+                rq.getActor(),
+                rq.getCookieValue("guestToken", null)
+        );
+
+        return new GameDto(game);
     }
 }
