@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class DueumRuleTest {
@@ -70,5 +72,42 @@ public class DueumRuleTest {
         // ㄹ → ㄴ → ㅇ 처럼 두 번 바꾸지 않는다. ("리"는 "이"만 허용, "니"는 아님)
         assertThat(DueumRule.canFollow('리', '니')).isFalse();
         assertThat(DueumRule.canFollow('사', '자')).isFalse();
+    }
+
+    @Test
+    @DisplayName("전수 검사: 한글 음절 11,172자 중 ㄹ 초성 588자와 ㄴ+ㅕ·ㅖ·ㅛ·ㅠ·ㅣ 140자만 바뀌고, 바뀔 때 초성만 바뀐다")
+    void t8() {
+        // 구현의 상수를 쓰지 않고 자모 문자로 따로 계산해, 구현과 독립적으로 검증한다.
+        String cho = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+        String jung = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+        String rieulToIeung = "ㅑㅕㅖㅛㅠㅣ";
+        String nieunToIeung = "ㅕㅖㅛㅠㅣ";
+
+        int convertedCount = 0;
+
+        for (char c = '가'; c <= '힣'; c++) {
+            int offset = c - '가';
+            char ch = cho.charAt(offset / (21 * 28));
+            char ju = jung.charAt(offset % (21 * 28) / 28);
+            int jong = offset % 28;
+
+            Character expectedCho = null;
+            if (ch == 'ㄹ') expectedCho = rieulToIeung.indexOf(ju) >= 0 ? 'ㅇ' : 'ㄴ';
+            else if (ch == 'ㄴ' && nieunToIeung.indexOf(ju) >= 0) expectedCho = 'ㅇ';
+
+            List<Character> actual = DueumRule.allowedFirstChars(c);
+
+            if (expectedCho == null) {
+                assertThat(actual).as("%s는 바뀌지 않아야 한다", c).containsExactly(c);
+                continue;
+            }
+
+            char expected = (char) ('가' + (cho.indexOf(expectedCho) * 21 + jung.indexOf(ju)) * 28 + jong);
+            assertThat(actual).as("%s → %s", c, expected).containsExactly(c, expected);
+            convertedCount++;
+        }
+
+        // ㄹ 초성: 모음 21 × 받침 28 = 588, ㄴ 초성 대상: 모음 5 × 받침 28 = 140
+        assertThat(convertedCount).isEqualTo(588 + 140);
     }
 }
