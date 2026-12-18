@@ -13,6 +13,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 import java.util.Optional;
@@ -26,6 +27,7 @@ public class VocabularyService {
     /**
      * 회원의 단어장 목록을 최근 저장 순으로 조회한다. page는 1부터 센다.
      */
+    @Transactional(readOnly = true)
     public Page<Vocabulary> findPage(long memberId, Boolean isMemorized, String kw, int page, int pageSize) {
         String normalizedKw = (kw == null || kw.isBlank()) ? null : kw.trim();
 
@@ -39,7 +41,12 @@ public class VocabularyService {
 
     /**
      * 단어를 단어장에 추가한다. 없는 단어면 404-1, 이미 있으면 409-2.
+     * <p>
+     * 주의: 동시 요청이 겹쳐 DB 유니크 제약에서 409-2가 나면, 그때는 이미 트랜잭션이 롤백 전용으로 바뀌어 있다.
+     * 호출하는 쪽이 같은 트랜잭션 안에서 이 409-2를 잡고 계속 진행하면 커밋할 때 UnexpectedRollbackException이 난다.
+     * 중복을 무시하고 싶다면 409-2를 잡아 넘기지 말고, 호출 전에 이미 있는지 먼저 확인한다.
      */
+    @Transactional
     public Vocabulary add(Member member, long wordId) {
         Word word = wordRepository.findById(wordId).get();
 
@@ -56,14 +63,18 @@ public class VocabularyService {
         }
     }
 
+    @Transactional(readOnly = true)
     public Optional<Vocabulary> findById(long id) {
         return vocabularyRepository.findById(id);
     }
 
+    // 변경 감지로 저장되므로 트랜잭션 안에서 실행되어야 한다.
+    @Transactional
     public void modifyMemorized(Vocabulary vocabulary, boolean isMemorized) {
         vocabulary.modifyMemorized(isMemorized);
     }
 
+    @Transactional
     public void delete(Vocabulary vocabulary) {
         vocabularyRepository.delete(vocabulary);
     }
