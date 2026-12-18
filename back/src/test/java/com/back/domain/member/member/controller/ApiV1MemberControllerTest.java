@@ -259,6 +259,34 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
+    @DisplayName("로그아웃도 인증과 같은 규칙으로 Authorization 헤더를 읽는다")
+    void t15() throws Exception {
+        String apiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        // 헤더가 Bearer 형식이 아니면 인증과 똑같이 401-2
+        mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .header("Authorization", "key")
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-2"));
+
+        // 헤더가 있으면 쿠키는 보지 않는다. (apiKey가 비어 있는 헤더 + 쿠키 → 삭제하지 않음)
+        mvc
+                .perform(
+                        delete("/api/v1/members/logout")
+                                .header("Authorization", "Bearer")
+                                .cookie(new Cookie("apiKey", apiKey))
+                )
+                .andDo(print())
+                .andExpect(status().isOk());
+
+        assertThat(memberService.findByUsername("user1").get().getApiKey()).isEqualTo(apiKey);
+    }
+
+    @Test
     @DisplayName("로그아웃한 뒤 다시 로그인하면 새 apiKey가 발급된다")
     void t14() throws Exception {
         String oldApiKey = memberService.findByUsername("user1").get().getApiKey();
