@@ -110,14 +110,32 @@ public class GameTurnServiceTest {
     }
 
     @Test
-    @DisplayName("한 대전에서 같은 단어를 두 번 저장하면 유니크 제약에 걸린다.")
+    @DisplayName("한 대전에서 같은 단어를 addTurn으로 두 번 저장하면 유니크 제약에 걸린다.")
     void t6() {
         Game game = gameService.startForGuest("guest-token-turn");
         Word apple = word("900001", "사과");
 
+        gameService.addTurn(game, apple, PlayerType.USER);
+        gameTurnRepository.flush();
+
+        // 단어 제출 API가 이 예외를 잡아 400-3으로 바꾼 예정이다.
+        assertThatThrownBy(() -> {
+            gameService.addTurn(game, apple, PlayerType.BOT);
+            gameTurnRepository.flush();
+        }).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("한 대전에서 같은 턴 번호를 두 번 저장하면 유니크 제약에 걸린다.")
+    void t8() {
+        Game game = gameService.startForGuest("guest-token-turn");
+        Word apple = word("900001", "사과");
+        Word snack = word("900002", "과자");
+
         gameTurnRepository.saveAndFlush(new GameTurn(game, apple, 1, PlayerType.USER));
 
-        assertThatThrownBy(() -> gameTurnRepository.saveAndFlush(new GameTurn(game, apple, 2, PlayerType.BOT)))
+        // 동시 요청으로 두 턴이 같은 번호를 받은 상황을 흉내 낸다.
+        assertThatThrownBy(() -> gameTurnRepository.saveAndFlush(new GameTurn(game, snack, 1, PlayerType.BOT)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
