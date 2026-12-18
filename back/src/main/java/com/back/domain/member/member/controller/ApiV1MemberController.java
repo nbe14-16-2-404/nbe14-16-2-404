@@ -78,7 +78,7 @@ public class ApiV1MemberController {
     }
 
     @PostMapping("/login")
-    @Transactional(readOnly = true)
+    @Transactional
     @Operation(summary = "로그인")
     public RsData<MemberLoginResBody> login(
             @Valid @RequestBody MemberLoginReqBody reqBody
@@ -91,9 +91,10 @@ public class ApiV1MemberController {
                 reqBody.password()
         );
 
+        String apiKey = memberService.reissueApiKey(member);
         String accessToken = memberService.genAccessToken(member);
 
-        rq.setCookie("apiKey", member.getApiKey());
+        rq.setCookie("apiKey", apiKey);
         rq.setCookie("accessToken", accessToken);
 
         return new RsData<>(

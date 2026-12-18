@@ -69,6 +69,8 @@ public class ApiV1MemberControllerTest {
     @Test
     @DisplayName("로그인")
     void t2() throws Exception {
+        String oldApiKey = memberService.findByUsername("user1").get().getApiKey();
+
         ResultActions resultActions = mvc
                 .perform(
                         post("/api/v1/members/login")
@@ -103,6 +105,7 @@ public class ApiV1MemberControllerTest {
                         result -> {
                             Cookie apiKeyCookie = result.getResponse().getCookie("apiKey");
                             assertThat(apiKeyCookie.getValue()).isEqualTo(member.getApiKey());
+                            assertThat(apiKeyCookie.getValue()).isNotEqualTo(oldApiKey);
                             assertThat(apiKeyCookie.getPath()).isEqualTo("/");
                             assertThat(apiKeyCookie.isHttpOnly()).isTrue();
 
@@ -227,6 +230,37 @@ public class ApiV1MemberControllerTest {
                             assertThat(headerAuthorization).isEqualTo(accessTokenCookie.getValue());
                         }
                 );
+    }
+
+    @Test
+    @DisplayName("다시 로그인하면 이전 apiKey로는 인증할 수 없다")
+    void t9() throws Exception {
+        String oldApiKey = memberService.findByUsername("user1").get().getApiKey();
+
+        mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "user1",
+                                            "password": "1234"
+                                        }
+                                        """.stripIndent())
+                )
+                .andExpect(status().isOk());
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .cookie(new Cookie("apiKey", oldApiKey))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
     }
 
     @Test

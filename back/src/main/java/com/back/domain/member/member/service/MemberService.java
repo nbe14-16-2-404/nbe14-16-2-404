@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -64,6 +65,14 @@ public class MemberService {
 
     public Optional<Member> findByApiKey(String apiKey) {
         return memberRepository.findByApiKey(apiKey);
+    }
+
+    // 로그인할 때마다 apiKey를 새로 발급한다. 이전 apiKey(다른 기기 포함)는 더 이상 쓸 수 없다.
+    public String reissueApiKey(Member member) {
+        member.modifyApiKey(UUID.randomUUID().toString());
+
+        // 응답에 담기는 수정일(modifiedAt)이 저장된 값과 같도록 바로 반영한다.
+        return memberRepository.saveAndFlush(member).getApiKey();
     }
 
     public String genAccessToken(Member member) {
