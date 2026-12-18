@@ -70,7 +70,7 @@ public class ApiV1GameController {
     @Transactional
     @Operation(summary = "기권 (대전 주인만)")
     public RsData<GameDto> surrender(@PathVariable long id) {
-        Game game = gameService.findOwnedById(
+        Game game = gameService.findOwnedByIdForUpdate(
                 id,
                 rq.getActor(),
                 rq.getCookieValue("guestToken", null)
