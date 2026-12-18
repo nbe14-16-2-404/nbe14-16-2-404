@@ -153,7 +153,7 @@ Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다
 | 환경 | Redirect URI |
 |---|---|
 | 로컬 | `http://localhost:8080/login/oauth2/code/{provider}` |
-| 운영 | `https://eouieopne-back.onrender.com/login/oauth2/code/{provider}` |
+| 운영 | `https://nbe14-16-2-404.vercel.app/login/oauth2/code/{provider}` (프론트 주소. 프론트가 백엔드로 넘김) |
 
 | 제공자 | 콘솔 | 필요한 설정 |
 |---|---|---|
@@ -162,11 +162,12 @@ Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다
 | 네이버 | [NAVER Developers](https://developers.naver.com) | 네이버 로그인(PC 웹), 제공 정보는 별명·프로필 사진 |
 
 - 닉네임과 프로필 이미지만 받습니다. 이메일, 전화번호, 실명은 받지 않습니다.
-- 백엔드 주소가 바뀌면 세 콘솔의 Redirect URI도 함께 바꿔야 합니다.
+- 운영은 콜백도 프론트를 거쳐야 로그인 쿠키가 프론트 주소에 붙습니다. `front/next.config.ts`의 rewrites가 `/api/*`, `/oauth2/*`, `/login/oauth2/*`를 백엔드로 넘깁니다.
+- 프론트 주소가 바뀌면 세 콘솔의 Redirect URI와 아래 `OAUTH2_REDIRECT_BASE_URL`도 함께 바꿔야 합니다.
 
 **운영 서버**
 
-운영에서는 Render의 Secret File(`.env`)에 같은 키 6개를 넣어야 소셜 로그인이 동작합니다.
+운영에서는 Render의 Secret File(`.env`)에 같은 키 6개와 `OAUTH2_REDIRECT_BASE_URL=https://nbe14-16-2-404.vercel.app`을 넣어야 소셜 로그인이 동작합니다.
 
 ## 협업 규칙
 
