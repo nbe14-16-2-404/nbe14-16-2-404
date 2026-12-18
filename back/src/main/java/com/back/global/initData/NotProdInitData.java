@@ -1,6 +1,8 @@
 package com.back.global.initData;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.entity.MemberProvider;
+import com.back.domain.member.member.entity.MemberRole;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.app.CustomConfigProperties;
 import lombok.RequiredArgsConstructor;
@@ -48,9 +50,11 @@ public class NotProdInitData {
 
         Member memberSystem = memberService.join("system", "1234", "시스템");
         memberSystem.modifyApiKey(memberSystem.getUsername());
+        memberSystem.changeRole(MemberRole.ADMIN);
 
         Member memberAdmin = memberService.join("admin", "1234", "관리자");
         memberAdmin.modifyApiKey(memberAdmin.getUsername());
+        memberAdmin.changeRole(MemberRole.ADMIN);
 
         Member memberUser1 = memberService.join("user1", "1234", "유저1");
         memberUser1.modifyApiKey(memberUser1.getUsername());
@@ -61,9 +65,18 @@ public class NotProdInitData {
         Member memberUser3 = memberService.join("user3", "1234", "유저3");
         memberUser3.modifyApiKey(memberUser3.getUsername());
 
-        // 설정 파일에 정의된 소셜 로그인용 테스트 회원
+        // 설정 파일에 정의된 소셜 로그인용 테스트 회원. username은 "제공자__제공자가 준 회원 ID" 형식이다.
         customConfigProperties.getNotProdMembers().forEach(notProdMember -> {
-            Member socialMember = memberService.join(notProdMember.username(), null, notProdMember.nickname(), notProdMember.profileImgUrl());
+            String[] usernameBits = notProdMember.username().split("__", 2);
+
+            Member socialMember = memberService.join(
+                    notProdMember.username(),
+                    null,
+                    notProdMember.nickname(),
+                    notProdMember.profileImgUrl(),
+                    MemberProvider.valueOf(usernameBits[0]),
+                    usernameBits[1]
+            );
             socialMember.modifyApiKey(notProdMember.apiKey());
         });
     }
