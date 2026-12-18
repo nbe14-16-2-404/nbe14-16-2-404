@@ -1,6 +1,9 @@
 package com.back.domain.game.game.service;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameEndReason;
+import com.back.domain.game.game.entity.GameResult;
+import com.back.domain.game.game.entity.GameStatus;
 import com.back.domain.game.game.repository.GameRepository;
 import com.back.domain.game.gameTurn.entity.GameTurn;
 import com.back.domain.game.gameTurn.entity.PlayerType;
@@ -20,11 +23,25 @@ public class GameService {
     private final GameRepository gameRepository;
     private final GameTurnRepository gameTurnRepository;
 
+    // 한 계정당 진행 중인 대전은 하나만 둔다: 진행 중인 대전이 있으면 기권패로 끝내고 새 대전을 만든다.
     public Game startForMember(Member member) {
+        gameRepository.findByMemberAndStatus(member, GameStatus.IN_PROGRESS)
+                .forEach(this::surrender);
+
         return gameRepository.save(Game.ofMember(member));
     }
 
     public Game startForGuest(String guestToken) {
+        return startForGuest(guestToken, null);
+    }
+
+    // 게스트는 새 대전마다 guestToken을 새로 받으므로, 이전 쿠키(previousGuestToken)의 진행 중인 대전을 기권패로 끝낸다.
+    public Game startForGuest(String guestToken, String previousGuestToken) {
+        if (previousGuestToken != null) {
+            gameRepository.findByGuestTokenAndStatus(previousGuestToken, GameStatus.IN_PROGRESS)
+                    .forEach(this::surrender);
+        }
+
         return gameRepository.save(Game.ofGuest(guestToken));
     }
 
@@ -77,5 +94,16 @@ public class GameService {
     // 이 대전에서 이미 쓴 단어인지
     public boolean isWordUsed(Game game, Word word) {
         return gameTurnRepository.existsByGameAndWord(game, word);
+    }
+
+    // 대전을 끝낸다. 변경 감지로 저장되므로 트랜잭션 안에서 호출한다. 이미 끝난 대전이면 400-6
+    // (예: 봇이 단어를 잇지 못하면 finish(game, GameResult.WIN, GameEndReason.NO_WORD))
+    public void finish(Game game, GameResult result, GameEndReason endReason) {
+        game.finish(result, endReason);
+    }
+
+    // 기권: 사용자 패배로 끝낸다.
+    public void surrender(Game game) {
+        finish(game, GameResult.LOSE, GameEndReason.SURRENDER);
     }
 }

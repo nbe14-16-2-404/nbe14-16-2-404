@@ -1,6 +1,8 @@
 package com.back.domain.game.game.controller;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameEndReason;
+import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.entity.GameStatus;
 import com.back.domain.game.game.repository.GameRepository;
 import com.back.domain.game.game.service.GameService;
@@ -214,5 +216,149 @@ public class ApiV1GameControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.resultCode").value("404-1"))
                 .andExpect(jsonPath("$.msg").value("존재하지 않는 대전입니다."));
+    }
+
+    @Test
+    @DisplayName("기권 - 회원 본인 대전은 패배(SURRENDER)로 끝난다")
+    @WithUserDetails("user1")
+    void t10() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        Game game = gameService.startForMember(user1);
+
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games/" + game.getId() + "/surrender"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().handlerType(ApiV1GameController.class))
+                .andExpect(handler().methodName("surrender"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.msg").value("기권했습니다."))
+                .andExpect(jsonPath("$.data.status").value("FINISHED"))
+                .andExpect(jsonPath("$.data.result").value("LOSE"))
+                .andExpect(jsonPath("$.data.endReason").value("SURRENDER"))
+                .andExpect(jsonPath("$.data.endedAt").isNotEmpty());
+
+        Game saved = gameRepository.findById(game.getId()).get();
+
+        assertThat(saved.getStatus()).isEqualTo(GameStatus.FINISHED);
+        assertThat(saved.getResult()).isEqualTo(GameResult.LOSE);
+        assertThat(saved.getEndReason()).isEqualTo(GameEndReason.SURRENDER);
+        assertThat(saved.getEndedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("기권 - 게스트 본인 대전 (guestToken 쿠키 일치)")
+    void t11() throws Exception {
+        Game game = gameService.startForGuest("guest-token-owner");
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/games/" + game.getId() + "/surrender")
+                                .cookie(new Cookie("guestToken", "guest-token-owner"))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(handler().methodName("surrender"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.data.result").value("LOSE"));
+    }
+
+    @Test
+    @DisplayName("기권 - 다른 회원의 대전이면 403-2, 대전은 그대로 진행 중")
+    @WithUserDetails("user1")
+    void t12() throws Exception {
+        Member user2 = memberService.findByUsername("user2").get();
+        Game game = gameService.startForMember(user2);
+
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games/" + game.getId() + "/surrender"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-2"));
+
+        assertThat(gameRepository.findById(game.getId()).get().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("기권 - 이미 끝난 대전이면 400-6")
+    @WithUserDetails("user1")
+    void t13() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        Game game = gameService.startForMember(user1);
+        gameService.surrender(game);
+
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games/" + game.getId() + "/surrender"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-6"))
+                .andExpect(jsonPath("$.msg").value("이미 끝난 대전입니다."));
+    }
+
+    @Test
+    @DisplayName("기권 - 없는 대전이면 404-1")
+    @WithUserDetails("user1")
+    void t14() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games/999999/surrender"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 회원에게 진행 중인 대전이 있으면 그 대전은 기권패로 끝난다")
+    @WithUserDetails("user1")
+    void t15() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        Game previous = gameService.startForMember(user1);
+
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"));
+
+        Game saved = gameRepository.findById(previous.getId()).get();
+
+        assertThat(saved.getStatus()).isEqualTo(GameStatus.FINISHED);
+        assertThat(saved.getResult()).isEqualTo(GameResult.LOSE);
+        assertThat(saved.getEndReason()).isEqualTo(GameEndReason.SURRENDER);
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 게스트가 이전 guestToken 쿠키를 들고 오면 이전 대전은 기권패, 새 토큰 발급")
+    void t16() throws Exception {
+        Game previous = gameService.startForGuest("guest-token-previous");
+
+        ResultActions resultActions = mvc
+                .perform(
+                        post("/api/v1/games")
+                                .cookie(new Cookie("guestToken", "guest-token-previous"))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.guest").value(true))
+                .andExpect(cookie().exists("guestToken"));
+
+        String newGuestToken = resultActions.andReturn().getResponse().getCookie("guestToken").getValue();
+
+        assertThat(newGuestToken).isNotEqualTo("guest-token-previous");
+        assertThat(gameRepository.findById(previous.getId()).get().getStatus()).isEqualTo(GameStatus.FINISHED);
+        assertThat(gameRepository.findById(previous.getId()).get().getResult()).isEqualTo(GameResult.LOSE);
     }
 }
