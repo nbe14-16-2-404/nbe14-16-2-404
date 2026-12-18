@@ -130,6 +130,11 @@ public class GameService {
         return gameTurnRepository.existsByGameAndWord(game, word);
     }
 
+    // 이 대전에서 이미 쓴 글자인지. 글자가 같은 다른 뜻의 단어(동음이의어)도 중복으로 본다. (규칙 400-3 검사용)
+    public boolean isWordNameUsed(Game game, String name) {
+        return gameTurnRepository.existsByGameAndWord_Name(game, name);
+    }
+
     // 대전을 끝낸다. 변경 감지로 저장되므로 트랜잭션 안에서 호출한다. 이미 끝난 대전이면 400-6
     // (예: 봇이 단어를 잇지 못하면 finish(game, GameResult.WIN, GameEndReason.NO_WORD))
     @Transactional
