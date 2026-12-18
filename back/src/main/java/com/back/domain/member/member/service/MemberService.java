@@ -8,6 +8,7 @@ import com.back.global.rsData.RsData;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
@@ -68,6 +69,8 @@ public class MemberService {
     }
 
     // 로그인할 때마다 apiKey를 새로 발급한다. 이전 apiKey(다른 기기 포함)는 더 이상 쓸 수 없다.
+    // 트랜잭션 밖(소셜 로그인 핸들러)에서 불러도 저장되도록 트랜잭션을 직접 건다. 쿠키에는 반환값을 써야 한다.
+    @Transactional
     public String reissueApiKey(Member member) {
         member.modifyApiKey(UUID.randomUUID().toString());
 
