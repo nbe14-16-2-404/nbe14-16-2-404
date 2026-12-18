@@ -12,6 +12,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.Comparator;
 import java.util.NoSuchElementException;
@@ -85,6 +86,22 @@ public class GlobalExceptionHandler {
                 new RsData<>(
                         "400-1",
                         "요청 본문이 올바르지 않습니다."
+                ),
+                BAD_REQUEST
+        );
+    }
+
+    // 쿼리 파라미터·경로 변수의 타입이 틀린 경우 (예: page=abc). 다른 400-1과 같은 "필드-코드-메시지" 형식으로 맞춘다.
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<RsData<Void>> handle(MethodArgumentTypeMismatchException ex) {
+        return new ResponseEntity<>(
+                new RsData<>(
+                        "400-1",
+                        "%s-%s-%s".formatted(
+                                ex.getName(),
+                                "TypeMismatch",
+                                "값의 형식이 올바르지 않습니다."
+                        )
                 ),
                 BAD_REQUEST
         );

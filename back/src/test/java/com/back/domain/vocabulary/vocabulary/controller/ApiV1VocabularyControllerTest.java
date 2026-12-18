@@ -379,4 +379,22 @@ public class ApiV1VocabularyControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"));
     }
+
+    @Test
+    @DisplayName("단어장 목록, 쿼리 파라미터 타입이 틀리면 400-1")
+    @WithUserDetails("user1")
+    void t18() throws Exception {
+        mvc
+                .perform(get("/api/v1/vocabularies?page=abc"))
+                .andDo(print())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value(startsWith("page-TypeMismatch-")));
+
+        mvc
+                .perform(get("/api/v1/vocabularies?isMemorized=abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value(startsWith("isMemorized-TypeMismatch-")));
+    }
 }
