@@ -62,8 +62,9 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         String accessToken;
 
         String headerAuthorization = rq.getHeader("Authorization", "");
+        boolean isFromCookie = headerAuthorization.isBlank();
 
-        if (!headerAuthorization.isBlank()) {
+        if (!isFromCookie) {
             if (headerAuthorization.equals("Bearer")) headerAuthorization += " ";
 
             if (!headerAuthorization.startsWith("Bearer "))
@@ -105,9 +106,18 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         }
 
         if (member == null) {
-            member = memberService
-                    .findByApiKey(apiKey)
-                    .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+            member = memberService.findByApiKey(apiKey).orElse(null);
+
+            if (member == null) {
+                // 다른 기기 로그인이나 로그아웃으로 무효가 된 쿠키는 지운다.
+                // 남겨 두면 이 브라우저는 로그인이 필요 없는 API까지 계속 401-3을 받는다.
+                if (isFromCookie) {
+                    rq.deleteCookie("apiKey");
+                    rq.deleteCookie("accessToken");
+                }
+
+                throw new ServiceException("401-3", "API 키가 유효하지 않습니다.");
+            }
         }
 
         if (isAccessTokenExists && !isAccessTokenValid) {

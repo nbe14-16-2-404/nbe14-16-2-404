@@ -54,6 +54,19 @@ public class MemberServiceTest {
     }
 
     @Test
+    @DisplayName("apiKey를 재발급하면 새 값으로만 회원을 찾을 수 있다.")
+    void t7() {
+        Member member = memberService.findByUsername("user1").get();
+        String oldApiKey = member.getApiKey();
+
+        String newApiKey = memberService.reissueApiKey(member);
+
+        assertThat(newApiKey).isNotBlank().isNotEqualTo(oldApiKey);
+        assertThat(memberService.findByApiKey(newApiKey)).contains(member);
+        assertThat(memberService.findByApiKey(oldApiKey)).isEmpty();
+    }
+
+    @Test
     @DisplayName("소셜 로그인으로 처음 들어온 회원은 provider와 providerId가 저장된다.")
     void t4() {
         Member member = memberService
