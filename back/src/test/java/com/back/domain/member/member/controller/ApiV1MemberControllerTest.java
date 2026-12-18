@@ -233,7 +233,7 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
-    @DisplayName("다시 로그인하면 이전 apiKey로는 인증할 수 없다")
+    @DisplayName("다시 로그인하면 이전 apiKey 쿠키로는 인증할 수 없고, 무효가 된 쿠키는 지워진다")
     void t9() throws Exception {
         String oldApiKey = memberService.findByUsername("user1").get().getApiKey();
 
@@ -260,7 +260,35 @@ public class ApiV1MemberControllerTest {
         resultActions
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-3"))
-                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."));
+                .andExpect(jsonPath("$.msg").value("API 키가 유효하지 않습니다."))
+                .andExpect(result -> {
+                    Cookie apiKeyCookie = result.getResponse().getCookie("apiKey");
+                    assertThat(apiKeyCookie.getValue()).isEmpty();
+                    assertThat(apiKeyCookie.getMaxAge()).isEqualTo(0);
+
+                    Cookie accessTokenCookie = result.getResponse().getCookie("accessToken");
+                    assertThat(accessTokenCookie.getValue()).isEmpty();
+                    assertThat(accessTokenCookie.getMaxAge()).isEqualTo(0);
+                });
+    }
+
+    @Test
+    @DisplayName("Authorization 헤더로 보낸 apiKey가 무효일 때는 401-3만 응답하고 쿠키는 건드리지 않는다")
+    void t10() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/members/me")
+                                .header("Authorization", "Bearer wrong-api-key")
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-3"))
+                .andExpect(result -> {
+                    assertThat(result.getResponse().getCookie("apiKey")).isNull();
+                    assertThat(result.getResponse().getCookie("accessToken")).isNull();
+                });
     }
 
     @Test
