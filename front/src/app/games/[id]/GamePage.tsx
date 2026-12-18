@@ -4,10 +4,15 @@ import { useParams, useRouter } from "next/navigation";
 
 import { useEffect, useRef, useState } from "react";
 
+import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
-import { type GameTurnDto, submitWord } from "./mockTurnApi";
+import {
+  type GameTurnDto,
+  MOCK_SAVE_DISABLED_REASON,
+  submitWord,
+} from "./mockTurnApi";
 
 type GameDto = components["schemas"]["GameDto"];
 
@@ -174,7 +179,11 @@ export default function GamePage() {
                   {turn.word.meaning}
                 </div>
               </div>
-              {/* TODO(단어 저장 버튼): 위대연님 단어 저장 버튼 컴포넌트를 이 자리에 넣는다. 게스트는 로그인 안내. */}
+              <SaveWordButton
+                wordId={turn.word.id}
+                wordName={turn.word.name}
+                disabledReason={MOCK_SAVE_DISABLED_REASON}
+              />
             </div>
           ) : (
             <div key={turn.turnNumber} className="flex justify-end">

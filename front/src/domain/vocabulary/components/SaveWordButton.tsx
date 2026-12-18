@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useRef, useState } from "react";
 
 import { addVocabulary } from "@/domain/vocabulary/api";
@@ -13,6 +15,8 @@ type Props = {
   wordName: string;
   // 이미 단어장에 있는 단어면 true (알 수 있을 때만)
   initialSaved?: boolean;
+  // 값이 있으면 버튼을 막고 이 문구를 안내한다. (예: 아직 실제 단어 id를 모를 때)
+  disabledReason?: string;
   className?: string;
 };
 
@@ -20,11 +24,12 @@ type Status = "idle" | "saving" | "saved" | "error";
 
 // 단어를 단어장에 저장하는 공용 버튼.
 // 사용처: ③ 봇 대전 화면의 봇 말풍선, ⑥ 내 기록의 지난 대전 단어
-// 단어장은 회원 전용이라 게스트에게는 보이지 않는다. (팀 결정에 따라 로그인 유도로 바꿀 수 있음)
+// 단어장은 회원 전용이다. 게스트가 누르면 저장 대신 로그인 안내를 보여 준다.
 export default function SaveWordButton({
   wordId,
   wordName,
   initialSaved = false,
+  disabledReason,
   className = "",
 }: Props) {
   const { isLogin } = useAuthContext();
@@ -47,7 +52,24 @@ export default function SaveWordButton({
     currentWordId.current = wordId;
   }, [wordId]);
 
-  if (!isLogin) return null;
+  if (!isLogin) return <GuestSaveButton className={className} />;
+
+  if (disabledReason) {
+    // 막힌 버튼에는 마우스를 올려도 title이 안 뜨는 브라우저가 있어서, 감싼 span에 안내를 단다.
+    return (
+      <span title={disabledReason} className="inline-flex">
+        <button
+          type="button"
+          disabled
+          aria-label={`${wordName} 저장 (${disabledReason})`}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs whitespace-nowrap opacity-40 cursor-not-allowed ${className}`}
+        >
+          <FloppyDiskIcon />
+          저장
+        </button>
+      </span>
+    );
+  }
 
   const save = async () => {
     const savingWordId = wordId;
@@ -88,6 +110,64 @@ export default function SaveWordButton({
       {status === "saving" && "저장 중"}
       {status === "error" && "다시 저장"}
     </button>
+  );
+}
+
+// 게스트용 저장 버튼. 모양은 같고, 누르면 로그인 안내를 펼친다.
+// 대전 기록은 화면 상태에만 있고 로그인하면 메인으로 이동하므로, 로그인 링크는 새 탭으로 연다. 진행 중인 대전을 잃지 않는다.
+function GuestSaveButton({ className }: { className: string }) {
+  const [isHintOpen, setIsHintOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+
+  // 안내가 열려 있으면 바깥을 누르거나 Esc를 눌러 닫는다. 다른 말풍선의 안내와 겹쳐 쌓이지 않게 한다.
+  useEffect(() => {
+    if (!isHintOpen) return;
+
+    const closeOnOutside = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setIsHintOpen(false);
+    };
+    const closeOnEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsHintOpen(false);
+    };
+
+    document.addEventListener("pointerdown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isHintOpen]);
+
+  return (
+    // 안내는 버튼 아래에 떠서 보인다. 옆에 붙이면 말풍선 옆 좁은 자리에서 글자가 몇 자씩 줄바꿈된다.
+    <span ref={rootRef} className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => setIsHintOpen((open) => !open)}
+        aria-expanded={isHintOpen}
+        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs whitespace-nowrap hover:bg-gray-100 ${className}`}
+      >
+        <FloppyDiskIcon />
+        저장
+      </button>
+      {isHintOpen && (
+        <span
+          role="status"
+          className="absolute right-0 top-full z-10 mt-1 w-max max-w-64 rounded border bg-white px-2 py-1 text-xs text-gray-600 shadow"
+        >
+          단어장은 회원 전용이에요.{" "}
+          <Link
+            href="/members/login"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            로그인(새 탭)
+          </Link>
+          하면 저장할 수 있어요.
+        </span>
+      )}
+    </span>
   );
 }
 
