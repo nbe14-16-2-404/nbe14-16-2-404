@@ -1,6 +1,9 @@
 // TODO(단어 제출 API 머지 후 삭제): 단어 제출 API(POST /api/v1/games/{gameId}/turns)가 dev에 들어오면
 // submitWord 호출을 client.POST("/api/v1/games/{gameId}/turns", ...)로 바꾸고 이 파일을 지운다.
 // 응답 모양은 노션 명세(GameTurnCreateResBody: userTurn, botTurn, game)를 따른다.
+import type { components } from "@/global/backend/apiV1/schema";
+
+type GameDto = components["schemas"]["GameDto"];
 
 export type WordDto = {
   id: number;
@@ -19,8 +22,8 @@ export type SubmitWordResult =
   | {
       ok: true;
       userTurn: GameTurnDto;
-      botTurn: GameTurnDto | null; // 봇이 단어를 잇지 못하면 null, 대전은 WIN / NO_WORD로 끝난다
-      finished: boolean;
+      botTurn: GameTurnDto | null; // 봇이 단어를 잇지 못하면 null
+      game: GameDto; // 봇이 단어를 잇지 못하면 FINISHED / WIN / NO_WORD
     }
   | { ok: false; resultCode: string; msg: string };
 
@@ -75,9 +78,10 @@ let nextWordId = 1;
 const turnsByGame = new Map<number, GameTurnDto[]>();
 
 export function submitWord(
-  gameId: number,
+  game: GameDto,
   input: string,
 ): Promise<SubmitWordResult> {
+  const gameId = game.id;
   const name = input.trim();
   const turns = turnsByGame.get(gameId) ?? [];
   const lastWord = turns.at(-1)?.word.name;
@@ -125,6 +129,15 @@ export function submitWord(
     ok: true,
     userTurn,
     botTurn,
-    finished: botTurn === null,
+    // 서버처럼 대전 상태를 돌려준다. 화면은 이 값을 그대로 쓴다.
+    game: botTurn
+      ? game
+      : {
+          ...game,
+          status: "FINISHED",
+          result: "WIN",
+          endReason: "NO_WORD",
+          endedAt: new Date().toISOString(),
+        },
   });
 }
