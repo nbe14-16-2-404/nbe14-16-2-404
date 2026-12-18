@@ -212,6 +212,7 @@ public class ApiV1GameControllerTest {
 
         resultActions
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.resultCode").value("404-1"));
+                .andExpect(jsonPath("$.resultCode").value("404-1"))
+                .andExpect(jsonPath("$.msg").value("존재하지 않는 대전입니다."));
     }
 }
