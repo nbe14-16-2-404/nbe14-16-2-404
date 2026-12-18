@@ -1,0 +1,51 @@
+package com.back.domain.game.game.controller;
+
+import com.back.domain.game.game.dto.GameDto;
+import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.service.GameService;
+import com.back.domain.member.member.entity.Member;
+import com.back.global.rq.Rq;
+import com.back.global.rsData.RsData;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/games")
+@RequiredArgsConstructor
+@Tag(name = "ApiV1GameController", description = "API 대전 컨트롤러")
+@SecurityRequirement(name = "bearerAuth")
+public class ApiV1GameController {
+    private final GameService gameService;
+    private final Rq rq;
+
+    @PostMapping
+    @Transactional
+    @Operation(summary = "대전 시작 (회원·게스트)")
+    public RsData<GameDto> start() {
+        Member actor = rq.getActorFromDb();
+
+        Game game;
+
+        if (actor != null) {
+            game = gameService.startForMember(actor);
+        } else {
+            String guestToken = UUID.randomUUID().toString();
+            rq.setCookie("guestToken", guestToken);
+            game = gameService.startForGuest(guestToken);
+        }
+
+        return new RsData<>(
+                "201-1",
+                "대전이 시작되었습니다.",
+                new GameDto(game)
+        );
+    }
+}

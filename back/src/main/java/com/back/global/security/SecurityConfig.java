@@ -38,6 +38,7 @@ public class SecurityConfig {
                         auth -> auth
                                 // 규칙은 위에서부터 순서대로 검사하고, 처음 일치한 규칙이 적용된다.
                                 // TODO(팀): 게임(게스트 허용)·단어장/랭킹(회원 전용) 규칙을 이 위치에 추가
+                                .requestMatchers("/api/*/games", "/api/*/games/**").permitAll()
                                 .requestMatchers(
                                         "/api/*/members/login",
                                         "/api/*/members/logout"
