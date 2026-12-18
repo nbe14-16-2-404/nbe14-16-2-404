@@ -61,11 +61,9 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
             }
         }
 
-        String username = providerTypeCode + "__%s".formatted(oauthUserId);
-        String password = "";
         MemberProvider provider = MemberProvider.valueOf(providerTypeCode);
         Member member = memberService
-                .modifyOrJoin(username, password, nickname, profileImgUrl, provider, oauthUserId)
+                .modifyOrJoin(provider, oauthUserId, nickname, profileImgUrl)
                 .data();
 
         return new SecurityUser(

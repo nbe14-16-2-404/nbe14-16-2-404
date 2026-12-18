@@ -10,6 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,7 +32,14 @@ public class MemberService {
         return join(username, password, nickname, null);
     }
 
+    // 아이디/비밀번호 회원가입
     public Member join(String username, String password, String nickname, String profileImgUrl) {
+        // "KAKAO__..."처럼 소셜 회원 아이디 형식은 직접 가입에 쓸 수 없다.
+        // 미리 차지해 두면 그 소셜 계정으로 처음 로그인하는 사람이 가입하지 못한다.
+        if (isSocialUsername(username)) {
+            throw new ServiceException("400-1", "사용할 수 없는 아이디입니다.");
+        }
+
         return join(username, password, nickname, profileImgUrl, MemberProvider.LOCAL, null);
     }
 
@@ -103,25 +111,53 @@ public class MemberService {
         return memberRepository.findAll();
     }
 
-    // 소셜 로그인 회원을 가입시키거나, 이미 있으면 닉네임·프로필 이미지를 갱신한다.
+    public Optional<Member> findByProviderAndProviderId(MemberProvider provider, String providerId) {
+        return memberRepository.findByProviderAndProviderId(provider, providerId);
+    }
+
+    // 소셜 회원의 아이디. 소셜 회원은 아이디로 로그인하지 않지만, username이 유니크라 겹치지 않는 값을 만들어 둔다.
+    public static String socialUsername(MemberProvider provider, String providerId) {
+        return "%s__%s".formatted(provider.name(), providerId);
+    }
+
+    private boolean isSocialUsername(String username) {
+        return Arrays.stream(MemberProvider.values())
+                .filter(provider -> provider != MemberProvider.LOCAL)
+                .anyMatch(provider -> username.startsWith(provider.name() + "__"));
+    }
+
+    // 소셜 로그인 회원을 (provider, providerId)로 찾는다.
+    // 처음이면 가입시키고, 이미 있으면 닉네임·프로필 이미지를 갱신한다.
     public RsData<Member> modifyOrJoin(
-            String username,
-            String password,
-            String nickname,
-            String profileImgUrl,
             MemberProvider provider,
-            String providerId
+            String providerId,
+            String nickname,
+            String profileImgUrl
     ) {
-        Member member = findByUsername(username).orElse(null);
+        Member member = findByProviderAndProviderId(provider, providerId)
+                .or(() -> linkOldSocialMember(provider, providerId))
+                .orElse(null);
 
         if (member == null) {
-            member = join(username, password, nickname, profileImgUrl, provider, providerId);
+            member = join(socialUsername(provider, providerId), null, nickname, profileImgUrl, provider, providerId);
             return new RsData<>("201-1", "회원가입이 완료되었습니다.", member);
         }
 
         modify(member, nickname, profileImgUrl);
 
         return new RsData<>("200-1", "회원 정보가 수정되었습니다.", member);
+    }
+
+    // provider 컬럼이 생기기 전에 가입한 소셜 회원은 provider가 LOCAL, providerId가 null로 남아 있다.
+    // 그런 회원을 소셜 아이디(username)로 찾아 provider, providerId를 채워 준다.
+    // 비밀번호가 있는 회원은 누군가 직접 가입한 계정이므로 소셜 계정과 잇지 않는다.
+    private Optional<Member> linkOldSocialMember(MemberProvider provider, String providerId) {
+        return findByUsername(socialUsername(provider, providerId))
+                .filter(Member::isUnlinkedSocialMember)
+                .map(member -> {
+                    member.linkSocialAccount(provider, providerId);
+                    return member;
+                });
     }
 
     private void modify(Member member, String nickname, String profileImgUrl) {
