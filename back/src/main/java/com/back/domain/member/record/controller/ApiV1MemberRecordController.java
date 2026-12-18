@@ -2,6 +2,7 @@ package com.back.domain.member.record.controller;
 
 import com.back.domain.game.game.dto.GameDto;
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.record.dto.MemberStatsDto;
 import com.back.domain.member.record.service.MemberRecordService;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
@@ -28,6 +29,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class ApiV1MemberRecordController {
     private final MemberRecordService memberRecordService;
     private final Rq rq;
+
+    @GetMapping("/stats")
+    @Operation(summary = "내 기록", description = "끝난 대전 기준. 순위(rank)는 10판 이상일 때만 나온다.")
+    public RsData<MemberStatsDto> getStats() {
+        Member actor = rq.getActor();
+
+        return new RsData<>(
+                "200-1",
+                "내 기록입니다.",
+                memberRecordService.findStats(actor.getId())
+        );
+    }
 
     @GetMapping("/games")
     @Transactional(readOnly = true)
