@@ -46,11 +46,26 @@ public class FakeDictionaryServiceTest {
     }
 
     @Test
-    @DisplayName("끝 글자로 시작하는 다음 단어가 있어서 여러 턴을 이어 갈 수 있다.")
+    @DisplayName("첫 번째 사슬의 단어가 모두 있고, 앞 단어의 끝 글자와 다음 단어의 첫 글자가 같다.")
     void t5() {
-        // 사과 → 과자 → 자전거 → 거미: 봇과 주고받는 테스트를 쓸 때 이 연결에 기댄다.
-        assertThat(dictionaryService.findNoun("과자")).isPresent();
-        assertThat(dictionaryService.findNoun("자전거")).isPresent();
-        assertThat(dictionaryService.findNoun("거미")).isPresent();
+        // 봇과 주고받는 테스트(WORD-38)가 이 사슬에 기댄다. 단어를 빼거나 바꿔서 사슬이 끊기면 여기서 드러난다.
+        String[] chain = {"사과", "과자", "자전거", "거미", "미소", "소나무", "무지개", "개나리", "리본",
+                "본보기", "기차", "차표", "표지", "지구", "구름"};
+
+        for (int i = 0; i < chain.length; i++) {
+            assertThat(dictionaryService.findNoun(chain[i])).as(chain[i]).isPresent();
+
+            if (i > 0) {
+                String prev = chain[i - 1];
+                assertThat(chain[i]).as("%s 다음 단어", prev).startsWith(prev.substring(prev.length() - 1));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("앞뒤 공백이 있는 입력은 다듬지 않고 그대로 찾으므로 빈 Optional을 돌려준다.")
+    void t6() {
+        // 입력 정리는 호출하는 쪽의 책임이라는 DictionaryService의 계약을 고정한다.
+        assertThat(dictionaryService.findNoun(" 사과")).isEmpty();
     }
 }

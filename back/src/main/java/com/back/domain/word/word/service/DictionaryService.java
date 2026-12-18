@@ -14,7 +14,12 @@ public interface DictionaryService {
      * 단어를 사전에서 찾는다. 명사만 돌려준다.
      * 사전에 없는 단어를 입력하는 것은 게임에서 흔한 일이라, 예외를 던지지 않고 빈 Optional을 돌려준다.
      *
-     * @param name 찾을 단어 (예: "사과")
+     * <p>
+     * 입력 정리는 호출하는 쪽의 책임이다. 구현은 name을 다듬지 않고 받은 그대로 찾는다.
+     * 사용자 입력은 사전 조회 말고도 앞 글자 비교, 중복 검사에 함께 쓰이므로,
+     * 입구에서 한 번만 다듬어야 모든 검사가 같은 값을 본다. 구현마다 따로 다듬으면 결과가 달라질 수 있다.
+     *
+     * @param name 찾을 단어 (예: "사과"). 앞뒤 공백을 지운 값을 넘긴다.
      * @return 사전에 명사로 있으면 그 항목, 없거나 명사가 아니면 빈 Optional
      */
     Optional<DictionaryEntry> findNoun(String name);
