@@ -15,12 +15,12 @@ export default function ClientLayout({
 
   const { loginMember, isLogin, logout: _logout } = authState;
 
-  const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL as string;
   const frontendBaseUrl = process.env.NEXT_PUBLIC_FRONTEND_BASE_URL as string;
   const redirectUrl = encodeURIComponent(`${frontendBaseUrl}/members/me`);
 
+  // 소셜 로그인도 프론트 주소로 시작한다(rewrites로 백엔드에 넘어감). 그래야 로그인 쿠키가 프론트 주소에 붙는다.
   const loginUrl = (providerTypeCode: string) =>
-    `${apiBaseUrl}/oauth2/authorization/${providerTypeCode}?redirectUrl=${redirectUrl}`;
+    `/oauth2/authorization/${providerTypeCode}?redirectUrl=${redirectUrl}`;
 
   const logout = () => {
     _logout(() => router.replace("/"));

@@ -153,7 +153,7 @@ Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다
 | 환경 | Redirect URI |
 |---|---|
 | 로컬 | `http://localhost:8080/login/oauth2/code/{provider}` |
-| 운영 | `https://eouieopne-back.onrender.com/login/oauth2/code/{provider}` |
+| 운영 | `https://nbe14-16-2-404.vercel.app/login/oauth2/code/{provider}` (프론트 주소. 프론트가 백엔드로 넘김) |
 
 | 제공자 | 콘솔 | 필요한 설정 |
 |---|---|---|
@@ -162,11 +162,18 @@ Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다
 | 네이버 | [NAVER Developers](https://developers.naver.com) | 네이버 로그인(PC 웹), 제공 정보는 별명·프로필 사진 |
 
 - 닉네임과 프로필 이미지만 받습니다. 이메일, 전화번호, 실명은 받지 않습니다.
-- 백엔드 주소가 바뀌면 세 콘솔의 Redirect URI도 함께 바꿔야 합니다.
+- 운영은 콜백도 프론트를 거쳐야 로그인 쿠키가 프론트 주소에 붙습니다. `front/next.config.ts`의 rewrites가 `/api/*`, `/oauth2/*`, `/login/oauth2/*`를 백엔드로 넘깁니다.
+- 프론트 주소가 바뀌면 세 콘솔의 Redirect URI와 아래 `OAUTH2_REDIRECT_BASE_URL`도 함께 바꿔야 합니다.
 
 **운영 서버**
 
-운영에서는 Render의 Secret File(`.env`)에 같은 키 6개를 넣어야 소셜 로그인이 동작합니다.
+운영에서는 Render의 Secret File(`.env`)에 같은 키 6개와 `OAUTH2_REDIRECT_BASE_URL=https://nbe14-16-2-404.vercel.app`을 넣어야 소셜 로그인이 동작합니다.
+
+- `OAUTH2_REDIRECT_BASE_URL`과 `FRONTEND_BASE_URL`은 끝에 `/`를 붙이지 않습니다. 붙이면 `//login/...`이 되어 콘솔 등록값과 달라집니다.
+- `FRONTEND_BASE_URL`은 프론트 주소와 정확히 같아야 합니다. 프록시를 거쳐도 브라우저의 `Origin` 헤더가 그대로 넘어가 백엔드가 CORS 검사를 하기 때문입니다. 그래서 Vercel 미리보기 주소(`...-git-브랜치.vercel.app`)에서는 API 호출이 막힙니다.
+- **Vercel 환경변수에 아래 두 값을 꼭 넣어야 합니다.** 저장소에 커밋된 `front/.env`에는 로컬 주소(`localhost`)가 들어 있어서, Vercel에 값이 없으면 빌드는 성공하지만 운영 프론트가 `localhost`를 부릅니다. Vercel 환경변수가 `front/.env`보다 우선합니다.
+  - `NEXT_PUBLIC_API_BASE_URL=https://eouieopne-back.onrender.com` (프록시가 넘겨 줄 백엔드 주소)
+  - `NEXT_PUBLIC_FRONTEND_BASE_URL=https://nbe14-16-2-404.vercel.app` (소셜 로그인 후 돌아올 주소)
 
 ## 협업 규칙
 
