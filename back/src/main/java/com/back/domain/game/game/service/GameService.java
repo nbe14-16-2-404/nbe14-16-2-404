@@ -13,6 +13,7 @@ import com.back.domain.word.word.entity.Word;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +25,7 @@ public class GameService {
     private final GameTurnRepository gameTurnRepository;
 
     // 한 계정당 진행 중인 대전은 하나만 둔다: 진행 중인 대전이 있으면 기권패로 끝내고 새 대전을 만든다.
+    @Transactional
     public Game startForMember(Member member) {
         gameRepository.findByMemberAndStatus(member, GameStatus.IN_PROGRESS)
                 .forEach(this::surrender);
@@ -31,11 +33,13 @@ public class GameService {
         return gameRepository.save(Game.ofMember(member));
     }
 
+    @Transactional
     public Game startForGuest(String guestToken) {
         return startForGuest(guestToken, null);
     }
 
     // 게스트는 새 대전마다 guestToken을 새로 받으므로, 이전 쿠키(previousGuestToken)의 진행 중인 대전을 기권패로 끝낸다.
+    @Transactional
     public Game startForGuest(String guestToken, String previousGuestToken) {
         if (previousGuestToken != null) {
             gameRepository.findByGuestTokenAndStatus(previousGuestToken, GameStatus.IN_PROGRESS)
@@ -75,6 +79,7 @@ public class GameService {
     }
 
     // 턴을 저장한다. 턴 번호는 이 대전의 기존 턴 수 + 1로 매긴다. (규칙 검증은 호출하는 쪽에서 먼저 한다)
+    @Transactional
     public GameTurn addTurn(Game game, Word word, PlayerType playerType) {
         int turnNumber = (int) gameTurnRepository.countByGame(game) + 1;
 
@@ -98,11 +103,13 @@ public class GameService {
 
     // 대전을 끝낸다. 변경 감지로 저장되므로 트랜잭션 안에서 호출한다. 이미 끝난 대전이면 400-6
     // (예: 봇이 단어를 잇지 못하면 finish(game, GameResult.WIN, GameEndReason.NO_WORD))
+    @Transactional
     public void finish(Game game, GameResult result, GameEndReason endReason) {
         game.finish(result, endReason);
     }
 
     // 기권: 사용자 패배로 끝낸다.
+    @Transactional
     public void surrender(Game game) {
         finish(game, GameResult.LOSE, GameEndReason.SURRENDER);
     }
