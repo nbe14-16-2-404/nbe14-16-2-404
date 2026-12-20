@@ -3,6 +3,7 @@ package com.back.domain.member.record.repository;
 import com.back.domain.game.game.entity.Game;
 import com.back.domain.game.game.entity.GameStatus;
 import com.back.domain.member.record.dto.GameCount;
+import com.back.domain.member.record.dto.RankingRow;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -65,4 +66,29 @@ public interface MemberRecordRepository extends Repository<Game, Long> {
             @Param("totalGames") long totalGames,
             @Param("winCount") long winCount
     );
+
+    // 랭킹: 끝난 대전이 minGames판 이상인 회원을 승률 높은 순, 승률이 같으면 승리 수 많은 순으로.
+    // 그래도 같으면 페이지가 바뀌어도 순서가 흔들리지 않게 회원 id 순으로 둔다.
+    @Query(
+            value = """
+                    select new com.back.domain.member.record.dto.RankingRow(m, count(g), sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end))
+                    from Game g
+                    join g.member m
+                    where g.status = com.back.domain.game.game.entity.GameStatus.FINISHED
+                    group by m
+                    having count(g) >= :minGames
+                    order by sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end) * 1.0 / count(g) desc, sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end) desc, m.id asc
+                    """,
+            countQuery = """
+                    select count(*) from (
+                        select g.member.id as memberId
+                        from Game g
+                        where g.member is not null
+                          and g.status = com.back.domain.game.game.entity.GameStatus.FINISHED
+                        group by g.member.id
+                        having count(g) >= :minGames
+                    ) ranked
+                    """
+    )
+    Page<RankingRow> findRankings(@Param("minGames") long minGames, Pageable pageable);
 }
