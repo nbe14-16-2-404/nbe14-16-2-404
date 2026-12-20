@@ -69,6 +69,8 @@ public interface MemberRecordRepository extends Repository<Game, Long> {
 
     // 랭킹: 끝난 대전이 minGames판 이상인 회원을 승률 높은 순, 승률이 같으면 승리 수 많은 순으로.
     // 그래도 같으면 페이지가 바뀌어도 순서가 흔들리지 않게 회원 id 순으로 둔다.
+    // 승률은 double로 나눈다. 그냥 나누면 DB마다 소수 자릿수가 달라, 승률이 근소하게 다른 회원이
+    // 같은 값으로 잘려 순서가 순위(countMembersAhead)와 어긋날 수 있다.
     @Query(
             value = """
                     select new com.back.domain.member.record.dto.RankingRow(m, count(g), sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end))
@@ -77,7 +79,7 @@ public interface MemberRecordRepository extends Repository<Game, Long> {
                     where g.status = com.back.domain.game.game.entity.GameStatus.FINISHED
                     group by m
                     having count(g) >= :minGames
-                    order by sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end) * 1.0 / count(g) desc, sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end) desc, m.id asc
+                    order by cast(sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end) as double) / cast(count(g) as double) desc, sum(case when g.result = com.back.domain.game.game.entity.GameResult.WIN then 1L else 0L end) desc, m.id asc
                     """,
             countQuery = """
                     select count(*) from (

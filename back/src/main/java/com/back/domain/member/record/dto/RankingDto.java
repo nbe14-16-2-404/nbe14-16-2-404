@@ -1,7 +1,5 @@
 package com.back.domain.member.record.dto;
 
-import com.back.domain.member.record.service.MemberRecordService;
-
 /**
  * 랭킹 한 줄.
  *
@@ -25,7 +23,7 @@ public record RankingDto(
                 row.member().getProfileImgUrlOrDefault(),
                 (int) row.winCount(),
                 (int) row.totalGames(),
-                MemberRecordService.winRate(row.winCount(), row.totalGames())
+                GameCount.winRate(row.winCount(), row.totalGames())
         );
     }
 }

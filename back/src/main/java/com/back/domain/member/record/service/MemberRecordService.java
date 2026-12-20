@@ -38,17 +38,10 @@ public class MemberRecordService {
                 totalGames,
                 winCount,
                 totalGames - winCount,
-                winRate(winCount, totalGames),
+                count.winRate(),
                 findRank(totalGames, winCount),
                 memberRecordRepository.findLongestChain(memberId)
         );
-    }
-
-    // 승률 (0~100, 소수 첫째 자리까지 반올림). 판수가 0이면 0
-    public static double winRate(long winCount, long totalGames) {
-        if (totalGames == 0) return 0;
-
-        return Math.round(winCount * 1000.0 / totalGames) / 10.0;
     }
 
     // 랭킹 순위: 나보다 앞서는 회원 수 + 1. 승률과 승리 수가 같으면 같은 순위다.

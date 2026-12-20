@@ -131,6 +131,30 @@ public class ApiV1RankingControllerTest {
     }
 
     @Test
+    @DisplayName("랭킹, 승률 차이가 아주 작아도 승률이 높은 회원이 앞이고 순위가 거꾸로 나오지 않는다")
+    @WithUserDetails("user1")
+    void t7() throws Exception {
+        // 표시되는 승률은 둘 다 66.7이지만 실제로는 user2(0.667)가 user1(0.6666...)보다 높다.
+        // 승률이 같은 값으로 잘리면 승리 수가 많은 user3·user2 순서가 뒤바뀐다.
+        finishedGames("user1", 10, 5);     // 10/15 = 0.66666...
+        finishedGames("user2", 667, 333);  // 667/1000 = 0.667
+        finishedGames("user3", 200, 100);  // 200/300 = 0.66666..., user1과 승률이 같고 승리 수가 많다
+
+        mvc
+                .perform(get("/api/v1/rankings"))
+                .andDo(print())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].memberId").value(member("user2").getId()))
+                .andExpect(jsonPath("$.data.content[0].rank").value(1))
+                .andExpect(jsonPath("$.data.content[0].winRate").value(66.7))
+                .andExpect(jsonPath("$.data.content[1].memberId").value(member("user3").getId()))
+                .andExpect(jsonPath("$.data.content[1].rank").value(2))
+                .andExpect(jsonPath("$.data.content[2].memberId").value(member("user1").getId()))
+                .andExpect(jsonPath("$.data.content[2].rank").value(3))
+                .andExpect(jsonPath("$.data.content[2].winRate").value(66.7));
+    }
+
+    @Test
     @DisplayName("랭킹, 랭킹의 순위는 내 기록의 순위와 같다")
     @WithUserDetails("user1")
     void t3() throws Exception {
