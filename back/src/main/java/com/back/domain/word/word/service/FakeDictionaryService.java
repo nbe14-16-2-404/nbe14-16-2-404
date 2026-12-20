@@ -3,6 +3,7 @@ package com.back.domain.word.word.service;
 import com.back.domain.word.word.dto.DictionaryEntry;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -78,5 +79,16 @@ public class FakeDictionaryService implements DictionaryService {
         }
 
         return Optional.ofNullable(entries.get(name));
+    }
+
+    /**
+     * 목록에서 첫 글자가 같은 단어를 모두 고른다.
+     * 단어 수가 적어서 전체를 훑어도 충분하다. (실제 사전 구현은 WORD-41에서 API 호출로 구현한다)
+     */
+    @Override
+    public List<DictionaryEntry> findNounsStartingWith(char firstChar) {
+        return entries.values().stream()
+                .filter(entry -> entry.name().charAt(0) == firstChar)
+                .toList();
     }
 }

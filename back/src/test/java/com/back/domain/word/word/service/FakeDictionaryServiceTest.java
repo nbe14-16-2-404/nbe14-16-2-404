@@ -68,4 +68,21 @@ public class FakeDictionaryServiceTest {
         // 입력 정리는 호출하는 쪽의 책임이라는 DictionaryService의 계약을 고정한다.
         assertThat(dictionaryService.findNoun(" 사과")).isEmpty();
     }
+
+    @Test
+    @DisplayName("주어진 글자로 시작하는 명사를 모두 돌려준다.")
+    void t7() {
+        // "자"로 시작하는 단어는 1번 사슬의 "자전거"와 2번 사슬의 "자리" 두 개다.
+        assertThat(dictionaryService.findNounsStartingWith('자'))
+                .extracting(DictionaryEntry::name)
+                .containsExactlyInAnyOrder("자전거", "자리");
+    }
+
+    @Test
+    @DisplayName("주어진 글자로 시작하는 명사가 없으면 null이 아니라 빈 리스트를 돌려준다.")
+    void t8() {
+        // "구름", "이름"이 막다른 단어라는 것이 이 가정에 달려 있다.
+        assertThat(dictionaryService.findNounsStartingWith('름')).isEmpty();
+    }
+
 }

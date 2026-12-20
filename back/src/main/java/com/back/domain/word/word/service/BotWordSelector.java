@@ -1,0 +1,69 @@
+package com.back.domain.word.word.service;
+
+import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameEndReason;
+import com.back.domain.game.game.entity.GameResult;
+import com.back.domain.game.game.service.GameService;
+import com.back.domain.game.gameTurn.entity.GameTurn;
+import com.back.domain.word.word.dto.DictionaryEntry;
+import com.back.standard.util.DueumRule;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * 봇이 낼 단어를 고르는 클래스.
+ * 고른 단어를 턴으로 저장하지는 않는다. 저장은 호출하는 쪽 (단어 제출) 이 한다.
+ * 고른 단어가 없으면 대전을 사용자 승리로 끝내는 것까지는 여기서 한다.
+ */
+@Service
+@RequiredArgsConstructor
+public class BotWordSelector {
+    private final DictionaryService dictionaryService;
+    private final GameService gameService;
+
+    /**
+     * 마지막 단어에 맞춰서 낼 단어를 고른다. 없으면 대전을 사용자 승리로 끝낸다.
+     * <p>
+     * 대전 종료는 변경 감지로 저장되므로, 호출하는 쪽은 대전을 조회한 트랜잭션 안에서 이 메서드를 불러야 한다.
+     *
+     * @param game 봇이 단어를 내는 대전. 사용자의 턴이 하나 이상 있어야 한다.
+     * @return 봇이 낼 단어의 사전 항목. 이을 단어가 없어 대전을 끝냈으면 빈 Optional.
+     * @throws IllegalStateException 아직 턴이 없는 대전이면 (사용자가 먼저 내는 규칙)
+     */
+    // 호출하는 쪽에 트랜잭션이 있으면 거기에 참여한다. 마지막 턴의 단어를 꺼낼 때 지연 로딩이 일어나므로 트랜잭션이 필요하다.
+    @Transactional
+    public Optional<DictionaryEntry> selectOrFinish(Game game) {
+        // 사용자 입력 탓이 아니라 호출 순서가 틀린 경우라, 400 응답용 ServiceException 이 아닌 IllegalStateException 으로 낸다.
+        GameTurn lastTurn = gameService.findLastTurn(game).orElseThrow(() -> new IllegalStateException("턴이 없는 대전에서는 봇이 단어를 고를 수 없습니다."));
+
+        char lastChar = lastTurn.getWord().getLastChar().charAt(0);
+
+        // 후보마다 db에 묻지 않도록 쓴 단어를 한 번에 가져온다.
+        Set<String> usedNames = gameService.findUsedWordNames(game);
+
+        // 두음법칙으로 허용되는 글자까지 후보에 넣는다. (예: "리"로 끝난 단어 뒤에 "이"로 시작하는 단어도 후보)
+        // 사용자에게 허용한 규칙을 봇도 똑같이 적용.
+        List<DictionaryEntry> candidates = DueumRule.allowedFirstChars(lastChar).stream()
+                .flatMap(firstChar -> dictionaryService.findNounsStartingWith(firstChar).stream())
+                // 실제 사전에는 한 글자 명사도 있다. 사용자에게 막은 단어를 봇이 내면 안 되므로, 봇도 최소 글자 수 규칙을 지킨다.
+                .filter(entry -> entry.name().length() >= WordRuleValidator.MIN_LENGTH)
+                .filter(entry -> !usedNames.contains(entry.name())) // 사용된 단어는 제외
+                .toList();
+
+        if (candidates.isEmpty()) {
+            gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
+
+            return Optional.empty();
+        }
+
+        // 항상 첫 후보를 내면 매번 같은 판이 되므로 랜덤하게 고른다.
+        // ThreadLocalRandom 은 요청 스레드마다 따로 써서, 여러 요청이 동시에 와도 서로 기다리지 않는다.
+        return Optional.of(candidates.get(ThreadLocalRandom.current().nextInt(candidates.size())));
+    }
+}

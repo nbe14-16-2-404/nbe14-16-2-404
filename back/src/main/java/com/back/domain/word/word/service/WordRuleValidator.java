@@ -20,7 +20,8 @@ import java.util.Optional;
 @RequiredArgsConstructor // final 필드를 받는 생성자를 만들어 준다 (생성자 주입)
 public class WordRuleValidator {
     // 끝말잇기에서 낼 수 있는 가장 짧은 단어의 글자 수
-    private static final int MIN_LENGTH = 2;
+    // 봇(BotWordSelector) 도 같은 기준을 쓰므로 상수로 두고 공유한다. (중복 정의하지 않는다)
+    static final int MIN_LENGTH = 2;
 
     private final DictionaryService dictionaryService;
     private final GameService gameService;
