@@ -1,5 +1,7 @@
-package com.back.domain.word.word.service;
+package com.back.domain.word.word.config;
 
+import com.back.domain.word.word.service.DictionaryService;
+import com.back.domain.word.word.service.FakeDictionaryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
