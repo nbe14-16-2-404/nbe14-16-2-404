@@ -14,12 +14,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 
 /**
  * 봇이 규칙에 맞는 단어를 고르는지, 고를 단어가 없으면 대전을 끝내는지 확인한다.
@@ -35,7 +38,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class BotWordSelectorTest {
     @Autowired
     private BotWordSelector botWordSelector;
-    @Autowired
+    // 실제 빈(Fake 사전)을 감싼 스파이. 지정한 호출만 다른 값을 돌려주고, 나머지는 Fake 사전 그대로 동작한다.
+    // Fake 사전에 없는 단어(한 글자 명사, 기호가 섞인 표제어)를 후보로 넣어 보려고 쓴다.
+    @MockitoSpyBean
     private DictionaryService dictionaryService;
     @Autowired
     private GameService gameService;
@@ -150,5 +155,37 @@ public class BotWordSelectorTest {
         assertThatThrownBy(() -> botWordSelector.selectOrFinish(game))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(game.isFinished()).isFalse();
+    }
+
+    @Test
+    @DisplayName("한 글자 단어와 한글 음절이 아닌 글자가 섞인 단어는 고르지 않는다.")
+    void t8() {
+        // Fake 사전에는 이런 단어가 없어서, "과"로 시작하는 후보를 규칙에 어긋나는 것들로만 바꿔 끼운다.
+        // 필터가 빠지면 이 중 하나가 뽑혀서 테스트가 깨진다.
+        doReturn(List.of(
+                new DictionaryEntry("X-1", "과", "한 글자 명사.", "명사"),
+                new DictionaryEntry("X-2", "과-자", "기호가 섞인 표제어.", "명사")
+        )).when(dictionaryService).findNounsStartingWith('과');
+
+        Game game = newGame();
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+
+        // 낼 수 있는 후보가 하나도 없으므로 봇이 진다.
+        assertThat(botWordSelector.selectOrFinish(game)).isEmpty();
+        assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
+    }
+
+    @Test
+    @DisplayName("이미 끝난 대전에서 부르면 후보가 있어도 IllegalStateException이 난다.")
+    void t9() {
+        Game game = newGame();
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+        gameService.surrender(game);
+
+        // "과자"라는 후보가 있지만, 끝난 대전에서는 단어를 돌려주지 않는다.
+        assertThatThrownBy(() -> botWordSelector.selectOrFinish(game))
+                .isInstanceOf(IllegalStateException.class);
+        // 기권으로 끝난 결과가 봇 때문에 바뀌지 않는다.
+        assertThat(game.getEndReason()).isEqualTo(GameEndReason.SURRENDER);
     }
 }

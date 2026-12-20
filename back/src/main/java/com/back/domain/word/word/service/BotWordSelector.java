@@ -34,11 +34,17 @@ public class BotWordSelector {
      *
      * @param game 봇이 단어를 내는 대전. 사용자의 턴이 하나 이상 있어야 한다.
      * @return 봇이 낼 단어의 사전 항목. 이을 단어가 없어 대전을 끝냈으면 빈 Optional.
-     * @throws IllegalStateException 아직 턴이 없는 대전이면 (사용자가 먼저 내는 규칙)
+     * @throws IllegalStateException 이미 끝난 대전이거나, 아직 턴이 없는 대전이면 (사용자가 먼저 내는 규칙)
      */
     // 호출하는 쪽에 트랜잭션이 있으면 거기에 참여한다. 마지막 턴의 단어를 꺼낼 때 지연 로딩이 일어나므로 트랜잭션이 필요하다.
     @Transactional
     public Optional<DictionaryEntry> selectOrFinish(Game game) {
+        // 끝난 대전에서 부른 것은 호출 순서 실수다. 여기서 막지 않으면 후보가 있을 때는 단어가 나오고
+        // 없을 때는 finish에서 400-6이 나서, 같은 잘못인데 결과가 후보 유무에 따라 달라진다.
+        if (game.isFinished()) {
+            throw new IllegalStateException("이미 끝난 대전에서는 봇이 단어를 고를 수 없습니다.");
+        }
+
         // 사용자 입력 탓이 아니라 호출 순서가 틀린 경우라, 400 응답용 ServiceException 이 아닌 IllegalStateException 으로 낸다.
         GameTurn lastTurn = gameService.findLastTurn(game).orElseThrow(() -> new IllegalStateException("턴이 없는 대전에서는 봇이 단어를 고를 수 없습니다."));
 
@@ -53,6 +59,9 @@ public class BotWordSelector {
                 .flatMap(firstChar -> dictionaryService.findNounsStartingWith(firstChar).stream())
                 // 실제 사전에는 한 글자 명사도 있다. 사용자에게 막은 단어를 봇이 내면 안 되므로, 봇도 최소 글자 수 규칙을 지킨다.
                 .filter(entry -> entry.name().length() >= WordRuleValidator.MIN_LENGTH)
+                // 사용자에게 적용하는 400-5(한글 음절만 허용)도 봇이 지킨다.
+                // 실제 사전 표제어에는 "사과-나무"처럼 기호가 섞인 항목이 있을 수 있다.
+                .filter(entry -> WordRuleValidator.isHangulSyllables(entry.name()))
                 .filter(entry -> !usedNames.contains(entry.name())) // 사용된 단어는 제외
                 .toList();
 

@@ -85,8 +85,10 @@ public class WordRuleValidator {
 
     /**
      * 모든 글자가 완성된 한글 음절(가~힣)인지 확인한다.
+     * 봇(BotWordSelector)도 같은 기준으로 후보를 거르므로 패키지 안에 공개한다.
+     * 필드를 쓰지 않는 계산이라 static으로 둔다.
      */
-    private boolean isHangulSyllables(String name) {
+    static boolean isHangulSyllables(String name) {
         return name.chars().allMatch(c -> c >= '가' && c <= '힣');
     }
 }
