@@ -1,0 +1,152 @@
+"use client";
+
+import Link from "next/link";
+
+import { useEffect, useState } from "react";
+
+import Pagination from "@/domain/vocabulary/components/Pagination";
+import withLogin from "@/global/auth/hoc/withLogin";
+import { useAuthContext } from "@/global/auth/hooks/useAuth";
+import type { components } from "@/global/backend/apiV1/schema";
+import client from "@/global/backend/client";
+
+type PageDtoRankingDto = components["schemas"]["PageDtoRankingDto"];
+// 순위(rank)는 10판 미만이면 null로 온다. 자동 생성된 타입에는 null이 빠져 있어 여기서 보탠다.
+type MemberStatsDto = Omit<components["schemas"]["MemberStatsDto"], "rank"> & {
+  rank: number | null;
+};
+
+const PAGE_SIZE = 20;
+
+// 랭킹에 들려면 필요한 판수 (백엔드 기준과 같다)
+const RANKING_MIN_GAMES = 10;
+
+const ROW_CLASS = "grid grid-cols-[3rem_1fr_4rem] items-center px-2 py-2";
+
+// 랭킹 화면(⑥의 랭킹 표)
+export default withLogin(function Page() {
+  const { loginMember } = useAuthContext();
+
+  const [rankings, setRankings] = useState<PageDtoRankingDto | null>(null);
+  const [myStats, setMyStats] = useState<MemberStatsDto | null>(null);
+  const [page, setPage] = useState(1);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    client
+      .GET("/api/v1/rankings", {
+        params: { query: { page, pageSize: PAGE_SIZE } },
+      })
+      .then((res) => {
+        if (res.error) {
+          setErrorMsg(res.error.msg);
+          return;
+        }
+
+        setRankings(res.data.data);
+      })
+      .catch(() => setErrorMsg("랭킹을 불러오지 못했어요."));
+  }, [page]);
+
+  // 내 순위는 목록의 현재 쪽에 없어도 따로 보여 줘야 해서 내 기록에서 가져온다.
+  useEffect(() => {
+    client
+      .GET("/api/v1/members/me/stats")
+      .then((res) => {
+        if (res.error) return;
+
+        setMyStats(res.data.data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const isMeOnPage =
+    rankings?.content.some((row) => row.memberId === loginMember.id) ?? false;
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4">
+      <div className="flex items-baseline justify-between">
+        <h1 className="text-lg font-bold">랭킹</h1>
+        <span className="text-sm text-gray-500">
+          기준: 승률, {RANKING_MIN_GAMES}판 이상
+        </span>
+      </div>
+
+      {errorMsg && (
+        <p className="rounded border border-dashed border-gray-400 p-3 text-sm">
+          ⚠ {errorMsg}
+        </p>
+      )}
+
+      {rankings && (
+        <section className="rounded-lg border border-gray-300 p-2 text-sm">
+          <div className={`${ROW_CLASS} font-bold`}>
+            <span>순위</span>
+            <span>닉네임</span>
+            <span className="text-right">승률</span>
+          </div>
+
+          {rankings.content.length === 0 && (
+            <p className="py-6 text-center text-gray-500">
+              아직 {RANKING_MIN_GAMES}판을 채운 회원이 없어요.
+            </p>
+          )}
+
+          <ul className="divide-y divide-gray-200">
+            {rankings.content.map((row) => {
+              const isMe = row.memberId === loginMember.id;
+
+              return (
+                <li
+                  key={row.memberId}
+                  className={`${ROW_CLASS} ${isMe ? "rounded bg-gray-200 font-bold" : ""}`}
+                >
+                  <span>{row.rank}</span>
+                  <span className="truncate">
+                    {row.nickname}
+                    {isMe && " (나)"}
+                  </span>
+                  <span className="text-right">{row.winRate}%</span>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* 내 순위가 지금 보는 쪽에 없으면 맨 아래에 따로 보여 준다. */}
+          {myStats && myStats.rank !== null && !isMeOnPage && (
+            <>
+              <p className="px-2 text-gray-400">…</p>
+              <div className={`${ROW_CLASS} rounded bg-gray-200 font-bold`}>
+                <span>{myStats.rank}</span>
+                <span className="truncate">{loginMember.name} (나)</span>
+                <span className="text-right">{myStats.winRate}%</span>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {myStats && myStats.rank === null && (
+        <p className="text-center text-sm text-gray-500">
+          {RANKING_MIN_GAMES}판을 채우면 순위에 올라요. (지금{" "}
+          {myStats.totalGames}판)
+        </p>
+      )}
+
+      {rankings && (
+        <Pagination
+          page={page}
+          totalPages={rankings.pageable.totalPages}
+          onChange={setPage}
+        />
+      )}
+
+      <Link
+        href="/members/me"
+        className="mt-auto pt-4 text-center text-sm text-gray-500 underline"
+      >
+        내 기록 보기
+      </Link>
+    </div>
+  );
+});
