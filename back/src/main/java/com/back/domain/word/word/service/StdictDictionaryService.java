@@ -350,7 +350,7 @@ public class StdictDictionaryService implements DictionaryService {
 
         List<Word> newWords = entryByCode.values().stream()
                 .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
-                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech(), entry.category(), entry.specialty()))
+                                .map(DictionaryEntry::toWord)
                 .toList();
 
         wordRepository.saveAll(newWords).forEach(word -> wordByCode.put(word.getDictionaryCode(), word));

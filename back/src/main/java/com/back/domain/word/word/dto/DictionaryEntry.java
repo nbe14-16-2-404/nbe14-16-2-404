@@ -51,6 +51,18 @@ public record DictionaryEntry(
     }
 
     /**
+     * 이 사전 항목으로 저장할 새 Word를 만든다. (아직 저장하지 않았다. 저장은 부르는 쪽이 한다)
+     * 사전 항목에서 Word를 만드는 곳은 모두 이 메서드를 쓴다. 필드가 늘면 from과 함께 여기만 고친다. (WORD-68)
+     * 한 곳을 빠뜨리면 새 필드가 컴파일 오류 없이 null로 DB에 저장된다.
+     * <p>
+     * Word.from(DictionaryEntry)로 두지 않은 이유: 엔티티는 가장 안쪽 계층이라 DTO를 모르는 게 좋다.
+     * 두 방향의 변환을 이 레코드에 짝으로 두면 필드가 늘 때 한 파일에서 함께 고치게 된다.
+     */
+    public Word toWord() {
+        return new Word(dictionaryCode, name, meaning, partOfSpeech, category, specialty);
+    }
+
+    /**
      * 쉬움 난이도의 봇이 낼 만한 단어인지. 일반어이고, 전문어가 아니며, 짧은 단어다.
      * 사전에는 단어의 등급이나 사용 빈도가 없어서, 사전이 주는 정보로 어려운 단어(전문어, 방언, 북한어, 옛말, 긴 단어)를 걸러 내는 방식이다.
      * 범주를 모르는 단어는 쉬운 단어로 치지 않는다.
