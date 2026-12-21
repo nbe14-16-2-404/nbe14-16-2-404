@@ -1,6 +1,7 @@
 package com.back.global.security;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.entity.MemberProvider;
 import com.back.domain.member.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
@@ -60,9 +61,10 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
             }
         }
 
-        String username = providerTypeCode + "__%s".formatted(oauthUserId);
-        String password = "";
-        Member member = memberService.modifyOrJoin(username, password, nickname, profileImgUrl).data();
+        MemberProvider provider = MemberProvider.valueOf(providerTypeCode);
+        Member member = memberService
+                .modifyOrJoin(provider, oauthUserId, nickname, profileImgUrl)
+                .data();
 
         return new SecurityUser(
                 member.getId(),

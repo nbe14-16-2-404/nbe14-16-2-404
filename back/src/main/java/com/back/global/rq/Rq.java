@@ -2,6 +2,7 @@ package com.back.global.rq;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.global.exception.ServiceException;
 import com.back.global.security.SecurityUser;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,7 +37,7 @@ public class Rq {
                 .map(Authentication::getPrincipal)
                 .filter(principal -> principal instanceof SecurityUser)
                 .map(principal -> (SecurityUser) principal)
-                .map(securityUser -> new Member(securityUser.getId(), securityUser.getUsername(), securityUser.getNickname()))
+                .map(securityUser -> new Member(securityUser.getId(), securityUser.getUsername(), securityUser.getNickname(), securityUser.getRole()))
                 .orElse(null);
     }
 
@@ -65,6 +66,37 @@ public class Rq {
         } else {
             resp.setHeader(name, value);
         }
+    }
+
+    // 요청에 담긴 인증 정보. fromCookie는 쿠키에서 읽었는지(true) 헤더에서 읽었는지(false)를 뜻한다.
+    public record AuthTokens(String apiKey, String accessToken, boolean fromCookie) {
+    }
+
+    // 인증 정보를 읽는 규칙은 여기 한 곳에만 둔다. (인증 필터와 로그아웃이 같이 쓴다)
+    // Authorization 헤더(Bearer {apiKey} {accessToken})가 있으면 헤더를, 없으면 쿠키를 본다.
+    public AuthTokens getAuthTokens() {
+        String headerAuthorization = getHeader("Authorization", "");
+
+        if (headerAuthorization.isBlank()) {
+            return new AuthTokens(
+                    getCookieValue("apiKey", ""),
+                    getCookieValue("accessToken", ""),
+                    true
+            );
+        }
+
+        if (headerAuthorization.equals("Bearer")) headerAuthorization += " ";
+
+        if (!headerAuthorization.startsWith("Bearer "))
+            throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
+
+        String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
+
+        return new AuthTokens(
+                headerAuthorizationBits[1],
+                headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "",
+                false
+        );
     }
 
     public String getCookieValue(String name, String defaultValue) {

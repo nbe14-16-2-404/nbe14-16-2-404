@@ -20,6 +20,9 @@ spring:
     hikari:
       auto-commit: false
   jpa:
+    # 켜 두면(기본값) 요청이 끝날 때까지 DB 연결을 붙잡아서, 단어 제출 중 사전 API(최대 25초)를 기다리는 동안에도 연결을 쓴다.
+    # 끄면 트랜잭션이 끝날 때 연결을 돌려준다. 대신 지연 로딩(LAZY) 연관은 트랜잭션 안에서만 꺼낼 수 있다. (WORD-59)
+    open-in-view: false
     show-sql: true
     hibernate:
       ddl-auto: update
@@ -32,6 +35,8 @@ spring:
     oauth2:
       client:
         registration:
+          # redirect-uri: 운영은 OAUTH2_REDIRECT_BASE_URL에 프론트 주소를 넣는다. 소셜 로그인 콜백도 프론트를 거쳐 와야
+          # 로그인 쿠키가 프론트 주소에 붙는다(front/next.config.ts rewrites). 값이 없으면 요청한 서버 주소를 쓴다(로컬).
           kakao:
             client-id: ${SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_ID}
             client-secret: ${SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_SECRET}
@@ -41,18 +46,18 @@ spring:
               - profile_image
             client-name: Kakao
             authorization-grant-type: authorization_code
-            redirect-uri: '{baseUrl}/{action}/oauth2/code/{registrationId}'
+            redirect-uri: '${OAUTH2_REDIRECT_BASE_URL:{baseUrl}}/{action}/oauth2/code/{registrationId}'
           naver:
             client-id: ${SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_ID}
             client-secret: ${SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_SECRET}
             client-authentication-method: client_secret_post
             client-name: Naver
             authorization-grant-type: authorization_code
-            redirect-uri: '{baseUrl}/{action}/oauth2/code/{registrationId}'
+            redirect-uri: '${OAUTH2_REDIRECT_BASE_URL:{baseUrl}}/{action}/oauth2/code/{registrationId}'
           google:
             client-id: ${SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_ID}
             client-secret: ${SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_SECRET}
-            redirect-uri: '{baseUrl}/{action}/oauth2/code/{registrationId}'
+            redirect-uri: '${OAUTH2_REDIRECT_BASE_URL:{baseUrl}}/{action}/oauth2/code/{registrationId}'
             client-name: Google
             scope:
               - profile
@@ -80,6 +85,12 @@ custom:
     secretKey: ${CUSTOM__JWT__SECRET_KEY}
   accessToken:
     expirationSeconds: 1200 # 20분
+  dictionary:
+    # 표준국어대사전 Open API 키. 비어 있으면 가짜 사전(FakeDictionaryService)을 쓴다.
+    # 실제 값은 Git에 올리지 않고 환경 변수(.env, Render)로만 넣는다.
+    apiKey: ${CUSTOM__DICTIONARY__API_KEY:}
+    # 사전 검색 API 주소. 키가 있을 때만 쓴다.
+    searchUrl: https://kdict.korean.go.kr/standard/api/search.do
   notProdMembers:
     - username: KAKAO__sample1
       apiKey: sample-kakao

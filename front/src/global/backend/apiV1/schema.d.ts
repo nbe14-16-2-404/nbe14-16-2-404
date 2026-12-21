@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/api/v1/vocabularies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 단어장 목록
+         * @description 최근 저장 순. isMemorized·kw(단어 이름 포함 검색)는 선택.
+         */
+        get: operations["getItems"];
+        put?: never;
+        /**
+         * 단어장에 추가
+         * @description 이미 있는 단어면 409-2
+         */
+        post: operations["add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members": {
         parameters: {
             query?: never;
@@ -38,15 +62,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/session": {
+    "/api/v1/games": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 세션 확인 */
-        get: operations["session"];
+        get?: never;
+        put?: never;
+        /**
+         * 대전 시작 (회원·게스트)
+         * @description 본문은 생략할 수 있다. 난이도를 보내지 않으면 어려움(HARD)으로 시작한다.
+         */
+        post: operations["start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{id}/timeout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 시간 초과 (대전 주인만)
+         * @description 제한 시간이 지났으면 패배로 끝낸다. 아직 남았으면 대전을 그대로 돌려준다. 끝난 대전이면 400-6
+         */
+        post: operations["timeout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{id}/surrender": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 기권 (대전 주인만) */
+        post: operations["surrender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{gameId}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 단어 제출 (대전 주인만)
+         * @description 규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전), 400-7(제한 시간 지남)
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vocabularies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 단어장에서 삭제
+         * @description 본인 단어장 항목이 아니면 403-2
+         */
+        delete: operations["delete"];
+        options?: never;
+        head?: never;
+        /**
+         * 암기 상태 변경
+         * @description 본인 단어장 항목이 아니면 403-2
+         */
+        patch: operations["modify"];
+        trace?: never;
+    };
+    "/api/v1/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 단어 검색
+         * @description 검색어(kw)가 이름에 들어 있는 단어를 찾는다. 검색어와 같은 단어가 맨 앞. 검색어가 사전에 있는 명사면 처음 찾는 단어도 결과에 나온다. 사전 장애 때는 DB에 있는 단어로만 검색한다(200-1).
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vocabularies/saved-word-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 저장한 단어 ID
+         * @description wordIds 중 내 단어장에 있는 단어의 ID. 한 번에 200개까지. 대전·결과 화면의 저장 버튼 초기 상태용.
+         */
+        get: operations["getSavedWordIds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rankings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 랭킹
+         * @description 끝난 대전이 10판 이상인 회원만. 승률 높은 순, 같으면 승리 수 많은 순.
+         */
+        get: operations["getItems_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -72,6 +240,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/members/me/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 기록
+         * @description 끝난 대전 기준. 순위(rank)는 10판 이상일 때만 나온다.
+         */
+        get: operations["getStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/me/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 대전 목록
+         * @description 끝난 대전만, 최근에 끝난 순.
+         */
+        get: operations["getGames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대전 조회 (대전 주인만) */
+        get: operations["getItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adm/members": {
         parameters: {
             query?: never;
@@ -80,7 +305,7 @@ export interface paths {
             cookie?: never;
         };
         /** 다건 조회 */
-        get: operations["getItems"];
+        get: operations["getItems_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -97,7 +322,7 @@ export interface paths {
             cookie?: never;
         };
         /** 단건 조회 */
-        get: operations["getItem"];
+        get: operations["getItem_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -149,18 +374,42 @@ export interface components {
             msg: string;
             data: unknown;
         };
+        VocabularyCreateReqBody: {
+            /** Format: int64 */
+            wordId: number;
+        };
+        RsDataVocabularyDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["VocabularyDto"];
+        };
+        VocabularyDto: {
+            /** Format: int64 */
+            id: number;
+            word: components["schemas"]["WordDto"];
+            isMemorized: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        WordDto: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            meaning: string;
+            partOfSpeech: string;
+        };
         MemberJoinReqBody: {
             username: string;
             password: string;
             nickname: string;
         };
         MemberDto: {
-            /** Format: int32 */
+            /** Format: int64 */
             id: number;
             /** Format: date-time */
-            createDate: string;
+            createdAt: string;
             /** Format: date-time */
-            modifyDate: string;
+            modifiedAt: string;
             name: string;
             isAdmin: boolean;
             profileImgUrl: string;
@@ -176,25 +425,160 @@ export interface components {
         };
         MemberLoginResBody: {
             item: components["schemas"]["MemberDto"];
-            apiKey: string;
-            accessToken: string;
         };
         RsDataMemberLoginResBody: {
             resultCode: string;
             msg: string;
             data: components["schemas"]["MemberLoginResBody"];
         };
-        MemberWithUsernameDto: {
+        GameStartReqBody: {
+            /** @enum {string} */
+            difficulty: "EASY" | "HARD";
+        };
+        GameDto: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            status: "IN_PROGRESS" | "FINISHED";
+            /** @enum {string} */
+            result: "WIN" | "LOSE";
+            /** @enum {string} */
+            endReason: "SURRENDER" | "NO_WORD" | "TIMEOUT";
+            guest: boolean;
+            /** @enum {string} */
+            difficulty: "EASY" | "HARD";
+            nextChar: string;
+            turns: components["schemas"]["GameTurnDto"][];
+            /** Format: int64 */
+            remainingMillis: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            endedAt: string;
+        };
+        GameTurnDto: {
             /** Format: int32 */
+            turnNumber: number;
+            /** @enum {string} */
+            playerType: "USER" | "BOT";
+            word: components["schemas"]["WordDto"];
+        };
+        RsDataGameDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameDto"];
+        };
+        GameTurnCreateReqBody: {
+            name: string;
+        };
+        GameTurnCreateResBody: {
+            userTurn: components["schemas"]["GameTurnDto"];
+            botTurn: components["schemas"]["GameTurnDto"];
+            game: components["schemas"]["GameDto"];
+        };
+        RsDataGameTurnCreateResBody: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameTurnCreateResBody"];
+        };
+        VocabularyModifyReqBody: {
+            isMemorized: boolean;
+        };
+        PageDtoWordDto: {
+            content: components["schemas"]["WordDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        PageableDto: {
+            /** Format: int32 */
+            pageNumber: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int64 */
+            totalElements: number;
+            /** Format: int32 */
+            totalPages: number;
+        };
+        RsDataPageDtoWordDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoWordDto"];
+        };
+        PageDtoVocabularyDto: {
+            content: components["schemas"]["VocabularyDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoVocabularyDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoVocabularyDto"];
+        };
+        RsDataListLong: {
+            resultCode: string;
+            msg: string;
+            data: number[];
+        };
+        PageDtoRankingDto: {
+            content: components["schemas"]["RankingDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RankingDto: {
+            /** Format: int32 */
+            rank: number;
+            /** Format: int64 */
+            memberId: number;
+            nickname: string;
+            profileImgUrl: string;
+            /** Format: int32 */
+            winCount: number;
+            /** Format: int32 */
+            totalGames: number;
+            /** Format: double */
+            winRate: number;
+        };
+        RsDataPageDtoRankingDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoRankingDto"];
+        };
+        MemberWithUsernameDto: {
+            /** Format: int64 */
             id: number;
             /** Format: date-time */
-            createDate: string;
+            createdAt: string;
             /** Format: date-time */
-            modifyDate: string;
+            modifiedAt: string;
             name: string;
             isAdmin: boolean;
             profileImgUrl: string;
             username: string;
+        };
+        MemberStatsDto: {
+            /** Format: int32 */
+            totalGames: number;
+            /** Format: int32 */
+            winCount: number;
+            /** Format: int32 */
+            loseCount: number;
+            /** Format: double */
+            winRate: number;
+            /** Format: int32 */
+            rank: number | null;
+            /** Format: int32 */
+            longestChain: number;
+        };
+        RsDataMemberStatsDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["MemberStatsDto"];
+        };
+        PageDtoGameDto: {
+            content: components["schemas"]["GameDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoGameDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoGameDto"];
         };
     };
     responses: never;
@@ -205,6 +589,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getItems: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                isMemorized?: boolean;
+                kw?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyCreateReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     join: {
         parameters: {
             query?: never;
@@ -271,9 +722,209 @@ export interface operations {
             };
         };
     };
-    session: {
+    start: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GameStartReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    timeout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    surrender: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameTurnCreateReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameTurnCreateResBody"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    modify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VocabularyModifyReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                kw: string;
+                page?: number;
+                pageSize?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -286,9 +937,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": {
-                        [key: string]: unknown;
-                    };
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoWordDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getSavedWordIds: {
+        parameters: {
+            query?: {
+                wordIds?: number[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListLong"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getItems_1: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoRankingDto"];
                 };
             };
             /** @description Bad Request */
@@ -331,7 +1043,99 @@ export interface operations {
             };
         };
     };
-    getItems: {
+    getStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataMemberStatsDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getGames: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["GameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getItems_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -360,7 +1164,7 @@ export interface operations {
             };
         };
     };
-    getItem: {
+    getItem_1: {
         parameters: {
             query?: never;
             header?: never;

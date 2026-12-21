@@ -71,15 +71,14 @@ public class ApiV1MemberController {
     ) {
     }
 
+    // 토큰(apiKey, accessToken)은 HttpOnly 쿠키로만 내려주고 응답 바디에는 넣지 않는다.
     public record MemberLoginResBody(
-            MemberDto item,
-            String apiKey,
-            String accessToken
+            MemberDto item
     ) {
     }
 
     @PostMapping("/login")
-    @Transactional(readOnly = true)
+    @Transactional
     @Operation(summary = "로그인")
     public RsData<MemberLoginResBody> login(
             @Valid @RequestBody MemberLoginReqBody reqBody
@@ -92,18 +91,17 @@ public class ApiV1MemberController {
                 reqBody.password()
         );
 
+        String apiKey = memberService.reissueApiKey(member);
         String accessToken = memberService.genAccessToken(member);
 
-        rq.setCookie("apiKey", member.getApiKey());
+        rq.setCookie("apiKey", apiKey);
         rq.setCookie("accessToken", accessToken);
 
         return new RsData<>(
                 "200-1",
                 "%s님 환영합니다.".formatted(member.getName()),
                 new MemberLoginResBody(
-                        new MemberDto(member),
-                        member.getApiKey(),
-                        accessToken
+                        new MemberDto(member)
                 )
         );
     }
@@ -112,6 +110,9 @@ public class ApiV1MemberController {
     @DeleteMapping("/logout")
     @Operation(summary = "로그아웃")
     public RsData<Void> logout() {
+        // 로그아웃은 인증 필터를 거치지 않으므로, 요청에 담긴 apiKey로 회원을 찾아 지운다.
+        memberService.deleteApiKey(rq.getAuthTokens().apiKey());
+
         rq.deleteCookie("apiKey");
         rq.deleteCookie("accessToken");
 

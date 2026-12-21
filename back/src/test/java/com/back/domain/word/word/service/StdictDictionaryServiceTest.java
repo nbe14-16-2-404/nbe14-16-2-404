@@ -1,0 +1,440 @@
+package com.back.domain.word.word.service;
+
+import com.back.domain.word.word.dto.DictionaryEntry;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.repository.WordRepository;
+import com.back.global.exception.ServiceException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.client.ExpectedCount;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.RequestMatcher;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+/**
+ * 실제 사전 구현(StdictDictionaryService)을 확인한다.
+ * 진짜 사전 서버를 부르지 않는다. MockRestServiceServer가 요청을 가로채서, 정해 둔 응답을 대신 돌려준다.
+ * 그래서 인증 키 없이, 하루 호출 한도를 쓰지 않고, 장애 상황까지 테스트할 수 있다.
+ * <p>
+ * 응답 JSON은 실제 서버 응답(2026-12-21 확인)과 같은 모양으로 만들었다. 서버 응답이 바뀌면 여기 예시부터 고친다.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional // 테스트가 끝나면 롤백해서 저장한 단어가 다른 테스트에 남지 않게 한다
+// 스프링이 만드는 사전 빈은 가짜 사전으로 둔다. 실제 사전은 아래에서 직접 만들어 테스트한다.
+@TestPropertySource(properties = "custom.dictionary.apiKey=")
+public class StdictDictionaryServiceTest {
+    private static final String SEARCH_URL = "https://dictionary.test/api/search.do";
+    private static final String API_KEY = "test-key";
+
+    @Autowired
+    private WordRepository wordRepository;
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private MockRestServiceServer server;
+    private StdictDictionaryService dictionaryService;
+
+    @BeforeEach
+    void setUp() {
+        RestClient.Builder builder = RestClient.builder().baseUrl(SEARCH_URL);
+        // 이 builder로 만든 RestClient의 요청은 네트워크로 나가지 않고 server가 받는다.
+        server = MockRestServiceServer.bindTo(builder).build();
+        dictionaryService = new StdictDictionaryService(builder.build(), API_KEY, wordRepository, objectMapper);
+    }
+
+    /**
+     * 응답 항목 하나의 JSON. 명세 예시와 같은 모양이다.
+     */
+    private static String item(String targetCode, String word, String pos, String definition) {
+        return """
+                {
+                  "target_code": "%s",
+                  "word": "%s",
+                  "sup_no": "1",
+                  "pos": "%s",
+                  "sense": {
+                    "definition": "%s",
+                    "link": "https://kdict.korean.go.kr/standard/view.do?word_no=%s",
+                    "type": "일반어"
+                  }
+                }
+                """.formatted(targetCode, word, pos, definition, targetCode);
+    }
+
+    /**
+     * 검색 결과 응답 전체의 JSON.
+     */
+    private static String searchResult(String... items) {
+        return searchResult(items.length, items);
+    }
+
+    /**
+     * 검색 결과 응답 전체의 JSON. total은 이번에 받은 수가 아니라 조건에 맞는 전체 수다.
+     */
+    private static String searchResult(int total, String... items) {
+        return """
+                {
+                  "channel": {
+                    "title": "표준국어대사전 오픈 API - 사전 검색",
+                    "total": %d,
+                    "start": 1,
+                    "num": 10,
+                    "item": [%s]
+                  }
+                }
+                """.formatted(total, String.join(",", items));
+    }
+
+    /**
+     * 요청 주소의 쿼리 문자열(한글은 풀어서)에 주어진 글자가 모두 들어 있는지 확인한다.
+     */
+    private static RequestMatcher queryContains(String... parts) {
+        return request -> assertThat(request.getURI().getQuery()).contains(parts);
+    }
+
+    @Test
+    @DisplayName("findNoun - 사전 API에서 명사를 찾으면 돌려주고 Word로 저장한다")
+    void t1() {
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(queryContains("key=test-key", "req_type=json", "q=나무"))
+                // 한글 검색어는 UTF-8로 인코딩해서 보낸다.
+                .andExpect(request -> assertThat(request.getURI().getRawQuery()).contains("q=%EB%82%98%EB%AC%B4"))
+                .andRespond(withSuccess(
+                        searchResult(item("404765", "나무", "명사", "줄기나 가지가 목질로 된 여러해살이 식물.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        Optional<DictionaryEntry> found = dictionaryService.findNoun("나무");
+
+        assertThat(found).contains(
+                // 응답의 범주(type)는 담고, 전문 분야(cat)는 응답에 없으므로 빈 문자열이다.
+                new DictionaryEntry("404765", "나무", "줄기나 가지가 목질로 된 여러해살이 식물.", "명사", "일반어", "")
+        );
+        assertThat(wordRepository.findByDictionaryCode("404765")).isPresent();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNoun - 한 번 찾은 단어는 DB에서 찾고 사전 API를 다시 부르지 않는다")
+    void t2() {
+        // 요청이 한 번만 와야 한다. 두 번 오면 MockRestServiceServer가 테스트를 실패시킨다.
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("404765", "나무", "명사", "줄기나 가지가 목질로 된 여러해살이 식물.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        Optional<DictionaryEntry> first = dictionaryService.findNoun("나무");
+        Optional<DictionaryEntry> second = dictionaryService.findNoun("나무");
+
+        assertThat(second).isEqualTo(first);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNoun - 이미 DB에 있는 단어는 사전 API를 한 번도 부르지 않는다")
+    void t3() {
+        wordRepository.save(new Word("700001", "하늘", "지평선이나 수평선 위로 보이는 무한대의 넓은 공간.", "명사"));
+
+        // 기대한 요청이 없으므로, 요청이 하나라도 나가면 테스트가 실패한다.
+        Optional<DictionaryEntry> found = dictionaryService.findNoun("하늘");
+
+        assertThat(found).map(DictionaryEntry::dictionaryCode).contains("700001");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNoun - 사전에 없는 단어는 빈 Optional이고 저장하지 않는다")
+    void t4() {
+        long countBefore = wordRepository.count();
+
+        // 실제 서버는 결과가 없으면 빈 본문을 준다.
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+
+        assertThat(dictionaryService.findNoun("없는단어")).isEmpty();
+        assertThat(wordRepository.count()).isEqualTo(countBefore);
+    }
+
+    @Test
+    @DisplayName("findNoun - 명사가 아닌 단어는 빈 Optional이다")
+    void t5() {
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("500001", "먹다", "동사", "음식 따위를 입을 통하여 배 속에 들여보내다.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThat(dictionaryService.findNoun("먹다")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("findNoun - 표제어의 구분 기호(-, ^)와 공백을 지운 글자로 비교하고 저장한다")
+    void t6() {
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("600001", " 사과-나무 ", "명사", "사과가 열리는 나무.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        Optional<DictionaryEntry> found = dictionaryService.findNoun("사과나무");
+
+        assertThat(found).map(DictionaryEntry::name).contains("사과나무");
+        assertThat(wordRepository.findByDictionaryCode("600001")).map(Word::getName).contains("사과나무");
+        assertThat(StdictDictionaryService.normalize("사과^나무")).isEqualTo("사과나무");
+    }
+
+    @Test
+    @DisplayName("findNoun - 동음이의어가 여러 건이면 첫 번째 명사 한 건만 저장한다")
+    void t7() {
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(
+                                item("800001", "배", "명사", "한 글자라서 받지 않는 항목."),
+                                item("800002", "사과", "동사", "명사가 아니라서 받지 않는 항목."),
+                                item("800003", "사과", "명사", "사과나무의 열매."),
+                                item("800004", "사과", "명사", "자기의 잘못을 인정하고 용서를 빎.")
+                        ),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThat(dictionaryService.findNoun("사과")).map(DictionaryEntry::dictionaryCode).contains("800003");
+        assertThat(wordRepository.findByDictionaryCode("800003")).isPresent();
+        assertThat(wordRepository.findByDictionaryCode("800004")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("findNoun - 항목이 하나일 때 배열이 아닌 객체로 오고 번호가 숫자로 와도 읽는다")
+    void t8() {
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "channel": {
+                            "total": 1,
+                            "item": {
+                              "target_code": 404765,
+                              "word": "나무",
+                              "pos": "명사",
+                              "sense": [{"definition": "줄기나 가지가 목질로 된 여러해살이 식물."}]
+                            }
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(dictionaryService.findNoun("나무")).map(DictionaryEntry::dictionaryCode).contains("404765");
+    }
+
+    @Test
+    @DisplayName("findNoun - null이나 빈 문자열은 사전 API를 부르지 않고 빈 Optional이다")
+    void t9() {
+        assertThat(dictionaryService.findNoun(null)).isEmpty();
+        assertThat(dictionaryService.findNoun("")).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("사전 서버가 5xx로 응답하면 503-1")
+    void t10() {
+        server.expect(method(HttpMethod.GET)).andRespond(withServerError());
+
+        assertThatThrownBy(() -> dictionaryService.findNoun("나무"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageStartingWith("503-1 : ");
+    }
+
+    @Test
+    @DisplayName("사전 API가 오류 본문(예: 등록되지 않은 키)을 돌려주면 503-1")
+    void t11() {
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        "{\"error\": {\"error_code\": \"020\", \"message\": \"Unregistered key\"}}",
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThatThrownBy(() -> dictionaryService.findNoun("나무"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageStartingWith("503-1 : ");
+    }
+
+    @Test
+    @DisplayName("사전 API 응답이 JSON이 아니면 503-1")
+    void t12() {
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess("<html>점검 중입니다</html>", MediaType.TEXT_HTML));
+
+        assertThatThrownBy(() -> dictionaryService.findNoun("나무"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageStartingWith("503-1 : ");
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 시작 검색으로 명사를 받아 저장하고, 쓸 수 없는 표제어는 뺀다")
+    void t13() {
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(queryContains(
+                        "q=늑", "advanced=y", "method=start", "type1=word", "pos=1", "letter_s=2", "num=10"
+                ))
+                .andRespond(withSuccess(
+                        searchResult(
+                                item("910001", "늑대", "명사", "갯과의 포유류."),
+                                item("910002", "늑-골", "명사", "가슴을 구성하는 뼈."),
+                                item("910003", "늑", "명사", "한 글자라서 받지 않는 항목."),
+                                item("910004", "늑장", "부사", "명사가 아니라서 받지 않는 항목.")
+                        ),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        List<DictionaryEntry> found = dictionaryService.findNounsStartingWith('늑');
+
+        assertThat(found).extracting(DictionaryEntry::name).contains("늑대", "늑골").doesNotContain("늑", "늑장");
+        assertThat(wordRepository.findByDictionaryCodeIn(List.of("910001", "910002", "910003", "910004")))
+                .extracting(Word::getName)
+                .containsExactlyInAnyOrder("늑대", "늑골");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 같은 글자를 다시 물으면 사전 API를 부르지 않고, DB에 쌓인 단어도 함께 돌려준다")
+    void t14() {
+        // 사용자가 낸 단어처럼, 사전 API의 시작 검색 결과에는 없지만 DB에 이미 있는 단어
+        wordRepository.save(new Word("920001", "늑막", "가슴막의 전 용어.", "명사"));
+
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("910001", "늑대", "명사", "갯과의 포유류.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        List<DictionaryEntry> first = dictionaryService.findNounsStartingWith('늑');
+        List<DictionaryEntry> second = dictionaryService.findNounsStartingWith('늑');
+
+        assertThat(first).extracting(DictionaryEntry::name).contains("늑대", "늑막");
+        assertThat(second).isEqualTo(first);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 사전 API가 실패하면 503-1이고, 다음 요청에서 다시 시도한다")
+    void t15() {
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET)).andRespond(withServerError());
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("910001", "늑대", "명사", "갯과의 포유류.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertThatThrownBy(() -> dictionaryService.findNounsStartingWith('늑'))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageStartingWith("503-1 : ");
+
+        // 실패한 글자를 "받아 왔다"고 기억하면, 서버를 다시 띄울 때까지 그 글자로는 봇이 단어를 찾지 못한다.
+        assertThat(dictionaryService.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).contains("늑대");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 결과가 한 쪽을 넘으면 무작위로 한 쪽을 더 받고, 글자가 같은 단어는 하나만 저장한다")
+    void t16() {
+        // 전체 25개 = 한 쪽에 10개씩 3쪽. 첫 쪽을 받은 뒤 2쪽이나 3쪽 중 하나를 더 요청해야 한다.
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(request -> assertThat(request.getURI().getQuery()).doesNotContain("start="))
+                .andRespond(withSuccess(
+                        searchResult(25,
+                                item("930001", "늑대", "명사", "갯과의 포유류."),
+                                item("930002", "늑대", "명사", "글자가 같은 다른 뜻의 단어.")
+                        ),
+                        MediaType.APPLICATION_JSON
+                ));
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(request -> assertThat(request.getURI().getQuery()).containsAnyOf("start=2", "start=3"))
+                .andRespond(withSuccess(
+                        searchResult(25, item("930003", "늑골", "명사", "가슴을 구성하는 뼈.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        List<DictionaryEntry> found = dictionaryService.findNounsStartingWith('늑');
+
+        assertThat(found).extracting(DictionaryEntry::name).contains("늑대", "늑골");
+        // 동음이의어를 모두 저장하면 봇이 무작위로 고를 때 그 글자가 더 자주 뽑힌다.
+        assertThat(wordRepository.findByDictionaryCodeIn(List.of("930001", "930002", "930003")))
+                .extracting(Word::getDictionaryCode)
+                .containsExactlyInAnyOrder("930001", "930003");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 그 글자로 시작하는 단어가 없으면(빈 본문) 빈 리스트다")
+    void t17() {
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+
+        // "늄"으로 시작하는 단어를 DB에 넣은 적이 없으므로 결과가 비어 있다.
+        assertThat(dictionaryService.findNounsStartingWith('늄')).isEmpty();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - DB에 그 글자로 시작하는 단어가 충분하면 사전 API를 부르지 않는다")
+    void t18() {
+        // 서버를 다시 띄워 "이미 받아 온 글자" 기억이 비워져도, DB에 쌓인 단어가 있으면 다시 받지 않는다.
+        for (int i = 0; i < 10; i++) {
+            wordRepository.save(new Word("94000" + i, "늑" + (char) ('가' + i) + "대", "테스트용 단어.", "명사", "일반어", ""));
+        }
+
+        // 기대한 요청이 없으므로, 요청이 하나라도 나가면 테스트가 실패한다.
+        assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(10);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 범주와 전문 분야를 저장하고, 범주 없이 저장돼 있던 단어는 다시 받아 채운다")
+    void t19() {
+        // 범주를 저장하기 전에 쌓인 단어
+        wordRepository.save(new Word("950001", "늪지", "늪이 많은 땅.", "명사"));
+
+        String specialtyItem = """
+                {
+                  "target_code": "950002",
+                  "word": "늪가스",
+                  "pos": "명사",
+                  "sense": {"definition": "늪에서 나는 가스.", "type": "일반어", "cat": "화학"}
+                }
+                """;
+
+        // 범주를 아는 단어가 모자라므로 사전 API를 부른다.
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("950001", "늪지", "명사", "늪이 많은 땅."), specialtyItem),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        List<DictionaryEntry> entries = dictionaryService.findNounsStartingWith('늪');
+
+        assertThat(entries).extracting(DictionaryEntry::name, DictionaryEntry::category, DictionaryEntry::specialty, DictionaryEntry::isEasy)
+                .containsExactlyInAnyOrder(
+                        tuple("늪지", "일반어", "", true),
+                        tuple("늪가스", "일반어", "화학", false)
+                );
+        assertThat(wordRepository.findByDictionaryCode("950001")).get().extracting(Word::getCategory).isEqualTo("일반어");
+        server.verify();
+    }
+}

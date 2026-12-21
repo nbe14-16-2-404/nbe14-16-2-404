@@ -29,9 +29,11 @@ public class CustomOAuth2LoginSuccessHandler implements AuthenticationSuccessHan
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException, ServletException {
         Member actor = rq.getActorFromDb();
 
+        // 일반 로그인과 같은 방식으로 apiKey를 새로 발급한다.
+        String apiKey = memberService.reissueApiKey(actor);
         String accessToken = memberService.genAccessToken(actor);
 
-        rq.setCookie("apiKey", actor.getApiKey());
+        rq.setCookie("apiKey", apiKey);
         rq.setCookie("accessToken", accessToken);
 
         // 기본 리다이렉트 URL

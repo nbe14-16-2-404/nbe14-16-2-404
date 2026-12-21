@@ -1,6 +1,7 @@
 package com.back.global.security;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.entity.MemberRole;
 import com.back.domain.member.member.service.MemberService;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
@@ -52,31 +53,18 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // 인증, 인가가 필요없는 API 요청이라면 패스
-        if (List.of("/api/v1/members/login", "/api/v1/members/logout", "/api/v1/members/join").contains(request.getRequestURI())) {
+        // 무효가 된 쿠키가 남은 브라우저도 로그인·가입은 할 수 있어야 하므로 토큰을 보지 않는다.
+        if (List.of("/api/v1/members/login", "/api/v1/members/logout").contains(request.getRequestURI())
+                || isJoinRequest(request)) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String apiKey;
-        String accessToken;
+        Rq.AuthTokens authTokens = rq.getAuthTokens();
 
-        String headerAuthorization = rq.getHeader("Authorization", "");
-
-        if (!headerAuthorization.isBlank()) {
-            if (headerAuthorization.equals("Bearer")) headerAuthorization += " ";
-
-            if (!headerAuthorization.startsWith("Bearer "))
-                throw new ServiceException("401-2", "Authorization 헤더가 Bearer 형식이 아닙니다.");
-
-            String[] headerAuthorizationBits = headerAuthorization.split(" ", 3);
-
-            apiKey = headerAuthorizationBits[1];
-            accessToken = headerAuthorizationBits.length == 3 ? headerAuthorizationBits[2] : "";
-        } else {
-            apiKey = rq.getCookieValue("apiKey", "");
-            accessToken = rq.getCookieValue("accessToken", "");
-        }
-
+        String apiKey = authTokens.apiKey();
+        String accessToken = authTokens.accessToken();
+        boolean isFromCookie = authTokens.fromCookie();
 
         boolean isApiKeyExists = !apiKey.isBlank();
         boolean isAccessTokenExists = !accessToken.isBlank();
@@ -93,19 +81,29 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
             Map<String, Object> payload = memberService.payload(accessToken);
 
             if (payload != null) {
-                int id = (int) payload.get("id");
+                long id = ((Number) payload.get("id")).longValue();
                 String username = (String) payload.get("username");
                 String name = (String) payload.get("name");
-                member = new Member(id, username, name);
+                MemberRole role = MemberRole.valueOf((String) payload.get("role"));
+                member = new Member(id, username, name, role);
 
                 isAccessTokenValid = true;
             }
         }
 
         if (member == null) {
-            member = memberService
-                    .findByApiKey(apiKey)
-                    .orElseThrow(() -> new ServiceException("401-3", "API 키가 유효하지 않습니다."));
+            member = memberService.findByApiKey(apiKey).orElse(null);
+
+            if (member == null) {
+                // 다른 기기 로그인이나 로그아웃으로 무효가 된 쿠키는 지운다.
+                // 남겨 두면 이 브라우저는 로그인이 필요 없는 API까지 계속 401-3을 받는다.
+                if (isFromCookie) {
+                    rq.deleteCookie("apiKey");
+                    rq.deleteCookie("accessToken");
+                }
+
+                throw new ServiceException("401-3", "API 키가 유효하지 않습니다.");
+            }
         }
 
         if (isAccessTokenExists && !isAccessTokenValid) {
@@ -134,5 +132,10 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
                 .setAuthentication(authentication);
 
         filterChain.doFilter(request, response);
+    }
+
+    // 가입은 POST /api/v1/members 이다. 같은 경로의 다른 메서드는 토큰을 확인해야 하므로 메서드까지 본다.
+    private boolean isJoinRequest(HttpServletRequest request) {
+        return "POST".equals(request.getMethod()) && "/api/v1/members".equals(request.getRequestURI());
     }
 }

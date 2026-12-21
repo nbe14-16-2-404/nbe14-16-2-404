@@ -37,7 +37,18 @@ public class SecurityConfig {
                 .authorizeHttpRequests(
                         auth -> auth
                                 // 규칙은 위에서부터 순서대로 검사하고, 처음 일치한 규칙이 적용된다.
-                                // TODO(팀): 게임(게스트 허용)·단어장/랭킹(회원 전용) 규칙을 이 위치에 추가
+                                // TODO(팀): 게임(게스트 허용)·랭킹(회원 전용) 규칙을 이 위치에 추가
+                                .requestMatchers(HttpMethod.POST, "/api/*/games").permitAll()
+                                // 대전 조회: 게스트도 쓰므로 숫자 id 경로만 연다. 주인 확인(403-2)은 GameService에서 한다
+                                .requestMatchers(HttpMethod.GET, "/api/*/games/{id:\\d+}").permitAll()
+                                .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/surrender").permitAll()
+                                .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/timeout").permitAll()
+                                // 단어 제출: 게스트도 대전을 하므로 연다. 주인 확인(403-2)은 GameService에서 한다
+                                .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/turns").permitAll()
+                                // 단어장: 회원 전용 (아래 /api/*/** 규칙에도 포함되지만 의도를 드러내려고 명시)
+                                .requestMatchers("/api/*/vocabularies/**").authenticated()
+                                // 단어 검색: 회원 전용. 검색이 사전 API 호출 한도를 쓰므로 로그인한 회원에게만 연다
+                                .requestMatchers("/api/*/words/**").authenticated()
                                 .requestMatchers(
                                         "/api/*/members/login",
                                         "/api/*/members/logout"
