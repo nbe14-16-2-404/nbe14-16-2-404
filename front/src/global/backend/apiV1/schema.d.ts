@@ -71,7 +71,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 대전 시작 (회원·게스트) */
+        /**
+         * 대전 시작 (회원·게스트)
+         * @description 본문은 생략할 수 있다. 난이도를 보내지 않으면 어려움(HARD)으로 시작한다.
+         */
         post: operations["start"];
         delete?: never;
         options?: never;
@@ -288,23 +291,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 메인 페이지 */
-        get: operations["main"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/members/logout": {
         parameters: {
             query?: never;
@@ -388,6 +374,10 @@ export interface components {
             msg: string;
             data: components["schemas"]["MemberLoginResBody"];
         };
+        GameStartReqBody: {
+            /** @enum {string} */
+            difficulty: "EASY" | "HARD";
+        };
         GameDto: {
             /** Format: int64 */
             id: number;
@@ -398,6 +388,8 @@ export interface components {
             /** @enum {string} */
             endReason: "SURRENDER" | "NO_WORD";
             guest: boolean;
+            /** @enum {string} */
+            difficulty: "EASY" | "HARD";
             nextChar: string;
             turns: components["schemas"]["GameTurnDto"][];
             /** Format: date-time */
@@ -673,7 +665,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GameStartReqBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -1060,35 +1056,6 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["MemberWithUsernameDto"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
-                };
-            };
-        };
-    };
-    main: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
                 };
             };
             /** @description Bad Request */
