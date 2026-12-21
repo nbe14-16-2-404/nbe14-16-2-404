@@ -86,6 +86,11 @@ export default function ClientLayout({
         )}
       </header>
       <main className="flex flex-1 flex-col">{children}</main>
+      <footer className="p-4 text-center text-xs text-gray-400">
+        <Link href="/privacy" className="hover:underline">
+          개인정보처리방침
+        </Link>
+      </footer>
     </div>
   );
 }
