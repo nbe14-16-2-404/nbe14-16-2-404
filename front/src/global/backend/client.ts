@@ -11,4 +11,38 @@ const client = createClient<paths>({
   credentials: "include",
 });
 
+// 로그인이 필요한 요청이 401로 거절됐을 때 알리는 이벤트 이름. useAuth가 듣고 로그인 상태를 정리한다.
+// 여기서는 React 상태(로그인 정보)를 만질 수 없어서 이벤트로 넘긴다.
+export const UNAUTHORIZED_EVENT = "auth:unauthorized";
+
+// 401이어도 여기서 알리지 않는 요청.
+// - 로그인: 아이디·비밀번호가 틀린 것이지 로그인이 풀린 것이 아니다.
+// - 내 정보: 화면을 열 때 로그인 여부를 묻는 요청이라 useAuth가 응답을 직접 처리한다.
+// - 로그아웃: 실패 안내를 로그아웃 쪽이 직접 띄운다. 여기서도 알리면 안내가 두 번 뜬다.
+const UNAUTHORIZED_IGNORED_PATHS = [
+  "/api/v1/members/login",
+  "/api/v1/members/me",
+  "/api/v1/members/logout",
+];
+
+client.use({
+  async onResponse({ request, response }) {
+    if (response.status !== 401) return;
+    if (UNAUTHORIZED_IGNORED_PATHS.includes(new URL(request.url).pathname))
+      return;
+
+    // 본문은 한 번만 읽을 수 있으므로 복사본에서 읽는다. 원래 응답은 요청한 화면이 그대로 받는다.
+    const body = await response
+      .clone()
+      .json()
+      .catch(() => null);
+
+    window.dispatchEvent(
+      new CustomEvent<string | undefined>(UNAUTHORIZED_EVENT, {
+        detail: body?.resultCode,
+      }),
+    );
+  },
+});
+
 export default client;
