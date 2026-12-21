@@ -42,36 +42,52 @@ export default withLogin(function Page() {
   const [stats, setStats] = useState<MemberStatsDto | null>(null);
   const [games, setGames] = useState<PageDtoGameDto | null>(null);
   const [page, setPage] = useState(1);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // 두 요청의 실패를 따로 둔다. 하나로 두면 서로의 문구를 덮어쓰고, 한쪽이 성공해도 지울 수 없다.
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [gamesError, setGamesError] = useState<string | null>(null);
 
   useEffect(() => {
     client
       .GET("/api/v1/members/me/stats")
       .then((res) => {
         if (res.error) {
-          setErrorMsg(res.error.msg);
+          setStatsError(res.error.msg);
           return;
         }
 
         setStats(res.data.data);
+        setStatsError(null);
       })
-      .catch(() => setErrorMsg("기록을 불러오지 못했어요."));
+      .catch(() => setStatsError("기록을 불러오지 못했어요."));
   }, []);
 
   useEffect(() => {
+    // 쪽 번호를 빠르게 바꾸면 앞선 요청의 응답이 더 늦게 올 수 있다.
+    // 그 응답이 지금 쪽의 목록을 덮어쓰지 않게, 쪽이 바뀐 뒤에 온 응답은 버린다.
+    let ignore = false;
+
     client
       .GET("/api/v1/members/me/games", {
         params: { query: { page, pageSize: GAMES_PAGE_SIZE } },
       })
       .then((res) => {
+        if (ignore) return;
+
         if (res.error) {
-          setErrorMsg(res.error.msg);
+          setGamesError(res.error.msg);
           return;
         }
 
         setGames(res.data.data);
+        setGamesError(null);
       })
-      .catch(() => setErrorMsg("지난 대전을 불러오지 못했어요."));
+      .catch(() => {
+        if (!ignore) setGamesError("지난 대전을 불러오지 못했어요.");
+      });
+
+    return () => {
+      ignore = true;
+    };
   }, [page]);
 
   return (
@@ -81,10 +97,17 @@ export default withLogin(function Page() {
         <span className="text-sm text-gray-500">{loginMember.name}님</span>
       </div>
 
-      {errorMsg && (
-        <p className="rounded border border-dashed border-gray-400 p-3 text-sm">
-          ⚠ {errorMsg}
-        </p>
+      {/* 두 요청이 같은 문구로 실패하면(예: 로그인 만료) 한 번만 보여 준다. */}
+      {[...new Set([statsError, gamesError])].map(
+        (errorMsg) =>
+          errorMsg && (
+            <p
+              key={errorMsg}
+              className="rounded border border-dashed border-gray-400 p-3 text-sm"
+            >
+              ⚠ {errorMsg}
+            </p>
+          ),
       )}
 
       {stats && (
