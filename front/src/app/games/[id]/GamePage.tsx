@@ -183,7 +183,9 @@ export default function GamePage() {
 
   // 다음에 이을 수 있는 글자는 서버가 준 값(game.nextChars, 첫 턴이면 빈 목록)을 쓴다.
   // 두음법칙으로 바뀐 글자("력" → "역")도 서버가 담아 주므로 화면에서 따로 계산하지 않는다.
-  const nextChars = game.nextChars;
+  // 프론트(Vercel)와 백엔드는 따로 배포된다. 프론트가 먼저 배포되거나 백엔드만 롤백되면 응답에 nextChars가 없으므로,
+  // 그때는 예전 필드(nextChar) 한 글자로 대신 보여 줘서 화면이 깨지지 않게 한다.
+  const nextChars = game.nextChars ?? (game.nextChar ? [game.nextChar] : []);
 
   // 단어 입력 영역(WordInputForm)이 부른다. 받아들여지면 null, 거절되면 화면에 보여 줄 사유를 돌려준다.
   const submit = async (name: string): Promise<RejectReason | null> => {
