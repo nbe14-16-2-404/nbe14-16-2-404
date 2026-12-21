@@ -107,18 +107,14 @@ export function deleteVocabulary(
   });
 }
 
-// TODO(WORD-42 머지 후): 단어 검색 API(GET /api/v1/words?kw=, 응답 data는 WordDto 목록)가 dev에 들어오면
-// 1. 백엔드를 띄워 schema.d.ts를 다시 만든다.
-// 2. 아래 함수 본문을 다음으로 바꾼다.
-//      return call(() => client.GET("/api/v1/words", { params: { query: { kw: kw.trim() } } }));
-// 3. WORD_SEARCH_DISABLED_REASON을 지운다. (지우면 AddWordForm의 import가 깨지므로 막는 코드도 함께 지우게 된다.)
-export const WORD_SEARCH_DISABLED_REASON =
-  "단어 검색이 연결되면 직접 추가할 수 있어요.";
-
-// GET /api/v1/words?kw= (회원만)
-export async function searchWords(kw: string): Promise<ApiResult<WordDto[]>> {
-  void kw;
-  return {
-    error: { resultCode: "501-0", msg: WORD_SEARCH_DISABLED_REASON },
-  };
+// GET /api/v1/words?kw= (회원만). 검색어가 이름에 든 단어를 찾는다. 검색어와 같은 단어가 맨 앞에 온다.
+export function searchWords(
+  kw: string,
+  pageSize: number,
+): Promise<ApiResult<PageDto<WordDto>>> {
+  return call(() =>
+    client.GET("/api/v1/words", {
+      params: { query: { kw: kw.trim(), page: 1, pageSize } },
+    }),
+  );
 }

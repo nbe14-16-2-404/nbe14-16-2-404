@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 
-import {
-  WORD_SEARCH_DISABLED_REASON,
-  searchWords,
-} from "@/domain/vocabulary/api";
+import { searchWords } from "@/domain/vocabulary/api";
 import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
-import type { WordDto } from "@/domain/vocabulary/types";
+import type { PageDto, WordDto } from "@/domain/vocabulary/types";
+
+// 검색 결과는 첫 쪽만 보여 준다. 더 많으면 검색어를 길게 쓰도록 안내한다.
+const RESULT_SIZE = 20;
+// 서버가 받는 검색어 최대 길이 (넘으면 400-1)
+const KW_MAX_LENGTH = 20;
 
 type Props = {
   // 단어를 새로 추가했을 때 부른다. 단어장 목록을 다시 불러오는 데 쓴다.
@@ -20,10 +22,9 @@ export default function AddWordForm({ onAdded }: Props) {
   const [kw, setKw] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   // null이면 아직 검색하지 않은 상태
-  const [results, setResults] = useState<WordDto[] | null>(null);
+  const [results, setResults] = useState<PageDto<WordDto> | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const disabledReason = WORD_SEARCH_DISABLED_REASON;
   const trimmedKw = kw.trim();
 
   const search = async (e: React.FormEvent) => {
@@ -32,7 +33,7 @@ export default function AddWordForm({ onAdded }: Props) {
 
     setIsSearching(true);
     setErrorMsg("");
-    const res = await searchWords(trimmedKw);
+    const res = await searchWords(trimmedKw, RESULT_SIZE);
     setIsSearching(false);
 
     if (res.error) {
@@ -53,31 +54,27 @@ export default function AddWordForm({ onAdded }: Props) {
           onChange={(e) => setKw(e.target.value)}
           placeholder="단어 검색해서 추가"
           aria-label="단어장에 추가할 단어 검색"
-          disabled={!!disabledReason}
+          maxLength={KW_MAX_LENGTH}
           className="min-w-0 flex-grow rounded border px-3 py-1.5 disabled:bg-gray-50"
         />
         <button
           type="submit"
-          disabled={!!disabledReason || !trimmedKw || isSearching}
+          disabled={!trimmedKw || isSearching}
           className="rounded border px-3 py-1.5 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isSearching ? "검색 중" : "검색"}
         </button>
       </form>
 
-      {disabledReason && (
-        <p className="text-xs text-gray-500">{disabledReason}</p>
-      )}
-
       {errorMsg && <p className="text-sm text-red-600">{errorMsg}</p>}
 
-      {results && results.length === 0 && (
+      {results && results.content.length === 0 && (
         <p className="text-sm text-gray-500">검색 결과가 없어요.</p>
       )}
 
-      {results && results.length > 0 && (
+      {results && results.content.length > 0 && (
         <ul className="divide-y rounded border">
-          {results.map((word) => (
+          {results.content.map((word) => (
             <li key={word.id} className="flex items-center gap-3 p-3">
               <div className="min-w-0 flex-grow">
                 <div className="font-bold">{word.name}</div>
@@ -93,6 +90,13 @@ export default function AddWordForm({ onAdded }: Props) {
             </li>
           ))}
         </ul>
+      )}
+
+      {results && results.pageable.totalElements > results.content.length && (
+        <p className="text-xs text-gray-500">
+          결과가 많아 앞의 {results.content.length}개만 보여 줘요. 검색어를 더
+          길게 써 보세요.
+        </p>
       )}
     </section>
   );
