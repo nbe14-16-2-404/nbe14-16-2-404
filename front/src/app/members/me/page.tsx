@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState } from "react";
 
 import Pagination from "@/domain/vocabulary/components/Pagination";
@@ -150,6 +152,15 @@ export default withLogin(function Page() {
                 <span className="text-gray-500">
                   {END_REASON_LABEL[game.endReason]}
                 </span>
+                {/* 끝난 대전의 주소를 열면 결과 화면(④)이 그 판의 단어 목록과 저장 버튼을 보여 준다. (US-16, 와이어프레임 ⑥) */}
+                {/* 줄마다 글자가 같아서, 화면 낭독기가 어느 판인지 읽을 수 있게 날짜와 승패를 aria-label에 넣는다. */}
+                <Link
+                  href={`/games/${game.id}`}
+                  aria-label={`${toMonthDay(game.endedAt)} ${game.result === "WIN" ? "승" : "패"} 대전 단어 보기`}
+                  className="ml-auto rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
+                >
+                  단어 보기
+                </Link>
               </li>
             ))}
           </ul>
