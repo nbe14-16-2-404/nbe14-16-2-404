@@ -31,7 +31,7 @@ public class VocabularyService {
      */
     @Transactional(readOnly = true)
     public Page<Vocabulary> findPage(long memberId, Boolean isMemorized, String kw, int page, int pageSize) {
-        // 검색어가 없으면 null이 아니라 빈 문자열을 넘긴다. like '%%'는 모든 단어와 맞는다. (VocabularyRepository.findPage 참고)
+        // 검색어가 없으면 빈 문자열을 넘긴다. like '%%'는 모든 단어와 맞는다. (VocabularyRepository.findPage 참고)
         String normalizedKw = (kw == null || kw.isBlank()) ? "" : kw.trim();
 
         return vocabularyRepository.findPage(
