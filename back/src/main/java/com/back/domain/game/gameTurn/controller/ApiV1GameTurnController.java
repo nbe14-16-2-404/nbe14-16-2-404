@@ -1,8 +1,6 @@
 package com.back.domain.game.gameTurn.controller;
 
 import com.back.domain.game.game.dto.GameDto;
-import com.back.domain.game.game.entity.Game;
-import com.back.domain.game.game.service.GameService;
 import com.back.domain.game.gameTurn.dto.GameTurnDto;
 import com.back.domain.game.gameTurn.service.GameTurnService;
 import com.back.global.rq.Rq;
@@ -13,7 +11,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,7 +27,6 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "ApiV1GameTurnController", description = "API 대전 턴 컨트롤러")
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1GameTurnController {
-    private final GameService gameService;
     private final GameTurnService gameTurnService;
     private final Rq rq;
 
@@ -64,8 +60,8 @@ public class ApiV1GameTurnController {
      * 단어를 제출한다. 규칙에 맞으면 사용자 턴을 저장하고, 봇의 응답 턴까지 한 번에 돌려준다.
      */
     @PostMapping
-    // 주인 확인, 규칙 검증, 턴 저장, 봇 응답을 한 트랜잭션으로 묶는다. 중간에 실패하면 사용자 턴도 저장되지 않는다.
-    @Transactional
+    // 일부러 @Transactional을 붙이지 않는다. GameTurnService.submit이 사전 조회를 트랜잭션 밖에서 하도록 단계마다 트랜잭션을 연다.
+    // 여기서 트랜잭션을 열면 세 단계가 하나로 묶여, 사전 응답을 기다리는 동안 DB 연결과 대전 행 잠금을 붙잡게 된다. (WORD-59)
     @Operation(
             summary = "단어 제출 (대전 주인만)",
             description = "규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전)"
@@ -74,27 +70,18 @@ public class ApiV1GameTurnController {
             @PathVariable long gameId,
             @Valid @RequestBody GameTurnCreateReqBody reqBody
     ) {
-        // 대전 행을 잠근다. 같은 대전에 단어 제출·기권이 동시에 와도 차례로 처리된다.
-        Game game = gameService.findOwnedByIdForUpdate(
+        GameTurnService.SubmitResult result = gameTurnService.submit(
                 gameId,
                 rq.getActor(),
-                rq.getCookieValue("guestToken", null)
+                rq.getCookieValue("guestToken", null),
+                reqBody.name()
         );
-
-        GameTurnService.SubmitResult result = gameTurnService.submit(game, reqBody.name());
 
         return new RsData<>(
                 "201-1",
                 "단어를 제출했습니다.",
-                new GameTurnCreateResBody(
-                        new GameTurnDto(result.userTurn()),
-                        // 봇이 단어를 잇지 못했으면 botTurn이 null이다. 이때 game은 이미 끝난 상태로 나간다.
-                        result.botTurn() == null ? null : new GameTurnDto(result.botTurn()),
-                        // 턴 목록을 넘겨야 game.nextChar(다음 글자)와 game.turns가 채워진다.
-                        // 대전 화면은 다음 글자를 서버가 준 nextChar로 그리므로, 턴 없이 만들면 안내가 비어 보인다.
-                        // 방금 저장한 사용자 턴·봇 턴까지 들어간다. (같은 트랜잭션이라 조회 전에 저장 내용이 DB에 반영된다)
-                        new GameDto(game, gameService.findTurns(game))
-                )
+                // 봇이 단어를 잇지 못했으면 botTurn이 null이다. 이때 game은 이미 끝난 상태로 나간다.
+                new GameTurnCreateResBody(result.userTurn(), result.botTurn(), result.game())
         );
     }
 }

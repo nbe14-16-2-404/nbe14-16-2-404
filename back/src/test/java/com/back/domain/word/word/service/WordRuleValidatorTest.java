@@ -51,11 +51,20 @@ public class WordRuleValidatorTest {
     }
 
     /**
+     * 단어 제출과 같은 순서로 검사한다: 사전 없이 하는 규칙 검사 → 사전 조회.
+     * 실제 제출(GameTurnService.submit)에서는 두 단계 사이에 트랜잭션이 끊기지만, 규칙별 resultCode는 같다.
+     */
+    private DictionaryEntry validate(Game game, String name) {
+        wordRuleValidator.checkRules(game, name);
+        return wordRuleValidator.findNoun(name);
+    }
+
+    /**
      * 예외 타입만 보면 다섯 규칙이 구분되지 않으므로 resultCode까지 확인한다.
      * ServiceException의 메시지는 "resultCode : msg" 형식이다.
      */
     private void assertRejected(Game game, String name, String resultCode) {
-        assertThatThrownBy(() -> wordRuleValidator.validate(game, name))
+        assertThatThrownBy(() -> validate(game, name))
                 .isInstanceOf(ServiceException.class)
                 .hasMessageStartingWith(resultCode + " : ");
     }
@@ -65,7 +74,7 @@ public class WordRuleValidatorTest {
     void t1() {
         Game game = newGame();
 
-        DictionaryEntry entry = wordRuleValidator.validate(game, "사과");
+        DictionaryEntry entry = validate(game, "사과");
 
         assertThat(entry.name()).isEqualTo("사과");
         assertThat(entry.partOfSpeech()).isEqualTo("명사");
@@ -77,7 +86,7 @@ public class WordRuleValidatorTest {
         Game game = newGame();
         addTurn(game, "T-1", "사과", PlayerType.USER);
 
-        assertThat(wordRuleValidator.validate(game, "과자").name()).isEqualTo("과자");
+        assertThat(validate(game, "과자").name()).isEqualTo("과자");
     }
 
     @Test
@@ -159,7 +168,7 @@ public class WordRuleValidatorTest {
         Game game = newGame();
         addTurn(game, "T-1", "개나리", PlayerType.USER);
 
-        assertThat(wordRuleValidator.validate(game, "이름").name()).isEqualTo("이름");
+        assertThat(validate(game, "이름").name()).isEqualTo("이름");
         // 두음법칙 대상이 아닌 글자는 그대로 400-2다.
         assertRejected(game, "사과", "400-2");
     }

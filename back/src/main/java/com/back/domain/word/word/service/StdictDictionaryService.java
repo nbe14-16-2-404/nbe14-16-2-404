@@ -5,6 +5,7 @@ import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
 import com.back.global.exception.ServiceException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -295,8 +296,28 @@ public class StdictDictionaryService implements DictionaryService {
 
     /**
      * 아직 DB에 없는 항목만 Word로 저장하고, 항목과 같은 순서로 Word를 돌려준다.
+     * 다른 요청이 같은 단어를 먼저 저장해 유니크 제약(dictionaryCode)에 걸리면, 다시 조회해서 한 번 더 저장한다.
      */
     private List<Word> saveIfAbsent(List<DictionaryEntry> entries) {
+        try {
+            return trySaveIfAbsent(entries);
+        } catch (DataIntegrityViolationException e) {
+            // "조회했을 때는 없었는데 저장할 때는 있는" 경우다. 사전 조회를 트랜잭션 밖으로 뺀 뒤로(WORD-59),
+            // 같은 글자로 동시에 들어온 요청 둘이 각자 사전을 부르고 같은 단어를 저장하려 할 수 있다.
+            // saveAll은 자기 트랜잭션에서 돌아 통째로 롤백되었으므로, 다시 조회하면 상대가 저장한 단어가 보인다.
+            //
+            // 주의: 이렇게 다시 시도할 수 있는 것은 바깥에 트랜잭션이 없을 때뿐이다. 바깥 트랜잭션 안에서 불리면
+            // 그 트랜잭션은 이미 롤백 전용이 되어 있어서, 여기서 예외를 삼켜도 커밋할 때 실패한다.
+            // 한 번만 다시 시도한다. 또 실패하면 경쟁이 아니라 다른 문제이므로 그대로 올린다.
+            log.info("다른 요청이 같은 단어를 먼저 저장해서 다시 조회합니다.");
+            return trySaveIfAbsent(entries);
+        }
+    }
+
+    /**
+     * saveIfAbsent의 한 번 시도. 이미 있는 단어는 조회하고, 없는 단어만 저장한다.
+     */
+    private List<Word> trySaveIfAbsent(List<DictionaryEntry> entries) {
         if (entries.isEmpty()) {
             return List.of();
         }
