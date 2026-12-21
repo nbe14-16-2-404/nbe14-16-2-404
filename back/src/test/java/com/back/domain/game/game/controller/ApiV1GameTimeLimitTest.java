@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.handler;
@@ -57,6 +60,11 @@ public class ApiV1GameTimeLimitTest {
         ReflectionTestUtils.setField(game, "turnStartedAt", LocalDateTime.now().minusSeconds(seconds));
     }
 
+    // 응답의 남은 시간(밀리초)이 seconds초 근처인지. 요청을 처리하는 동안 흐른 시간만큼 조금 줄어들 수 있다.
+    private static org.hamcrest.Matcher<Integer> aboutSeconds(int seconds) {
+        return allOf(greaterThan(seconds * 1000 - 1000), lessThanOrEqualTo(seconds * 1000));
+    }
+
     private void addTurn(Game game, String name, PlayerType playerType) {
         gameService.addTurn(game, wordService.findOrCreate(dictionaryService.findNoun(name).get()), playerType);
     }
@@ -88,7 +96,7 @@ public class ApiV1GameTimeLimitTest {
                 .perform(post("/api/v1/games"))
                 .andDo(print())
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.remainingSeconds").value(20));
+                .andExpect(jsonPath("$.data.remainingMillis").value(aboutSeconds(20)));
     }
 
     @Test
@@ -106,7 +114,7 @@ public class ApiV1GameTimeLimitTest {
                 .andExpect(jsonPath("$.data.status").value("FINISHED"))
                 .andExpect(jsonPath("$.data.result").value("LOSE"))
                 .andExpect(jsonPath("$.data.endReason").value("TIMEOUT"))
-                .andExpect(jsonPath("$.data.remainingSeconds").doesNotExist());
+                .andExpect(jsonPath("$.data.remainingMillis").doesNotExist());
     }
 
     @Test
@@ -120,7 +128,7 @@ public class ApiV1GameTimeLimitTest {
                 .andExpect(jsonPath("$.resultCode").value("200-1"))
                 .andExpect(jsonPath("$.msg").value("아직 제한 시간이 남았습니다."))
                 .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
-                .andExpect(jsonPath("$.data.remainingSeconds").value(15));
+                .andExpect(jsonPath("$.data.remainingMillis").value(aboutSeconds(15)));
     }
 
     @Test
@@ -184,7 +192,7 @@ public class ApiV1GameTimeLimitTest {
         submit(game.getId(), "사과")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.botTurn.word.name").value("과자"))
-                .andExpect(jsonPath("$.data.game.remainingSeconds").value(20));
+                .andExpect(jsonPath("$.data.game.remainingMillis").value(aboutSeconds(20)));
     }
 
     @Test
@@ -200,6 +208,6 @@ public class ApiV1GameTimeLimitTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-2"));
 
-        assertThat(game.getRemainingSeconds(LocalDateTime.now())).isEqualTo(5);
+        assertThat(game.getRemainingMillis(LocalDateTime.now())).isBetween(4_000L, 5_000L);
     }
 }

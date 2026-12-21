@@ -90,9 +90,9 @@ public class ApiV1GameTurnController {
         try {
             result = gameTurnService.submit(game, reqBody.name());
         } catch (RuntimeException e) {
-            // 사전 서버 장애(503-1) 같은 서버 쪽 오류로 제출이 취소되면, 사용자 잘못이 아니므로 이번 턴 시간을 새로 준다.
+            // 사전 서버 장애(503-1) 같은 외부 장애로 제출이 취소되면, 사용자 잘못이 아니므로 이번 턴 시간을 새로 준다.
             // 규칙 위반(4xx)은 그대로 둔다. 틀린 단어를 계속 내서 시간을 늘리지 못하게 하기 위함이다.
-            if (isServerError(e)) {
+            if (isServiceUnavailable(e)) {
                 gameService.restartTurnAfterRollback(game.getId());
             }
 
@@ -114,12 +114,10 @@ public class ApiV1GameTurnController {
         );
     }
 
-    // 서버 쪽 오류인지. ServiceException이면 resultCode 앞자리가 5인지 보고, 그 밖의 예외는 500으로 나가므로 서버 오류로 본다.
-    private static boolean isServerError(RuntimeException e) {
-        if (e instanceof ServiceException se) {
-            return se.getRsData().statusCode() >= 500;
-        }
-
-        return true;
+    // 외부 장애(503)로 제출이 취소됐는지. 이때만 시간을 새로 준다.
+    // 500(처리하지 못한 예외)까지 넣지 않는 이유: 특정 입력에서 500이 나는 버그가 있으면,
+    // 그 입력을 계속 내서 제한 시간을 끝없이 늘릴 수 있기 때문이다.
+    private static boolean isServiceUnavailable(RuntimeException e) {
+        return e instanceof ServiceException se && se.getRsData().statusCode() == 503;
     }
 }

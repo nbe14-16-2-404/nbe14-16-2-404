@@ -429,8 +429,8 @@ export interface components {
             difficulty: "EASY" | "HARD";
             nextChar: string;
             turns: components["schemas"]["GameTurnDto"][];
-            /** Format: int32 */
-            remainingSeconds: number;
+            /** Format: int64 */
+            remainingMillis: number;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

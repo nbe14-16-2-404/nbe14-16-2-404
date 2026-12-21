@@ -32,25 +32,24 @@ class GameTest {
     }
 
     @Test
-    @DisplayName("제한 시간 - 대전을 만든 순간 첫 턴의 시간이 시작되어 20초가 남는다")
+    @DisplayName("제한 시간 - 대전을 만든 순간 첫 턴의 시간이 시작되어 20초(20000ms)가 남는다")
     void t4() {
         Game game = Game.ofGuest("guest-token");
 
-        assertThat(game.getRemainingSeconds(game.getTurnStartedAt())).isEqualTo(20);
+        assertThat(game.getRemainingMillis(game.getTurnStartedAt())).isEqualTo(20_000L);
     }
 
     @Test
-    @DisplayName("제한 시간 - 남은 시간은 올림한 초이고, 시간이 지나면 0이다")
+    @DisplayName("제한 시간 - 남은 시간은 밀리초 그대로이고(올림하지 않음), 시간이 지나면 0이다")
     void t5() {
         Game game = Game.ofGuest("guest-token");
         LocalDateTime start = game.getTurnStartedAt();
 
-        // 0.8초 지남 → 19.2초 남음 → 20
-        assertThat(game.getRemainingSeconds(start.plusNanos(800_000_000))).isEqualTo(20);
-        // 19.5초 지남 → 0.5초 남음 → 1
-        assertThat(game.getRemainingSeconds(start.plusSeconds(19).plusNanos(500_000_000))).isEqualTo(1);
-        assertThat(game.getRemainingSeconds(start.plusSeconds(20))).isEqualTo(0);
-        assertThat(game.getRemainingSeconds(start.plusSeconds(30))).isEqualTo(0);
+        // 0.8초 지남 → 19.2초 남음. 초로 올림하면 화면 마감이 서버보다 늦어지므로 밀리초 그대로 준다.
+        assertThat(game.getRemainingMillis(start.plusNanos(800_000_000))).isEqualTo(19_200L);
+        assertThat(game.getRemainingMillis(start.plusSeconds(19).plusNanos(500_000_000))).isEqualTo(500L);
+        assertThat(game.getRemainingMillis(start.plusSeconds(20))).isEqualTo(0L);
+        assertThat(game.getRemainingMillis(start.plusSeconds(30))).isEqualTo(0L);
     }
 
     @Test
@@ -76,7 +75,7 @@ class GameTest {
         ReflectionTestUtils.setField(game, "createdAt", createdAt);
 
         assertThat(game.getTurnStartedAt()).isEqualTo(createdAt);
-        assertThat(game.getRemainingSeconds(createdAt.plusSeconds(5))).isEqualTo(15);
+        assertThat(game.getRemainingMillis(createdAt.plusSeconds(5))).isEqualTo(15_000L);
     }
 
     @Test
@@ -85,7 +84,7 @@ class GameTest {
         Game game = Game.ofGuest("guest-token");
         game.finish(GameResult.LOSE, GameEndReason.SURRENDER);
 
-        assertThat(game.getRemainingSeconds(LocalDateTime.now())).isNull();
+        assertThat(game.getRemainingMillis(LocalDateTime.now())).isNull();
     }
 
     @Test
@@ -96,6 +95,6 @@ class GameTest {
 
         game.restartTurn();
 
-        assertThat(game.getRemainingSeconds(LocalDateTime.now())).isEqualTo(20);
+        assertThat(game.getRemainingMillis(LocalDateTime.now())).isBetween(19_000L, 20_000L);
     }
 }

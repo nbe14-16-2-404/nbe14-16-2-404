@@ -78,10 +78,13 @@ public class GameTurnTimeRestartTest {
         return game.getId();
     }
 
-    private int remainingSeconds(long gameId) {
-        return transactionTemplate.execute(status ->
-                gameRepository.findById(gameId).get().getRemainingSeconds(LocalDateTime.now())
+    // 남은 시간을 초로 올림해서 돌려준다. (밀리초는 테스트가 도는 동안 조금씩 줄어 정확히 비교하기 어렵다)
+    private long remainingSeconds(long gameId) {
+        long millis = transactionTemplate.execute(status ->
+                gameRepository.findById(gameId).get().getRemainingMillis(LocalDateTime.now())
         );
+
+        return (millis + 999) / 1000;
     }
 
     private ResultActions submit(long gameId, String name) throws Exception {
@@ -99,7 +102,7 @@ public class GameTurnTimeRestartTest {
     @DisplayName("사전 서버 장애(503-1)로 제출이 취소되면 이번 턴 시간을 새로 준다 (20초)")
     void t1() throws Exception {
         long gameId = newGuestGameStarted15SecondsAgo();
-        assertThat(remainingSeconds(gameId)).isEqualTo(5);
+        assertThat(remainingSeconds(gameId)).isEqualTo(5L);
 
         given(dictionaryService.findNoun(anyString()))
                 .willThrow(new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."));
@@ -108,7 +111,7 @@ public class GameTurnTimeRestartTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.resultCode").value("503-1"));
 
-        assertThat(remainingSeconds(gameId)).isEqualTo(20);
+        assertThat(remainingSeconds(gameId)).isEqualTo(20L);
     }
 
     @Test
@@ -123,6 +126,38 @@ public class GameTurnTimeRestartTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-5"));
 
-        assertThat(remainingSeconds(gameId)).isEqualTo(5);
+        assertThat(remainingSeconds(gameId)).isEqualTo(5L);
+    }
+
+    @Test
+    @DisplayName("503이 아닌 서버 오류(처리하지 못한 예외, 500)로 취소되면 시간을 새로 주지 않는다")
+    void t3() throws Exception {
+        long gameId = newGuestGameStarted15SecondsAgo();
+
+        // 특정 입력에서 나는 버그를 흉내 낸다. 이런 오류로 시간을 새로 주면 같은 입력을 되풀이해 시간을 끝없이 늘릴 수 있다.
+        given(dictionaryService.findNoun(anyString())).willThrow(new IllegalStateException("예상하지 못한 오류"));
+
+        submit(gameId, "사과")
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.resultCode").value("500-1"));
+
+        assertThat(remainingSeconds(gameId)).isEqualTo(5L);
+    }
+
+    @Test
+    @DisplayName("시간을 다시 잡기 전에 대전이 이미 끝났으면 그대로 둔다")
+    void t4() {
+        long gameId = newGuestGameStarted15SecondsAgo();
+
+        // 제출이 롤백된 뒤 시간을 다시 잡기 직전에 다른 요청(기권 등)이 대전을 끝낸 상황
+        transactionTemplate.executeWithoutResult(status -> gameService.surrender(gameRepository.findById(gameId).get()));
+
+        LocalDateTime before = transactionTemplate.execute(status -> gameRepository.findById(gameId).get().getTurnStartedAt());
+
+        gameService.restartTurnInNewTransaction(gameId);
+
+        LocalDateTime after = transactionTemplate.execute(status -> gameRepository.findById(gameId).get().getTurnStartedAt());
+
+        assertThat(after).isEqualTo(before);
     }
 }

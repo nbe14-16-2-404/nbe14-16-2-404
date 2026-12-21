@@ -91,17 +91,16 @@ public class Game extends BaseEntity {
         this.turnStartedAt = LocalDateTime.now();
     }
 
-    // 이번 턴의 남은 시간(초). 시간이 지났으면 0, 끝난 대전이면 null
-    // 화면은 이 값으로 타이머를 그린다. 마감 시각 대신 남은 초를 주는 이유: 사용자 PC 시계가 틀려도 타이머가 맞게 하기 위함
-    public Integer getRemainingSeconds(LocalDateTime now) {
+    // 이번 턴의 남은 시간(밀리초). 시간이 지났으면 0, 끝난 대전이면 null
+    // 화면은 이 값으로 타이머를 그린다. 마감 시각 대신 남은 시간을 주는 이유: 사용자 PC 시계가 틀려도 타이머가 맞게 하기 위함
+    // 초가 아니라 밀리초로 주는 이유: 초로 올림하면 화면 마감이 서버보다 최대 1초 늦어져,
+    // 화면에 시간이 남아 보일 때 낸 단어가 늦었다고(400-7) 거절될 수 있다. 밀리초면 차이가 응답 지연만큼만 남는다.
+    public Long getRemainingMillis(LocalDateTime now) {
         if (isFinished()) return null;
 
         Duration remaining = Duration.between(now, getTurnStartedAt().plus(TURN_TIME_LIMIT));
 
-        if (remaining.isNegative()) return 0;
-
-        // 19.2초 남았으면 20으로 올려서 보여 준다. 내림하면 화면이 1초 일찍 0이 된다.
-        return (int) Math.ceil(remaining.toMillis() / 1000.0);
+        return Math.max(0, remaining.toMillis());
     }
 
     // 제한 시간이 지났는지. 시간 초과 패배(timeout API)를 판정할 때 쓴다.

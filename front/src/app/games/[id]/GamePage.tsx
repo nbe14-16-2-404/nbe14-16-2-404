@@ -26,12 +26,13 @@ const SUBMIT_TOO_LATE = "400-7";
 // 남은 시간이 이 초 이하면 타이머를 빨갛게 보여 준다.
 const WARNING_SECONDS = 5;
 
-// 서버가 준 남은 시간(초)을 이 브라우저 기준 마감 시각(ms)으로 바꾼다. 끝난 대전이면 null
+// 서버가 준 남은 시간(밀리초)을 이 브라우저 기준 마감 시각(ms)으로 바꾼다. 끝난 대전이면 null
 // 서버의 마감 시각을 그대로 쓰지 않는 이유: 사용자 PC 시계가 서버와 몇 초 틀려도 타이머가 맞게 하기 위함
+// 생성된 타입은 remainingMillis를 숫자로만 알지만, 끝난 대전이면 서버가 null을 보내므로 null도 확인한다.
 function toDeadline(game: GameDto): number | null {
-  return game.remainingSeconds == null
+  return game.remainingMillis == null
     ? null
-    : Date.now() + game.remainingSeconds * 1000;
+    : Date.now() + game.remainingMillis;
 }
 
 // ③ 봇 대전 화면 본체. 주소의 대전 id를 useParams()로 읽으므로 page.tsx에서 Suspense로 감싼다.
