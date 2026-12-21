@@ -1,0 +1,28 @@
+"use client";
+
+const PROVIDERS = [
+  { code: "kakao", label: "카카오로 시작" },
+  { code: "google", label: "구글로 시작" },
+  { code: "naver", label: "네이버로 시작" },
+];
+
+// 소셜 로그인 버튼 묶음. 로그인에 성공하면 메인으로 돌아온다.
+export default function SocialLoginLinks() {
+  const frontendBaseUrl = process.env.NEXT_PUBLIC_FRONTEND_BASE_URL as string;
+  const redirectUrl = encodeURIComponent(`${frontendBaseUrl}/`);
+
+  return (
+    <div className="flex flex-col gap-2">
+      {PROVIDERS.map(({ code, label }) => (
+        // 소셜 로그인도 프론트 주소로 시작한다(rewrites로 백엔드에 넘어감). 그래야 로그인 쿠키가 프론트 주소에 붙는다.
+        <a
+          key={code}
+          href={`/oauth2/authorization/${code}?redirectUrl=${redirectUrl}`}
+          className="rounded border border-gray-700 p-3 text-center hover:bg-gray-100"
+        >
+          {label}
+        </a>
+      ))}
+    </div>
+  );
+}
