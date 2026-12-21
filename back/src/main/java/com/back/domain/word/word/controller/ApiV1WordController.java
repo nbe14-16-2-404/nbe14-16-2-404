@@ -46,9 +46,8 @@ public class ApiV1WordController {
     public RsData<PageDto<WordDto>> search(
             // 사전 API로 그대로 넘어가는 값이라 길이를 제한한다.
             @RequestParam @NotBlank @Size(max = 20) String kw,
-            // 상한이 없으면 page × pageSize(건너뛸 개수)가 int 범위를 넘어 Spring Data JPA가 예외를 던지고 500이 난다.
-            // (예: page=21474838, pageSize=100) 그 전에 400-1로 막는다. 1000쪽 × 100개면 10만 개라 실제로 모자라지 않다.
-            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
+            // 상한이 없으면 큰 page에서 500이 난다. 이유와 값은 PageDto.MAX_PAGE 참고
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
     ) {
         return new RsData<>(

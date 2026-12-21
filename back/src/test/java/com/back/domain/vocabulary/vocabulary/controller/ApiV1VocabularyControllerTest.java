@@ -235,7 +235,7 @@ public class ApiV1VocabularyControllerTest {
     }
 
     @Test
-    @DisplayName("단어장 목록, page·pageSize가 범위를 벗어나면 400-1")
+    @DisplayName("단어장 목록, page(1~1000)·pageSize(1~100)가 범위를 벗어나면 400-1")
     @WithUserDetails("user1")
     void t10() throws Exception {
         mvc
@@ -252,6 +252,22 @@ public class ApiV1VocabularyControllerTest {
                 .perform(get("/api/v1/vocabularies?pageSize=101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // page × pageSize(건너뛸 개수)가 int 범위를 넘는 값. 상한이 없으면 500-1이 난다. (WORD-65)
+        mvc
+                .perform(get("/api/v1/vocabularies?page=21474838&pageSize=100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        mvc
+                .perform(get("/api/v1/vocabularies?page=1001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // 상한(1000)까지는 정상 응답이다. 데이터가 없는 쪽이라 빈 목록이 온다.
+        mvc
+                .perform(get("/api/v1/vocabularies?page=1000"))
+                .andExpect(status().isOk());
     }
 
     @Test

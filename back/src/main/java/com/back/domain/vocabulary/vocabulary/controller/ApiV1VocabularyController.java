@@ -35,7 +35,8 @@ public class ApiV1VocabularyController {
     @Transactional(readOnly = true)
     @Operation(summary = "내 단어장 목록", description = "최근 저장 순. isMemorized·kw(단어 이름 포함 검색)는 선택.")
     public RsData<PageDto<VocabularyDto>> getItems(
-            @RequestParam(defaultValue = "1") @Min(1) int page,
+            // 상한이 없으면 큰 page에서 500이 난다. 이유와 값은 PageDto.MAX_PAGE 참고
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize,
             @RequestParam(required = false) Boolean isMemorized,
             @RequestParam(required = false) String kw

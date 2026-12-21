@@ -185,15 +185,21 @@ public class ApiV1RankingControllerTest {
     }
 
     @Test
-    @DisplayName("랭킹, page·pageSize가 범위를 벗어나면 400-1")
+    @DisplayName("랭킹, page(1~1000)·pageSize(1~100)가 범위를 벗어나면 400-1")
     @WithUserDetails("user1")
     void t5() throws Exception {
-        for (String query : new String[]{"page=0", "pageSize=0", "pageSize=101"}) {
+        // page=21474838&pageSize=100은 page × pageSize(건너뛸 개수)가 int 범위를 넘는 값이다. 상한이 없으면 500-1이 난다. (WORD-65)
+        for (String query : new String[]{"page=0", "pageSize=0", "pageSize=101", "page=1001", "page=21474838&pageSize=100"}) {
             mvc
                     .perform(get("/api/v1/rankings?" + query))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.resultCode").value("400-1"));
         }
+
+        // 상한(1000)까지는 정상 응답이다. 데이터가 없는 쪽이라 빈 목록이 온다.
+        mvc
+                .perform(get("/api/v1/rankings?page=1000"))
+                .andExpect(status().isOk());
     }
 
     @Test

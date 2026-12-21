@@ -46,7 +46,8 @@ public class ApiV1MemberRecordController {
     @Transactional(readOnly = true)
     @Operation(summary = "내 대전 목록", description = "끝난 대전만, 최근에 끝난 순.")
     public RsData<PageDto<GameDto>> getGames(
-            @RequestParam(defaultValue = "1") @Min(1) int page,
+            // 상한이 없으면 큰 page에서 500이 난다. 이유와 값은 PageDto.MAX_PAGE 참고
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
     ) {
         Member actor = rq.getActor();
