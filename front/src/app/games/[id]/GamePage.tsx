@@ -2,9 +2,13 @@
 
 import { useParams, useRouter } from "next/navigation";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type GameDto, submitWord } from "@/domain/game/api";
+import {
+  type GameDto,
+  NETWORK_ERROR_CODE,
+  submitWord,
+} from "@/domain/game/api";
 import WordInputForm from "@/domain/game/components/WordInputForm";
 import {
   GAME_ALREADY_FINISHED,
@@ -16,6 +20,20 @@ import client from "@/global/backend/client";
 
 import GameResult from "./GameResult";
 
+// 제한 시간에 걸렸을 때 단어 제출 API가 주는 resultCode. 받으면 timeout API로 대전을 끝낸다.
+const SUBMIT_TOO_LATE = "400-7";
+
+// 남은 시간이 이 초 이하면 타이머를 빨갛게 보여 준다.
+const WARNING_SECONDS = 5;
+
+// 서버가 준 남은 시간(초)을 이 브라우저 기준 마감 시각(ms)으로 바꾼다. 끝난 대전이면 null
+// 서버의 마감 시각을 그대로 쓰지 않는 이유: 사용자 PC 시계가 서버와 몇 초 틀려도 타이머가 맞게 하기 위함
+function toDeadline(game: GameDto): number | null {
+  return game.remainingSeconds == null
+    ? null
+    : Date.now() + game.remainingSeconds * 1000;
+}
+
 // ③ 봇 대전 화면 본체. 주소의 대전 id를 useParams()로 읽으므로 page.tsx에서 Suspense로 감싼다.
 // 대전이 끝나면 같은 주소에서 ④ 결과 화면(GameResult)을 그린다.
 export default function GamePage() {
@@ -25,6 +43,25 @@ export default function GamePage() {
 
   const [game, setGame] = useState<GameDto | null>(null);
   const [isSurrendering, setIsSurrendering] = useState(false);
+
+  // 턴 제한 시간 타이머.
+  // deadline: 이번 턴이 끝나는 시각(이 브라우저 기준 ms). 서버 응답을 받을 때마다 남은 시간으로 다시 맞춘다.
+  // now: 화면을 다시 그리기 위해 주기적으로 갱신하는 현재 시각
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  // 단어 제출 응답을 기다리는 동안의 남은 시간. 값이 있으면 타이머를 멈춰 이 값을 보여 준다.
+  // 봇이 답하는 시간은 서버가 사용자 시간으로 세지 않으므로, 기다리는 동안 화면에서도 줄이지 않는다.
+  const [frozenSeconds, setFrozenSeconds] = useState<number | null>(null);
+  // timeout API를 이미 보냈는지. 0초에서 다시 그려질 때마다 중복으로 보내지 않기 위함
+  const isTimingOutRef = useRef(false);
+  // 단어 제출 응답을 기다리는 중인지. 그동안은 0초가 돼도 timeout API를 보내지 않는다(그 사이 봇이 답하면 시간이 새로 시작된다).
+  const isSubmittingRef = useRef(false);
+
+  // 서버가 준 대전 상태로 화면과 타이머를 함께 바꾼다.
+  const applyGame = useCallback((next: GameDto) => {
+    setGame(next);
+    setDeadline(toDeadline(next));
+  }, []);
 
   useEffect(() => {
     // /games/abc처럼 숫자가 아닌 주소면 요청하지 않고 대전 시작 화면으로 보낸다.
@@ -43,15 +80,79 @@ export default function GamePage() {
           return;
         }
 
-        // 응답에 지금까지의 턴(turns)이 들어 있어, 새로고침해도 이전 턴을 다시 그린다.
-        setGame(res.data);
+        // 응답에 지금까지의 턴(turns)과 남은 시간이 들어 있어, 새로고침해도 이전 턴과 타이머를 다시 그린다.
+        applyGame(res.data);
       })
       .catch(() => {
         // 서버가 꺼져 있거나 네트워크 오류일 때 "불러오는 중..."에서 멈추지 않게 한다.
         alert("대전 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
         router.replace("/games");
       });
-  }, [gameId, router]);
+  }, [gameId, router, applyGame]);
+
+  // 시간 초과 API를 부른다. 서버가 제한 시간을 다시 판정해서, 지났으면 패배로 끝낸 대전을,
+  // 아직 남았으면(화면 타이머가 빨랐던 경우) 남은 시간이 담긴 대전을 돌려준다. 어느 쪽이든 그 상태로 화면을 바꾼다.
+  const timeoutGame = useCallback(async () => {
+    if (isTimingOutRef.current) return;
+    isTimingOutRef.current = true;
+
+    // 실패하면 0.25초마다 다시 보내지 않도록 3초 뒤에 다시 시도한다.
+    const retryLater = () => {
+      setTimeout(() => {
+        isTimingOutRef.current = false;
+      }, 3000);
+    };
+
+    try {
+      const res = await client.POST("/api/v1/games/{id}/timeout", {
+        params: { path: { id: gameId } },
+      });
+
+      if (res.data) {
+        applyGame(res.data.data);
+        isTimingOutRef.current = false;
+        return;
+      }
+
+      // 400-6: 다른 탭에서 기권하는 등으로 이미 끝났다. 대전을 다시 불러 결과 화면을 보여 준다.
+      if (res.error?.resultCode === GAME_ALREADY_FINISHED) {
+        const latest = await client.GET("/api/v1/games/{id}", {
+          params: { path: { id: gameId } },
+        });
+        if (latest.data) applyGame(latest.data);
+        isTimingOutRef.current = false;
+        return;
+      }
+
+      // 서버 오류 등. 타이머는 0초로 남고, 잠시 뒤 다시 시도한다.
+      retryLater();
+    } catch {
+      // 네트워크 오류. 타이머는 0초로 남고, 잠시 뒤 다시 시도한다.
+      retryLater();
+    }
+  }, [gameId, applyGame]);
+
+  // 진행 중인 대전이면 0.25초마다 현재 시각을 갱신해 타이머를 다시 그리고, 마감이 지나면 서버에 시간 초과를 알린다.
+  // 1초가 아니라 0.25초인 이유: 초가 바뀌는 순간과 어긋나 숫자가 늦게 바뀌어 보이지 않게 하기 위함
+  // 끝난 대전은 deadline이 null이라 타이머가 돌지 않는다.
+  useEffect(() => {
+    if (deadline == null) return;
+
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+
+      if (current >= deadline && !isSubmittingRef.current) {
+        void timeoutGame();
+      }
+    }, 250);
+
+    return () => clearInterval(timer);
+  }, [deadline, timeoutGame]);
+
+  const remainingSeconds =
+    frozenSeconds ??
+    (deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000)));
 
   if (!game)
     return (
@@ -73,6 +174,19 @@ export default function GamePage() {
 
   // 단어 입력 영역(WordInputForm)이 부른다. 받아들여지면 null, 거절되면 화면에 보여 줄 사유를 돌려준다.
   const submit = async (name: string): Promise<RejectReason | null> => {
+    // 응답을 기다리는 동안 타이머를 멈춘다. 응답이 오면 어떤 경우든 아래 finally에서 다시 움직인다.
+    setFrozenSeconds(remainingSeconds);
+    isSubmittingRef.current = true;
+
+    try {
+      return await submitAndApply(name);
+    } finally {
+      isSubmittingRef.current = false;
+      setFrozenSeconds(null);
+    }
+  };
+
+  const submitAndApply = async (name: string): Promise<RejectReason | null> => {
     const res = await submitWord(gameId, name);
 
     if (res.ok) {
@@ -81,8 +195,12 @@ export default function GamePage() {
       // 단, 이미 끝난 대전이면 덮어쓰지 않는다. 봇 응답을 기다리는 2~4초 사이에 기권하면
       // 기권 응답(끝남)이 먼저 오고 제출 응답(진행 중)이 늦게 와서, 끝난 대전이 진행 중 화면으로 돌아갈 수 있기 때문이다.
       // 함수로 넘겨야 이 응답이 도착한 시점의 최신 상태(prev)를 보고 판단할 수 있다.
+      // 봇이 답했으면 응답의 남은 시간이 새 턴 기준(20초)이라, 타이머도 그 값으로 다시 맞춘다.
       const next = res.data.game;
       setGame((prev) => (prev?.status === "FINISHED" ? prev : next));
+      // 위에서 끝난 대전을 그대로 두는 경우에도 타이머 값은 바뀌지만, 그때는 결과 화면이 보이고
+      // 아래 시간 초과 처리도 진행 중인 대전에서만 동작하므로 문제가 없다.
+      setDeadline(toDeadline(next));
       return null;
     }
 
@@ -100,9 +218,31 @@ export default function GamePage() {
         const latest = await client.GET("/api/v1/games/{id}", {
           params: { path: { id: gameId } },
         });
-        if (latest.data) setGame(latest.data);
+        if (latest.data) applyGame(latest.data);
       } catch {
         // 화면은 진행 중으로 남지만 "이미 끝난 대전이에요"가 보이므로, 사용자가 새로고침하면 결과 화면이 나온다.
+      }
+    }
+
+    // 400-7: 제한 시간이 지난 뒤 낸 단어라 거절됐다. 서버에 시간 초과를 알려 패배로 끝내고 결과 화면을 보여 준다.
+    if (res.resultCode === SUBMIT_TOO_LATE) {
+      await timeoutGame();
+      return null;
+    }
+
+    // 서버 오류(5xx)나 네트워크 오류: 서버가 이번 턴 시간을 새로 줬을 수 있으므로 대전을 다시 불러 타이머를 맞춘다.
+    // 규칙 위반(400-x)은 서버 시간도 그대로 흐르므로 타이머를 그대로 둔다.
+    if (
+      res.resultCode.startsWith("5") ||
+      res.resultCode === NETWORK_ERROR_CODE
+    ) {
+      try {
+        const latest = await client.GET("/api/v1/games/{id}", {
+          params: { path: { id: gameId } },
+        });
+        if (latest.data) applyGame(latest.data);
+      } catch {
+        // 다시 부르지 못해도 거절 사유는 보여 준다. 타이머는 이전 값으로 계속 간다.
       }
     }
 
@@ -127,7 +267,7 @@ export default function GamePage() {
           return;
         }
 
-        setGame(res.data.data);
+        applyGame(res.data.data);
       })
       .catch(() => {
         setIsSurrendering(false);
@@ -146,6 +286,17 @@ export default function GamePage() {
             </span>
           )}
         </div>
+        {remainingSeconds != null && (
+          // aria-live: 화면 낭독기가 남은 시간을 읽어 준다. 1초마다 읽으면 시끄러우므로 polite로 둔다.
+          <div
+            aria-live="polite"
+            className={`text-lg font-bold tabular-nums ${
+              remainingSeconds <= WARNING_SECONDS ? "text-red-600" : ""
+            }`}
+          >
+            ⏱ {remainingSeconds}초
+          </div>
+        )}
         <button
           className="rounded border px-3 py-1 disabled:opacity-50"
           onClick={surrender}

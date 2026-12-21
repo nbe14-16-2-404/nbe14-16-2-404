@@ -5,6 +5,7 @@ import com.back.domain.game.game.entity.Game;
 import com.back.domain.game.game.service.GameService;
 import com.back.domain.game.gameTurn.dto.GameTurnDto;
 import com.back.domain.game.gameTurn.service.GameTurnService;
+import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
@@ -68,7 +69,7 @@ public class ApiV1GameTurnController {
     @Transactional
     @Operation(
             summary = "단어 제출 (대전 주인만)",
-            description = "규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전)"
+            description = "규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전), 400-7(제한 시간 지남)"
     )
     public RsData<GameTurnCreateResBody> create(
             @PathVariable long gameId,
@@ -81,7 +82,22 @@ public class ApiV1GameTurnController {
                 rq.getCookieValue("guestToken", null)
         );
 
-        GameTurnService.SubmitResult result = gameTurnService.submit(game, reqBody.name());
+        // 제한 시간(+여유 시간)이 지난 뒤 낸 단어는 받지 않는다(400-7). 화면은 400-7을 받으면 timeout API로 대전을 끝낸다.
+        gameService.checkSubmitTime(game);
+
+        GameTurnService.SubmitResult result;
+
+        try {
+            result = gameTurnService.submit(game, reqBody.name());
+        } catch (RuntimeException e) {
+            // 사전 서버 장애(503-1) 같은 서버 쪽 오류로 제출이 취소되면, 사용자 잘못이 아니므로 이번 턴 시간을 새로 준다.
+            // 규칙 위반(4xx)은 그대로 둔다. 틀린 단어를 계속 내서 시간을 늘리지 못하게 하기 위함이다.
+            if (isServerError(e)) {
+                gameService.restartTurnAfterRollback(game.getId());
+            }
+
+            throw e;
+        }
 
         return new RsData<>(
                 "201-1",
@@ -96,5 +112,14 @@ public class ApiV1GameTurnController {
                         new GameDto(game, gameService.findTurns(game))
                 )
         );
+    }
+
+    // 서버 쪽 오류인지. ServiceException이면 resultCode 앞자리가 5인지 보고, 그 밖의 예외는 500으로 나가므로 서버 오류로 본다.
+    private static boolean isServerError(RuntimeException e) {
+        if (e instanceof ServiceException se) {
+            return se.getRsData().statusCode() >= 500;
+        }
+
+        return true;
     }
 }

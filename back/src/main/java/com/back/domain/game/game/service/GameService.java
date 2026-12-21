@@ -15,9 +15,15 @@ import com.back.global.exception.ServiceException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +35,11 @@ public class GameService {
     private final GameRepository gameRepository;
     private final GameTurnRepository gameTurnRepository;
     private final EntityManager entityManager;
+    // 서버 오류로 제출이 취소된 뒤, 새 트랜잭션으로 턴 시간을 다시 잡을 때 프록시를 거쳐 부르기 위해 자기 자신을 받는다.
+    // (같은 객체 안에서 this로 부르면 @Transactional이 적용되지 않는다)
+    @Lazy
+    @Autowired
+    private GameService self;
 
     // 한 계정당 진행 중인 대전은 하나만 둔다: 진행 중인 대전이 있으면 기권패로 끝내고 새 대전을 만든다.
     @Transactional
@@ -125,7 +136,69 @@ public class GameService {
     public GameTurn addTurn(Game game, Word word, PlayerType playerType) {
         int turnNumber = (int) gameTurnRepository.countByGame(game) + 1;
 
-        return gameTurnRepository.save(new GameTurn(game, word, turnNumber, playerType));
+        GameTurn turn = gameTurnRepository.save(new GameTurn(game, word, turnNumber, playerType));
+
+        // 봇이 답하면 사용자의 다음 턴이 시작된다. 봇이 오래 걸려도 사용자 시간은 여기서부터 흐르므로 손해가 없다.
+        if (playerType == PlayerType.BOT) {
+            game.restartTurn();
+        }
+
+        return turn;
+    }
+
+    // 단어 제출 전에 부른다. 제한 시간(+여유 시간)이 지났으면 400-7로 거절한다.
+    // 여기서 대전을 끝내지 않는 이유: 예외를 던지면 트랜잭션이 롤백되어 끝낸 것도 함께 취소된다.
+    // 대전을 시간 초과 패배로 끝내는 일은 timeout API(timeout 메서드)가 한다. 화면은 400-7을 받으면 timeout API를 부른다.
+    public void checkSubmitTime(Game game) {
+        // 끝난 대전은 여기서 막지 않는다. 규칙 검증이 400-6(이미 끝난 대전)으로 알려 준다.
+        if (game.isFinished()) return;
+
+        if (game.isTooLateToSubmit(LocalDateTime.now())) {
+            throw new ServiceException("400-7", "제한 시간이 지났습니다.");
+        }
+    }
+
+    // 시간 초과: 제한 시간이 지났으면 사용자 패배로 끝낸다. 끝냈으면 true, 아직 시간이 남았으면 false (대전은 그대로)
+    // 화면의 타이머는 보여 주기용이므로, 끝낼지는 항상 서버 시각으로 다시 판정한다. 이미 끝난 대전이면 400-6
+    @Transactional
+    public boolean timeout(Game game) {
+        if (game.isFinished()) {
+            throw new ServiceException("400-6", "이미 끝난 대전입니다.");
+        }
+
+        if (!game.isTurnTimeOver(LocalDateTime.now())) return false;
+
+        finish(game, GameResult.LOSE, GameEndReason.TIMEOUT);
+
+        return true;
+    }
+
+    // 단어 제출이 서버 쪽 오류(사전 서버 장애 등)로 취소될 때 부른다. 취소가 끝난 뒤 이번 턴 시간을 처음부터 다시 잰다.
+    // 사용자 잘못이 아닌데 시간이 계속 흘러 시간 초과로 지지 않게 하기 위함이다.
+    // 제출 트랜잭션이 롤백되면 같이 취소되므로, 롤백이 끝나고 대전 행 잠금이 풀린 뒤(afterCompletion) 새 트랜잭션에서 저장한다.
+    // 규칙 위반(400-x)에는 부르지 않는다. 틀린 단어를 계속 내서 시간을 늘리는 것을 막기 위함이다.
+    public void restartTurnAfterRollback(long gameId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            self.restartTurnInNewTransaction(gameId);
+            return;
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    self.restartTurnInNewTransaction(gameId);
+                }
+            }
+        });
+    }
+
+    // restartTurnAfterRollback 전용. 진행 중인 대전만 시간을 다시 잡는다.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void restartTurnInNewTransaction(long gameId) {
+        gameRepository.findById(gameId)
+                .filter(game -> !game.isFinished())
+                .ifPresent(Game::restartTurn);
     }
 
     // 지금까지의 턴 (turnNumber 오름차순)

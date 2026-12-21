@@ -19,6 +19,7 @@ const GAMES_PAGE_SIZE = 5;
 const END_REASON_LABEL: Record<GameDto["endReason"], string> = {
   SURRENDER: "기권",
   NO_WORD: "단어를 잇지 못함",
+  TIMEOUT: "시간 초과",
 };
 
 // "2026-12-17T10:20:30" -> "12/17"

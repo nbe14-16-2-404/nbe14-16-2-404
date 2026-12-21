@@ -103,4 +103,26 @@ public class ApiV1GameController {
                 new GameDto(game, gameService.findTurns(game))
         );
     }
+
+    // 화면의 타이머가 0이 되면 부른다. 서버 시각으로 제한 시간이 정말 지났으면 사용자 패배(TIMEOUT)로 끝낸다.
+    // 아직 시간이 남았으면(화면 타이머가 빨랐던 경우) 대전을 그대로 두고, 남은 시간이 담긴 대전을 돌려줘 화면이 타이머를 다시 맞추게 한다.
+    @PostMapping("/{id}/timeout")
+    @Transactional
+    @Operation(summary = "시간 초과 (대전 주인만)", description = "제한 시간이 지났으면 패배로 끝낸다. 아직 남았으면 대전을 그대로 돌려준다. 끝난 대전이면 400-6")
+    public RsData<GameDto> timeout(@PathVariable long id) {
+        // 대전 행을 잠근다. 마감 직전의 단어 제출과 동시에 와도 차례로 처리되어 둘 중 하나만 반영된다.
+        Game game = gameService.findOwnedByIdForUpdate(
+                id,
+                rq.getActor(),
+                rq.getCookieValue("guestToken", null)
+        );
+
+        boolean finished = gameService.timeout(game);
+
+        return new RsData<>(
+                "200-1",
+                finished ? "제한 시간이 지나 패배했습니다." : "아직 제한 시간이 남았습니다.",
+                new GameDto(game, gameService.findTurns(game))
+        );
+    }
 }

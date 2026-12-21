@@ -12,6 +12,13 @@ type Props = {
   turns: GameTurnDto[];
 };
 
+// 끝난 이유별 안내 문구
+const END_REASON_TEXT: Record<string, string> = {
+  NO_WORD: "봇이 단어를 잇지 못했어요",
+  SURRENDER: "기권했어요",
+  TIMEOUT: "제한 시간 안에 단어를 내지 못했어요",
+};
+
 // ④ 결과 화면 (④-1 회원, ④-2 게스트)
 // 주소를 따로 두지 않고, 대전 화면(/games/{id})이 끝난 대전을 보여 줄 때 이 화면을 그린다.
 // 이렇게 하면 끝난 대전의 주소로 다시 들어오거나 새로고침해도 같은 결과 화면이 나온다.
@@ -24,9 +31,7 @@ export default function GameResult({ game, turns }: Props) {
       <div className="flex flex-col gap-1 rounded border p-4 text-center">
         <div className="text-2xl font-bold">{isWin ? "🎉 승리!" : "패배"}</div>
         <div className="text-sm text-gray-500">
-          {game.endReason === "NO_WORD"
-            ? "봇이 단어를 잇지 못했어요"
-            : "기권했어요"}
+          {END_REASON_TEXT[game.endReason] ?? "대전이 끝났어요"}
         </div>
         <div className="text-sm">
           이번 판 <span className="font-bold">{turns.length}</span>턴
