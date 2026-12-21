@@ -24,6 +24,9 @@ export default function AddWordForm({ onAdded }: Props) {
   // null이면 아직 검색하지 않은 상태
   const [results, setResults] = useState<PageDto<WordDto> | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  // 검색할 때마다 늘린다. 결과 항목의 key에 섞어서, 같은 단어가 다시 나와도 저장 버튼 상태("저장됨")를 처음부터 다시 그리게 한다.
+  // (단어장에서 지운 단어를 다시 검색하면 다시 추가할 수 있어야 한다.)
+  const [searchCount, setSearchCount] = useState(0);
 
   const trimmedKw = kw.trim();
 
@@ -35,6 +38,7 @@ export default function AddWordForm({ onAdded }: Props) {
     setErrorMsg("");
     const res = await searchWords(trimmedKw, RESULT_SIZE);
     setIsSearching(false);
+    setSearchCount((c) => c + 1);
 
     if (res.error) {
       setResults(null);
@@ -75,7 +79,10 @@ export default function AddWordForm({ onAdded }: Props) {
       {results && results.content.length > 0 && (
         <ul className="divide-y rounded border">
           {results.content.map((word) => (
-            <li key={word.id} className="flex items-center gap-3 p-3">
+            <li
+              key={`${searchCount}-${word.id}`}
+              className="flex items-center gap-3 p-3"
+            >
               <div className="min-w-0 flex-grow">
                 <div className="font-bold">{word.name}</div>
                 <div className="truncate text-sm text-gray-500">

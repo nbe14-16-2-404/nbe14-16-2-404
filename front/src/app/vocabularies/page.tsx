@@ -83,6 +83,13 @@ export default withLogin(function Page() {
     setPage(1);
   };
 
+  // 직접 추가한 단어는 "안 외움"이고 최근 저장 순 맨 앞에 온다.
+  // "외움" 탭이나 2쪽 이상을 보고 있으면 새 단어가 안 보이므로 "전체" 1쪽으로 옮긴 뒤 다시 불러온다.
+  const showAdded = () => {
+    changeFilter("all");
+    reload();
+  };
+
   // 항목 하나에 요청을 보내는 동안 그 항목만 잠근다. 실패하면 알리고 false를 돌려준다.
   const runOnItem = async (
     id: number,
@@ -137,7 +144,7 @@ export default withLogin(function Page() {
         )}
       </div>
 
-      <AddWordForm onAdded={reload} />
+      <AddWordForm onAdded={showAdded} />
 
       <div className="flex gap-2" role="tablist">
         {FILTERS.map((f) => (
