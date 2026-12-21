@@ -120,15 +120,18 @@ export interface paths {
         patch: operations["modify"];
         trace?: never;
     };
-    "/session": {
+    "/api/v1/rankings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 세션 확인 */
-        get: operations["session"];
+        /**
+         * 랭킹
+         * @description 끝난 대전이 10판 이상인 회원만. 승률 높은 순, 같으면 승리 수 많은 순.
+         */
+        get: operations["getItems_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -146,6 +149,26 @@ export interface paths {
         };
         /** 내 정보 */
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/me/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 기록
+         * @description 끝난 대전 기준. 순위(rank)는 10판 이상일 때만 나온다.
+         */
+        get: operations["getStats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -199,7 +222,7 @@ export interface paths {
             cookie?: never;
         };
         /** 다건 조회 */
-        get: operations["getItems_1"];
+        get: operations["getItems_2"];
         put?: never;
         post?: never;
         delete?: never;
@@ -217,23 +240,6 @@ export interface paths {
         };
         /** 단건 조회 */
         get: operations["getItem_1"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 메인 페이지 */
-        get: operations["main"];
         put?: never;
         post?: never;
         delete?: never;
@@ -367,6 +373,29 @@ export interface components {
             msg: string;
             data: components["schemas"]["PageDtoVocabularyDto"];
         };
+        PageDtoRankingDto: {
+            content: components["schemas"]["RankingDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RankingDto: {
+            /** Format: int32 */
+            rank: number;
+            /** Format: int64 */
+            memberId: number;
+            nickname: string;
+            profileImgUrl: string;
+            /** Format: int32 */
+            winCount: number;
+            /** Format: int32 */
+            totalGames: number;
+            /** Format: double */
+            winRate: number;
+        };
+        RsDataPageDtoRankingDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoRankingDto"];
+        };
         MemberWithUsernameDto: {
             /** Format: int64 */
             id: number;
@@ -378,6 +407,25 @@ export interface components {
             isAdmin: boolean;
             profileImgUrl: string;
             username: string;
+        };
+        MemberStatsDto: {
+            /** Format: int32 */
+            totalGames: number;
+            /** Format: int32 */
+            winCount: number;
+            /** Format: int32 */
+            loseCount: number;
+            /** Format: double */
+            winRate: number;
+            /** Format: int32 */
+            rank: number;
+            /** Format: int32 */
+            longestChain: number;
+        };
+        RsDataMemberStatsDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["MemberStatsDto"];
         };
         PageDtoGameDto: {
             content: components["schemas"]["GameDto"][];
@@ -656,9 +704,12 @@ export interface operations {
             };
         };
     };
-    session: {
+    getItems_1: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -671,9 +722,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": {
-                        [key: string]: unknown;
-                    };
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoRankingDto"];
                 };
             };
             /** @description Bad Request */
@@ -703,6 +752,35 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["MemberWithUsernameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataMemberStatsDto"];
                 };
             };
             /** @description Bad Request */
@@ -779,7 +857,7 @@ export interface operations {
             };
         };
     };
-    getItems_1: {
+    getItems_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -826,35 +904,6 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["MemberWithUsernameDto"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
-                };
-            };
-        };
-    };
-    main: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
                 };
             };
             /** @description Bad Request */
