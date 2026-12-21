@@ -1,0 +1,340 @@
+package com.back.domain.word.word.service;
+
+import com.back.domain.word.word.dto.DictionaryEntry;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.repository.WordRepository;
+import com.back.global.exception.ServiceException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 표준국어대사전 Open API로 단어를 찾는 실제 사전.
+ * 찾은 명사는 Word 테이블에 저장해 두고, 다음부터는 DB에서 먼저 찾는다. (하루 호출 한도를 아끼고 응답도 빨라진다)
+ * <p>
+ * 스프링 빈 애너테이션(@Service)을 붙이지 않는다. 어떤 구현을 쓸지는 DictionaryConfig가 고른다.
+ * <p>
+ * API 명세: https://kdict.korean.go.kr/standard/openapi/openApiInfo.do
+ */
+@Slf4j // log 필드를 만들어 준다
+public class StdictDictionaryService implements DictionaryService {
+    // 사전 API가 품사 이름으로 돌려주는 값. 끝말잇기는 명사만 쓴다.
+    private static final String NOUN = "명사";
+    // 검색 API의 pos 값 중 명사
+    private static final int POS_NOUN = 1;
+    // 한 번에 받을 수 있는 최대 개수 (API의 num 상한)
+    private static final int MAX_PAGE_SIZE = 100;
+    // 봇 후보를 받을 때의 한 쪽 크기 (API의 num 하한).
+    // 시작 검색은 항목 하나에 약 0.1초가 걸린다(실제 서버에서 확인). 100개를 받으면 10초라서 가장 작게 받는다.
+    private static final int BOT_PAGE_SIZE = 10;
+    // DB에 그 글자로 시작하는 단어가 이만큼 있으면 사전 API를 부르지 않는다.
+    private static final int ENOUGH_CANDIDATES = 10;
+    // API의 start(쪽 번호) 상한
+    private static final int MAX_PAGE = 1000;
+    // 봇이 낼 단어의 글자 수 범위. 아래는 끝말잇기 규칙(두 글자 이상)이고, 위는 지나치게 긴 표제어를 빼려는 것이다.
+    private static final int BOT_MAX_LENGTH = 10;
+
+    private final RestClient restClient;
+    private final String apiKey;
+    private final WordRepository wordRepository;
+    private final ObjectMapper objectMapper;
+
+    // 이미 사전 API에서 후보를 받아 온 첫 글자. 같은 글자를 다시 물으면 API를 부르지 않고 DB에서만 찾는다.
+    // 사전에 단어가 몇 개 없는 글자(DB에 쌓여도 ENOUGH_CANDIDATES에 못 미치는 글자)를 매번 다시 묻지 않으려는 것이다.
+    // 서버를 다시 띄우면 비워진다. 여러 요청이 동시에 쓰므로 스레드에 안전한 Set을 쓴다.
+    private final Set<Character> fetchedFirstChars = ConcurrentHashMap.newKeySet();
+
+    /**
+     * @param restClient     사전 검색 주소(search.do)를 기본 주소로 가진 HTTP 클라이언트
+     * @param apiKey         사전 Open API 인증 키
+     * @param wordRepository 찾은 단어를 저장하고 다시 찾는 데 쓴다
+     * @param objectMapper   응답 JSON을 읽는 데 쓴다
+     */
+    public StdictDictionaryService(
+            RestClient restClient,
+            String apiKey,
+            WordRepository wordRepository,
+            ObjectMapper objectMapper
+    ) {
+        this.restClient = restClient;
+        this.apiKey = apiKey;
+        this.wordRepository = wordRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * DB에 저장된 단어면 그대로 돌려주고, 없을 때만 사전 API를 부른다.
+     * API에서 명사를 찾으면 Word로 저장해서, 같은 단어를 다시 물을 때는 API를 부르지 않는다.
+     * 사전에 없는 단어는 저장하지 않으므로, 없는 단어를 물을 때마다 API를 한 번 부른다.
+     *
+     * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없으면 503-1
+     */
+    @Override
+    public Optional<DictionaryEntry> findNoun(String name) {
+        if (name == null || name.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // 글자가 같은 단어(동음이의어)가 여러 건이면 먼저 저장된 것을 쓴다.
+        Optional<Word> cached = wordRepository.findFirstByNameOrderByIdAsc(name);
+
+        if (cached.isPresent()) {
+            return cached.map(StdictDictionaryService::toEntry);
+        }
+
+        // 일치 검색. 품사 조건은 걸지 않고 받은 뒤에 거른다. (자세히 찾기 옵션 없이도 동작하는 가장 단순한 요청이다)
+        // 기본은 10개만 준다. 동음이의어가 10개를 넘는 글자(예: "배")에서 명사가 뒤쪽에 있어도 놓치지 않게 최대로 받는다.
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("q", name);
+        params.put("num", MAX_PAGE_SIZE);
+
+        List<DictionaryEntry> found = search(params).entries().stream()
+                .filter(entry -> entry.name().equals(name))
+                .toList();
+
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // 동음이의어가 여러 건이어도 첫 번째 한 건만 저장한다. 끝말잇기에는 글자만 같으면 충분하다.
+        return Optional.of(toEntry(saveIfAbsent(List.of(found.get(0))).get(0)));
+    }
+
+    /**
+     * 그 글자로 시작하는 명사를 돌려준다.
+     * DB에 그 글자로 시작하는 단어가 충분히 있으면 DB에서만 찾는다.
+     * 모자라면 사전 API에서 최대 20개(첫 쪽 10개와 무작위로 고른 한 쪽 10개)를 받아 저장한 뒤 DB에서 찾는다.
+     * DB에는 사용자가 낸 단어도 쌓이므로 후보는 시간이 지날수록 늘어난다.
+     * <p>
+     * 사전의 모든 단어를 돌려주지는 못한다. 시작 검색이 느려서(10개에 약 1초) 조금씩만 받는다.
+     * 첫 쪽만 받으면 가나다순으로 앞쪽 단어만 모여서(예: "무"는 "무가", "무가내"…) 봇이 늘 비슷한 단어를 낸다.
+     * 그래서 한 쪽을 더 무작위로 받아 후보를 섞는다.
+     *
+     * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없으면 503-1
+     */
+    @Override
+    public List<DictionaryEntry> findNounsStartingWith(char firstChar) {
+        String firstCharText = String.valueOf(firstChar);
+
+        // 실패하면 Set에 넣지 않으므로, 다음 요청에서 다시 시도한다.
+        if (!fetchedFirstChars.contains(firstChar)
+                && wordRepository.countByFirstChar(firstCharText) < ENOUGH_CANDIDATES) {
+            // LinkedHashMap은 넣은 순서를 지킨다. 요청 주소의 파라미터 순서가 매번 같아야 로그와 테스트에서 알아보기 쉽다.
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("q", firstCharText);
+            // 아래 조건들은 자세히 찾기(advanced=y)일 때만 적용된다.
+            params.put("advanced", "y");
+            params.put("method", "start");
+            params.put("type1", "word"); // 구, 관용구, 속담을 뺀다
+            params.put("pos", POS_NOUN);
+            params.put("letter_s", WordRuleValidator.MIN_LENGTH);
+            params.put("letter_e", BOT_MAX_LENGTH);
+            params.put("num", BOT_PAGE_SIZE);
+
+            SearchResult firstPage = search(params);
+            List<DictionaryEntry> candidates = new ArrayList<>(firstPage.entries());
+
+            // 전체 쪽 수. 나머지가 있으면 한 쪽이 더 있으므로 올림한다.
+            int pageCount = Math.min(MAX_PAGE, (firstPage.total() + BOT_PAGE_SIZE - 1) / BOT_PAGE_SIZE);
+
+            if (pageCount > 1) {
+                // start는 "몇 번째 단어부터"가 아니라 "몇 번째 쪽"이다. 2쪽부터 마지막 쪽 사이에서 하나를 고른다.
+                params.put("start", ThreadLocalRandom.current().nextInt(2, pageCount + 1));
+                candidates.addAll(search(params).entries());
+            }
+
+            saveIfAbsent(distinctByName(candidates));
+            fetchedFirstChars.add(firstChar);
+        }
+
+        return wordRepository.findByFirstChar(firstCharText).stream()
+                .map(StdictDictionaryService::toEntry)
+                .toList();
+    }
+
+    /**
+     * 사전 검색 API를 부르고, 응답에서 쓸 수 있는 명사만 골라 돌려준다.
+     *
+     * @param params 검색 조건. 인증 키와 응답 형식은 여기서 붙인다.
+     */
+    private SearchResult search(Map<String, Object> params) {
+        String body;
+
+        try {
+            // 응답을 String이 아니라 byte[]로 받는다. 응답 헤더에 문자 인코딩이 없으면 String 변환이 한글을 깨뜨릴 수 있어서,
+            // 명세에 적힌 UTF-8로 직접 읽는다.
+            byte[] bytes = restClient.get()
+                    .uri(uriBuilder -> {
+                        uriBuilder.queryParam("key", apiKey).queryParam("req_type", "json");
+                        params.forEach(uriBuilder::queryParam);
+                        return uriBuilder.build();
+                    })
+                    .retrieve()
+                    .body(byte[].class);
+
+            body = bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
+        } catch (RuntimeException e) {
+            // 연결 실패, 시간 초과, 4xx·5xx 응답이 모두 여기로 온다.
+            // 예외 메시지에는 인증 키가 든 요청 주소가 담길 수 있어서, 예외 종류만 로그에 남긴다.
+            log.error("사전 API 호출에 실패했습니다: {}", e.getClass().getSimpleName());
+            throw unavailable();
+        }
+
+        // 검색 결과가 없으면 본문이 비어서 온다. (실제 서버에서 확인)
+        // 주의: 인증 키가 틀렸을 때도 오류 본문이 아니라 빈 본문이 와서, 결과 없음과 구분할 수 없다.
+        if (body.isBlank()) {
+            return SearchResult.EMPTY;
+        }
+
+        JsonNode root;
+
+        try {
+            root = objectMapper.readTree(body);
+        } catch (RuntimeException e) {
+            log.error("사전 API 응답을 JSON으로 읽을 수 없습니다: {}", e.getClass().getSimpleName());
+            throw unavailable();
+        }
+
+        // 키가 틀렸거나 요청 값이 잘못되면 HTTP 상태와 상관없이 본문에 error가 온다.
+        JsonNode error = root.path("error");
+
+        if (!error.isMissingNode()) {
+            log.error("사전 API가 오류를 돌려주었습니다: code={}, message={}",
+                    error.path("error_code").asString(""), error.path("message").asString(""));
+            throw unavailable();
+        }
+
+        // 마지막 쪽을 넘겨 요청하면 channel이 없는 JSON이 온다. 그때는 항목이 없는 것으로 읽힌다.
+        JsonNode channel = root.path("channel");
+        List<DictionaryEntry> entries = new ArrayList<>();
+
+        for (JsonNode item : asList(channel.path("item"))) {
+            toEntry(item).ifPresent(entries::add);
+        }
+
+        return new SearchResult(channel.path("total").asInt(0), entries);
+    }
+
+    /**
+     * 검색 한 번의 결과.
+     *
+     * @param total   조건에 맞는 전체 항목 수 (이번에 받은 수가 아니다). 쪽 수를 계산하는 데 쓴다.
+     * @param entries 이번에 받은 항목 중 끝말잇기에 쓸 수 있는 명사
+     */
+    private record SearchResult(int total, List<DictionaryEntry> entries) {
+        static final SearchResult EMPTY = new SearchResult(0, List.of());
+    }
+
+    /**
+     * 글자가 같은 항목은 첫 번째만 남긴다.
+     * 사전은 동음이의어를 따로따로 주는데(예: "무가" 5건), 그대로 저장하면 봇이 무작위로 고를 때 그 글자가 더 자주 뽑힌다.
+     */
+    private static List<DictionaryEntry> distinctByName(List<DictionaryEntry> entries) {
+        Map<String, DictionaryEntry> entryByName = new LinkedHashMap<>();
+        entries.forEach(entry -> entryByName.putIfAbsent(entry.name(), entry));
+
+        return List.copyOf(entryByName.values());
+    }
+
+    /**
+     * 응답의 항목 하나를 사전 항목으로 바꾼다. 끝말잇기에 쓸 수 없는 항목이면 빈 Optional.
+     */
+    private Optional<DictionaryEntry> toEntry(JsonNode item) {
+        // 뜻풀이는 sense 안에 있다. 항목 하나에 뜻이 여러 개면 첫 번째를 쓴다.
+        List<JsonNode> senses = asList(item.path("sense"));
+        JsonNode sense = senses.isEmpty() ? objectMapper.missingNode() : senses.get(0);
+
+        String code = item.path("target_code").asString("");
+        String name = normalize(item.path("word").asString(""));
+        String pos = item.path("pos").asString("");
+        String definition = sense.path("definition").asString("").strip();
+
+        if (code.isEmpty() || definition.isEmpty() || !NOUN.equals(pos)) {
+            return Optional.empty();
+        }
+
+        // 사용자에게 적용하는 규칙(두 글자 이상, 한글 음절만)에 맞지 않는 표제어는 받지 않는다.
+        if (name.length() < WordRuleValidator.MIN_LENGTH || !WordRuleValidator.isHangulSyllables(name)) {
+            return Optional.empty();
+        }
+
+        return Optional.of(new DictionaryEntry(code, name, definition, NOUN));
+    }
+
+    /**
+     * 표제어에서 구분 기호와 공백을 지운다.
+     * 사전은 표제어에 형태소 경계(-)와 띄어 쓸 수 있는 자리(^)를 표시하는데, 단어 자체의 글자는 아니다. (예: "사과-나무" → "사과나무")
+     */
+    static String normalize(String word) {
+        return word.replace("-", "").replace("^", "").replaceAll("\\s", "");
+    }
+
+    /**
+     * 아직 DB에 없는 항목만 Word로 저장하고, 항목과 같은 순서로 Word를 돌려준다.
+     */
+    private List<Word> saveIfAbsent(List<DictionaryEntry> entries) {
+        if (entries.isEmpty()) {
+            return List.of();
+        }
+
+        // 응답 안에 같은 번호가 두 번 오더라도 한 번만 저장하도록 번호로 묶는다.
+        Map<String, DictionaryEntry> entryByCode = new LinkedHashMap<>();
+        entries.forEach(entry -> entryByCode.putIfAbsent(entry.dictionaryCode(), entry));
+
+        // 항목마다 따로 조회하지 않고, 이미 있는 것을 한 번에 가져온다.
+        Map<String, Word> wordByCode = wordRepository.findByDictionaryCodeIn(entryByCode.keySet()).stream()
+                .collect(Collectors.toMap(Word::getDictionaryCode, Function.identity()));
+
+        List<Word> newWords = entryByCode.values().stream()
+                .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
+                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech()))
+                .toList();
+
+        wordRepository.saveAll(newWords).forEach(word -> wordByCode.put(word.getDictionaryCode(), word));
+
+        return entries.stream()
+                .map(entry -> wordByCode.get(entry.dictionaryCode()))
+                .toList();
+    }
+
+    /**
+     * JSON 노드를 목록으로 다룬다. 항목이 하나일 때 배열이 아니라 객체로 오는 응답도 같은 코드로 읽으려는 것이다.
+     */
+    private static List<JsonNode> asList(JsonNode node) {
+        if (node.isMissingNode() || node.isNull()) {
+            return List.of();
+        }
+
+        if (node.isArray()) {
+            List<JsonNode> nodes = new ArrayList<>();
+            node.forEach(nodes::add);
+            return nodes;
+        }
+
+        return List.of(node);
+    }
+
+    private static DictionaryEntry toEntry(Word word) {
+        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech());
+    }
+
+    /**
+     * 사전을 쓸 수 없을 때의 응답. 사용자의 단어가 틀린 것이 아니므로 400이 아니라 503으로 알린다.
+     */
+    private static ServiceException unavailable() {
+        return new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    }
+}
