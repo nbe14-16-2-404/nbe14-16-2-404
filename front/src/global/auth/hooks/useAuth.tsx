@@ -5,6 +5,13 @@ import client from "@/global/backend/client";
 
 type MemberDto = components["schemas"]["MemberDto"];
 
+// 로그인 정보(apiKey)가 무효가 됐을 때의 응답 코드.
+// apiKey는 로그인할 때마다 새로 발급되므로, 다른 기기에서 로그인하면 이 기기의 로그인이 풀린다.
+const INVALID_API_KEY = "401-3";
+
+// 개발 모드에서는 effect가 두 번 실행되므로 안내가 두 번 뜨지 않게 막는다.
+let isLoggedOutNoticeShown = false;
+
 export default function useAuth() {
   const [loginMember, setLoginMember] = useState<MemberDto>(
     null as unknown as MemberDto,
@@ -14,7 +21,18 @@ export default function useAuth() {
 
   useEffect(() => {
     client.GET("/api/v1/members/me").then((res) => {
-      if (res.error) return;
+      if (res.error) {
+        const resultCode = (res.error as { resultCode?: string }).resultCode;
+
+        if (resultCode === INVALID_API_KEY && !isLoggedOutNoticeShown) {
+          isLoggedOutNoticeShown = true;
+          alert(
+            "다른 기기에서 로그인해서 이 기기는 로그아웃됐어요. 다시 로그인해 주세요.",
+          );
+        }
+
+        return;
+      }
 
       setLoginMember(res.data);
     });
