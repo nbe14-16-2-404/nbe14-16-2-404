@@ -16,26 +16,32 @@ export default function useAuth() {
   const [loginMember, setLoginMember] = useState<MemberDto>(
     null as unknown as MemberDto,
   );
+  // 첫 /members/me 응답이 오기 전에는 로그인 여부를 모른다. 이때 isLogin은 false라서 따로 구분한다.
+  const [isAuthChecked, setIsAuthChecked] = useState(false);
   const isLogin = loginMember !== null;
   const isAdmin = isLogin && loginMember.isAdmin;
 
   useEffect(() => {
-    client.GET("/api/v1/members/me").then((res) => {
-      if (res.error) {
-        const resultCode = (res.error as { resultCode?: string }).resultCode;
+    client
+      .GET("/api/v1/members/me")
+      .then((res) => {
+        if (res.error) {
+          const resultCode = (res.error as { resultCode?: string }).resultCode;
 
-        if (resultCode === INVALID_API_KEY && !isLoggedOutNoticeShown) {
-          isLoggedOutNoticeShown = true;
-          alert(
-            "다른 기기에서 로그인해서 이 기기는 로그아웃됐어요. 다시 로그인해 주세요.",
-          );
+          if (resultCode === INVALID_API_KEY && !isLoggedOutNoticeShown) {
+            isLoggedOutNoticeShown = true;
+            alert(
+              "다른 기기에서 로그인해서 이 기기는 로그아웃됐어요. 다시 로그인해 주세요.",
+            );
+          }
+
+          return;
         }
 
-        return;
-      }
-
-      setLoginMember(res.data);
-    });
+        setLoginMember(res.data);
+      })
+      // 요청 자체가 실패해도(서버 다운·오프라인) 확인은 끝난 것으로 본다. 그래야 회원 화면이 빈 채로 멈추지 않고 로그인 안내가 뜬다.
+      .finally(() => setIsAuthChecked(true));
   }, []);
 
   const clearLoginMember = () => {
@@ -56,6 +62,7 @@ export default function useAuth() {
   };
 
   return {
+    isAuthChecked,
     isLogin,
     isAdmin,
     loginMember,
