@@ -7,8 +7,24 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
+
 public interface VocabularyRepository extends JpaRepository<Vocabulary, Long> {
     boolean existsByMemberIdAndWordId(long memberId, long wordId);
+
+    /**
+     * 주어진 단어 중 회원의 단어장에 있는 단어의 ID. wordIds가 비어 있으면 부르지 않는다.
+     */
+    @Query("""
+            select v.word.id from Vocabulary v
+            where v.member.id = :memberId
+            and v.word.id in :wordIds
+            """)
+    List<Long> findSavedWordIds(
+            @Param("memberId") long memberId,
+            @Param("wordIds") Collection<Long> wordIds
+    );
 
     /**
      * 회원의 단어장 목록. isMemorized·kw가 null이면 그 조건은 무시한다.

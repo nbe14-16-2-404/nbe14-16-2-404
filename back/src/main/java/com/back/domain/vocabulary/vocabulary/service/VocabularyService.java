@@ -15,6 +15,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -37,6 +39,16 @@ public class VocabularyService {
                 normalizedKw,
                 PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "id"))
         );
+    }
+
+    /**
+     * 주어진 단어 중 회원의 단어장에 있는 단어의 ID를 돌려준다. ③ 대전·④ 결과 화면에서 "저장됨"을 처음부터 표시할 때 쓴다.
+     */
+    @Transactional(readOnly = true)
+    public List<Long> findSavedWordIds(long memberId, Collection<Long> wordIds) {
+        if (wordIds.isEmpty()) return List.of();
+
+        return vocabularyRepository.findSavedWordIds(memberId, wordIds);
     }
 
     /**

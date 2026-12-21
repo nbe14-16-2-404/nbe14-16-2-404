@@ -49,6 +49,13 @@ export default function SaveWordButton({
     setErrorMsg("");
   }
 
+  // 저장 여부는 버튼이 그려진 뒤에 조회돼 늦게 true로 바뀔 수 있다(useSavedWordIds). 그때 아직 누르지 않은 버튼만 "저장됨"으로 바꾼다.
+  const [shownInitialSaved, setShownInitialSaved] = useState(initialSaved);
+  if (shownInitialSaved !== initialSaved) {
+    setShownInitialSaved(initialSaved);
+    if (initialSaved && status === "idle") setStatus("saved");
+  }
+
   // 저장 요청 중에 단어가 바뀌면, 늦게 온 앞 단어의 응답이 새 단어 상태를 바꾸지 않게 한다.
   const currentWordId = useRef(wordId);
   useEffect(() => {
