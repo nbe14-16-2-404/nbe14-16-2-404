@@ -22,24 +22,26 @@ export default function useAuth() {
   const isAdmin = isLogin && loginMember.isAdmin;
 
   useEffect(() => {
-    client.GET("/api/v1/members/me").then((res) => {
-      setIsAuthChecked(true);
+    client
+      .GET("/api/v1/members/me")
+      .then((res) => {
+        if (res.error) {
+          const resultCode = (res.error as { resultCode?: string }).resultCode;
 
-      if (res.error) {
-        const resultCode = (res.error as { resultCode?: string }).resultCode;
+          if (resultCode === INVALID_API_KEY && !isLoggedOutNoticeShown) {
+            isLoggedOutNoticeShown = true;
+            alert(
+              "다른 기기에서 로그인해서 이 기기는 로그아웃됐어요. 다시 로그인해 주세요.",
+            );
+          }
 
-        if (resultCode === INVALID_API_KEY && !isLoggedOutNoticeShown) {
-          isLoggedOutNoticeShown = true;
-          alert(
-            "다른 기기에서 로그인해서 이 기기는 로그아웃됐어요. 다시 로그인해 주세요.",
-          );
+          return;
         }
 
-        return;
-      }
-
-      setLoginMember(res.data);
-    });
+        setLoginMember(res.data);
+      })
+      // 요청 자체가 실패해도(서버 다운·오프라인) 확인은 끝난 것으로 본다. 그래야 회원 화면이 빈 채로 멈추지 않고 로그인 안내가 뜬다.
+      .finally(() => setIsAuthChecked(true));
   }, []);
 
   const clearLoginMember = () => {
