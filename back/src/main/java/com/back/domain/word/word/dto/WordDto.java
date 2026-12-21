@@ -2,7 +2,7 @@ package com.back.domain.word.word.dto;
 
 import com.back.domain.word.word.entity.Word;
 
-// TODO(임시, WORD-8): B 담당 WordDto가 머지되면 이 파일을 지우고 그쪽을 쓴다. Notion 명세의 WordDto 기준.
+// 단어 응답. 노션 API 명세의 WordDto 기준. 단어장 항목과 대전 턴에서 함께 쓴다.
 public record WordDto(
         long id,
         String name,

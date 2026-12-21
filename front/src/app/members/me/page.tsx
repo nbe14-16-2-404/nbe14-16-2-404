@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState } from "react";
 
 import Pagination from "@/domain/vocabulary/components/Pagination";
@@ -8,10 +10,7 @@ import { useAuthContext } from "@/global/auth/hooks/useAuth";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
-// 순위(rank)는 10판 미만이면 null로 온다. 자동 생성된 타입에는 null이 빠져 있어 여기서 보탠다.
-type MemberStatsDto = Omit<components["schemas"]["MemberStatsDto"], "rank"> & {
-  rank: number | null;
-};
+type MemberStatsDto = components["schemas"]["MemberStatsDto"];
 type PageDtoGameDto = components["schemas"]["PageDtoGameDto"];
 type GameDto = components["schemas"]["GameDto"];
 
@@ -133,13 +132,14 @@ export default withLogin(function Page() {
       <section className="rounded-lg border border-gray-300 p-3">
         <h2 className="mb-2 font-bold">지난 대전</h2>
 
-        {games && games.content.length === 0 && (
+        {/* 요청이 실패한 쪽에서는 목록을 숨긴다. 쪽 번호와 맞지 않는 이전 쪽의 목록이 남지 않게 한다. */}
+        {games && !gamesError && games.content.length === 0 && (
           <p className="py-4 text-center text-sm text-gray-500">
             아직 끝난 대전이 없어요.
           </p>
         )}
 
-        {games && games.content.length > 0 && (
+        {games && !gamesError && games.content.length > 0 && (
           <ul className="divide-y divide-gray-200 text-sm">
             {games.content.map((game) => (
               <li key={game.id} className="flex items-center gap-4 py-2">
@@ -152,6 +152,15 @@ export default withLogin(function Page() {
                 <span className="text-gray-500">
                   {END_REASON_LABEL[game.endReason]}
                 </span>
+                {/* 끝난 대전의 주소를 열면 결과 화면(④)이 그 판의 단어 목록과 저장 버튼을 보여 준다. (US-16, 와이어프레임 ⑥) */}
+                {/* 줄마다 글자가 같아서, 화면 낭독기가 어느 판인지 읽을 수 있게 날짜와 승패를 aria-label에 넣는다. */}
+                <Link
+                  href={`/games/${game.id}`}
+                  aria-label={`${toMonthDay(game.endedAt)} ${game.result === "WIN" ? "승" : "패"} 대전 단어 보기`}
+                  className="ml-auto rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
+                >
+                  단어 보기
+                </Link>
               </li>
             ))}
           </ul>

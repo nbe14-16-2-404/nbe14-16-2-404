@@ -11,10 +11,7 @@ import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
 type PageDtoRankingDto = components["schemas"]["PageDtoRankingDto"];
-// 순위(rank)는 10판 미만이면 null로 온다. 자동 생성된 타입에는 null이 빠져 있어 여기서 보탠다.
-type MemberStatsDto = Omit<components["schemas"]["MemberStatsDto"], "rank"> & {
-  rank: number | null;
-};
+type MemberStatsDto = components["schemas"]["MemberStatsDto"];
 
 const PAGE_SIZE = 20;
 
