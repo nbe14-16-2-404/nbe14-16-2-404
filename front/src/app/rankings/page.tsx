@@ -33,19 +33,32 @@ export default withLogin(function Page() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    // 쪽 번호를 빠르게 바꾸면 앞선 요청의 응답이 더 늦게 올 수 있다.
+    // 그 응답이 지금 쪽의 목록을 덮어쓰지 않게, 쪽이 바뀐 뒤에 온 응답은 버린다.
+    let ignore = false;
+
     client
       .GET("/api/v1/rankings", {
         params: { query: { page, pageSize: PAGE_SIZE } },
       })
       .then((res) => {
+        if (ignore) return;
+
         if (res.error) {
           setErrorMsg(res.error.msg);
           return;
         }
 
         setRankings(res.data.data);
+        setErrorMsg(null);
       })
-      .catch(() => setErrorMsg("랭킹을 불러오지 못했어요."));
+      .catch(() => {
+        if (!ignore) setErrorMsg("랭킹을 불러오지 못했어요.");
+      });
+
+    return () => {
+      ignore = true;
+    };
   }, [page]);
 
   // 내 순위는 목록의 현재 쪽에 없어도 따로 보여 줘야 해서 내 기록에서 가져온다.
