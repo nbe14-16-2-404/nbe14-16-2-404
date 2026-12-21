@@ -36,6 +36,8 @@ export default function Page() {
 
   // 대전 화면으로 넘어가도 이 화면의 상태는 버려지지 않고 숨겨진 채 남는다. (next.config의 cacheComponents)
   // 그대로 두면 "다시 하기"로 돌아왔을 때 버튼이 "시작하는 중..."으로 잠겨 있으므로, 화면이 숨겨질 때 풀어 둔다.
+  // 고른 난이도는 일부러 되돌리지 않는다. 어려움으로 한 판 하고 돌아온 사람은 다시 어려움으로 할 가능성이 높다.
+  // (새로 고치거나 주소로 다시 들어오면 쉬움부터 시작한다)
   useEffect(() => {
     return () => setIsStarting(false);
   }, []);
@@ -85,12 +87,16 @@ export default function Page() {
                 value={value}
                 checked={difficulty === value}
                 onChange={() => setDifficulty(value)}
+                // 아래 설명은 고른 난이도의 것만 보이므로, 고른 쪽에만 연결한다. 화면 낭독기가 이름과 함께 설명을 읽는다.
+                aria-describedby={
+                  difficulty === value ? "difficulty-description" : undefined
+                }
               />
               {label}
             </label>
           ))}
         </div>
-        <p className="mt-2 text-sm text-gray-500">
+        <p id="difficulty-description" className="mt-2 text-sm text-gray-500">
           {DIFFICULTIES.find(({ value }) => value === difficulty)?.description}
         </p>
       </fieldset>
