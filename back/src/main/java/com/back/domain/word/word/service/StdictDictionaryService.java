@@ -131,7 +131,9 @@ public class StdictDictionaryService implements DictionaryService {
 
         // 실패하면 Set에 넣지 않으므로, 다음 요청에서 다시 시도한다.
         if (!fetchedFirstChars.contains(firstChar)
-                && wordRepository.countByFirstChar(firstCharText) < ENOUGH_CANDIDATES) {
+                // 범주를 아는 단어만 센다. 범주를 저장하기 전에 쌓인 단어뿐인 글자는 한 번 더 받아서 범주를 채운다.
+                // (범주를 모르면 쉬움 난이도의 봇이 쉬운 단어를 가려낼 수 없다)
+                && wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < ENOUGH_CANDIDATES) {
             // LinkedHashMap은 넣은 순서를 지킨다. 요청 주소의 파라미터 순서가 매번 같아야 로그와 테스트에서 알아보기 쉽다.
             Map<String, Object> params = new LinkedHashMap<>();
             params.put("q", firstCharText);
@@ -271,7 +273,11 @@ public class StdictDictionaryService implements DictionaryService {
             return Optional.empty();
         }
 
-        return Optional.of(new DictionaryEntry(code, name, definition, NOUN));
+        // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다. 전문어가 아니면 cat이 없다.
+        String category = sense.path("type").asString("");
+        String specialty = sense.path("cat").asString("");
+
+        return Optional.of(new DictionaryEntry(code, name, definition, NOUN, category.isEmpty() ? null : category, specialty));
     }
 
     /**
@@ -298,9 +304,20 @@ public class StdictDictionaryService implements DictionaryService {
         Map<String, Word> wordByCode = wordRepository.findByDictionaryCodeIn(entryByCode.keySet()).stream()
                 .collect(Collectors.toMap(Word::getDictionaryCode, Function.identity()));
 
+        // 이미 있는 단어는 그대로 두되, 범주가 비어 있으면 채운다.
+        // 트랜잭션 밖에서 불려도 저장되도록 변경 감지에 기대지 않고 직접 저장한다.
+        List<Word> wordsWithoutCategory = wordByCode.values().stream()
+                .filter(word -> word.getCategory() == null)
+                .toList();
+        wordsWithoutCategory.forEach(word -> {
+            DictionaryEntry entry = entryByCode.get(word.getDictionaryCode());
+            word.fillCategoryIfAbsent(entry.category(), entry.specialty());
+        });
+        wordRepository.saveAll(wordsWithoutCategory);
+
         List<Word> newWords = entryByCode.values().stream()
                 .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
-                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech()))
+                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech(), entry.category(), entry.specialty()))
                 .toList();
 
         wordRepository.saveAll(newWords).forEach(word -> wordByCode.put(word.getDictionaryCode(), word));
@@ -328,7 +345,7 @@ public class StdictDictionaryService implements DictionaryService {
     }
 
     private static DictionaryEntry toEntry(Word word) {
-        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech());
+        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech(), word.getCategory(), word.getSpecialty());
     }
 
     /**

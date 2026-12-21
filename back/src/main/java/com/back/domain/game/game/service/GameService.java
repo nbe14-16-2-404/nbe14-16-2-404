@@ -1,6 +1,7 @@
 package com.back.domain.game.game.service;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameDifficulty;
 import com.back.domain.game.game.entity.GameEndReason;
 import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.entity.GameStatus;
@@ -32,6 +33,11 @@ public class GameService {
     // 한 계정당 진행 중인 대전은 하나만 둔다: 진행 중인 대전이 있으면 기권패로 끝내고 새 대전을 만든다.
     @Transactional
     public Game startForMember(Member member) {
+        return startForMember(member, GameDifficulty.HARD);
+    }
+
+    @Transactional
+    public Game startForMember(Member member, GameDifficulty difficulty) {
         // 같은 회원의 대전 시작이 동시에 오면(더블클릭, 탭 두 개) 진행 중인 대전이 두 개 생길 수 있다.
         // 회원 행을 잠가서 두 번째 요청은 첫 번째가 끝난 뒤 그 대전을 기권패로 정리하고 새 대전을 만들게 한다.
         Member lockedMember = entityManager.find(Member.class, member.getId(), LockModeType.PESSIMISTIC_WRITE);
@@ -41,7 +47,7 @@ public class GameService {
                 .filter(game -> !game.isFinished())
                 .forEach(this::surrender);
 
-        return gameRepository.save(Game.ofMember(lockedMember));
+        return gameRepository.save(Game.ofMember(lockedMember, difficulty));
     }
 
     @Transactional
@@ -54,13 +60,18 @@ public class GameService {
     // 아무도 접근할 수 없고 게스트 대전은 전적·랭킹에 들어가지 않아 피해가 없다.
     @Transactional
     public Game startForGuest(String guestToken, String previousGuestToken) {
+        return startForGuest(guestToken, previousGuestToken, GameDifficulty.HARD);
+    }
+
+    @Transactional
+    public Game startForGuest(String guestToken, String previousGuestToken, GameDifficulty difficulty) {
         if (previousGuestToken != null) {
             gameRepository.findWithLockByGuestTokenAndStatus(previousGuestToken, GameStatus.IN_PROGRESS).stream()
                     .filter(game -> !game.isFinished())
                     .forEach(this::surrender);
         }
 
-        return gameRepository.save(Game.ofGuest(guestToken));
+        return gameRepository.save(Game.ofGuest(guestToken, difficulty));
     }
 
     public Optional<Game> findById(long id) {

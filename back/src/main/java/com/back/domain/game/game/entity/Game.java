@@ -34,18 +34,35 @@ public class Game extends BaseEntity {
 
     private LocalDateTime endedAt;   // 끝나기 전에는 null
 
-    private Game(Member member, String guestToken) {
+    @Enumerated(EnumType.STRING)
+    private GameDifficulty difficulty; // 난이도가 생기기 전에 만든 대전은 null
+
+    private Game(Member member, String guestToken, GameDifficulty difficulty) {
         this.member = member;
         this.guestToken = guestToken;
         this.status = GameStatus.IN_PROGRESS;
+        this.difficulty = difficulty;
     }
 
     public static Game ofMember(Member member) {
-        return new Game(member, null);
+        return ofMember(member, GameDifficulty.HARD);
+    }
+
+    public static Game ofMember(Member member, GameDifficulty difficulty) {
+        return new Game(member, null, difficulty);
     }
 
     public static Game ofGuest(String guestToken) {
-        return new Game(null, guestToken);
+        return ofGuest(guestToken, GameDifficulty.HARD);
+    }
+
+    public static Game ofGuest(String guestToken, GameDifficulty difficulty) {
+        return new Game(null, guestToken, difficulty);
+    }
+
+    // 난이도가 생기기 전의 대전은 지금의 어려움과 똑같이 진행됐으므로 어려움으로 본다.
+    public GameDifficulty getDifficulty() {
+        return difficulty == null ? GameDifficulty.HARD : difficulty;
     }
 
     public boolean isGuest() {

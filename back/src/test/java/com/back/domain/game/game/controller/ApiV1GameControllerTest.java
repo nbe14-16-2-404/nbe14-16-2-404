@@ -1,6 +1,7 @@
 package com.back.domain.game.game.controller;
 
 import com.back.domain.game.game.entity.Game;
+import com.jayway.jsonpath.JsonPath;
 import com.back.domain.game.game.entity.GameEndReason;
 import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.entity.GameStatus;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -466,5 +468,68 @@ public class ApiV1GameControllerTest {
                 .andExpect(jsonPath("$.data.turns.length()").value(1))
                 .andExpect(jsonPath("$.data.turns[0].word.name").value("사과"))
                 .andExpect(jsonPath("$.data.nextChar").value("과"));
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 난이도를 보내면 그 난이도로 시작한다 (게스트)")
+    void t22() throws Exception {
+        mvc
+                .perform(post("/api/v1/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"difficulty": "EASY"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.difficulty").value("EASY"));
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 난이도를 보내면 그 난이도로 시작하고, 조회해도 같다 (회원)")
+    @WithUserDetails("user1")
+    void t23() throws Exception {
+        String startResponse = mvc
+                .perform(post("/api/v1/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"difficulty": "EASY"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.difficulty").value("EASY"))
+                .andReturn().getResponse().getContentAsString();
+
+        int gameId = JsonPath.read(startResponse, "$.data.id");
+
+        mvc
+                .perform(get("/api/v1/games/" + gameId))
+                .andExpect(jsonPath("$.difficulty").value("EASY"));
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 난이도를 보내지 않으면 어려움이다 (본문이 없거나 난이도가 없을 때)")
+    void t24() throws Exception {
+        mvc
+                .perform(post("/api/v1/games"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.difficulty").value("HARD"));
+
+        mvc
+                .perform(post("/api/v1/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.difficulty").value("HARD"));
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 없는 난이도를 보내면 400-1")
+    void t25() throws Exception {
+        mvc
+                .perform(post("/api/v1/games")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"difficulty": "NORMAL"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
     }
 }

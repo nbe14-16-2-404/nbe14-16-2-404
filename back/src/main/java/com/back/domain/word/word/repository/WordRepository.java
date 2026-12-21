@@ -39,4 +39,9 @@ public interface WordRepository extends JpaRepository<Word, Long> {
      * 그 글자로 시작하는 단어의 수. 봇 후보가 DB에 충분히 쌓였는지 볼 때 쓴다. (단어를 읽어 오지 않고 수만 센다)
      */
     long countByFirstChar(String firstChar);
+
+    /**
+     * 그 글자로 시작하는 단어 중 사전의 범주를 아는 단어의 수.
+     */
+    long countByFirstCharAndCategoryIsNotNull(String firstChar);
 }

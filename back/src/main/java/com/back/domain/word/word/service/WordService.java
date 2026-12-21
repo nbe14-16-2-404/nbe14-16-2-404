@@ -30,7 +30,7 @@ public class WordService {
         return wordRepository.findByDictionaryCode(entry.dictionaryCode())
                 // orElse가 아니라 orElseGet을 쓴다. orElse는 값이 있어도 인자를 먼저 계산해서, 있는 단어도 매번 저장을 시도한다.
                 .orElseGet(() -> wordRepository.save(
-                        new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech())
+                        new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech(), entry.category(), entry.specialty())
                 ));
     }
 }

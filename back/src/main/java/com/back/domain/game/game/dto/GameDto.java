@@ -1,6 +1,7 @@
 package com.back.domain.game.game.dto;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameDifficulty;
 import com.back.domain.game.game.entity.GameEndReason;
 import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.entity.GameStatus;
@@ -17,6 +18,8 @@ public class GameDto {
     public final GameResult result;
     public final GameEndReason endReason;
     public final boolean guest;
+    // 봇 난이도. 난이도가 생기기 전의 대전은 HARD
+    public final GameDifficulty difficulty;
     // 다음에 이어야 할 글자. 첫 턴이면 null
     // 마지막 단어의 끝 글자를 그대로 담는다. 두음법칙으로 바뀐 글자도 허용할지는 규칙 검증(WordRuleValidator)이 판단하므로 여기서는 바꾸지 않는다.
     public final String nextChar;
@@ -34,6 +37,7 @@ public class GameDto {
         this.result = game.getResult();
         this.endReason = game.getEndReason();
         this.guest = game.isGuest();
+        this.difficulty = game.getDifficulty();
         this.turns = turns.stream()
                 .map(GameTurnDto::new)
                 .toList();
