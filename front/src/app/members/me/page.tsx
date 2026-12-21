@@ -1,20 +1,149 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
+import Pagination from "@/domain/vocabulary/components/Pagination";
 import withLogin from "@/global/auth/hoc/withLogin";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
+import type { components } from "@/global/backend/apiV1/schema";
+import client from "@/global/backend/client";
 
+// 순위(rank)는 10판 미만이면 null로 온다. 자동 생성된 타입에는 null이 빠져 있어 여기서 보탠다.
+type MemberStatsDto = Omit<components["schemas"]["MemberStatsDto"], "rank"> & {
+  rank: number | null;
+};
+type PageDtoGameDto = components["schemas"]["PageDtoGameDto"];
+type GameDto = components["schemas"]["GameDto"];
+
+const GAMES_PAGE_SIZE = 5;
+
+const END_REASON_LABEL: Record<GameDto["endReason"], string> = {
+  SURRENDER: "기권",
+  NO_WORD: "단어를 잇지 못함",
+};
+
+// "2026-12-17T10:20:30" -> "12/17"
+const toMonthDay = (dateTime: string) =>
+  `${dateTime.slice(5, 7)}/${dateTime.slice(8, 10)}`;
+
+function StatCard({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="rounded-lg border border-gray-300 p-3 text-center">
+      <div className="text-xl font-bold">{value}</div>
+      <div className="text-sm text-gray-500">{label}</div>
+    </div>
+  );
+}
+
+// 내 기록 화면(⑥의 내 기록·지난 대전). 랭킹 표는 랭킹 화면에서 보여 준다.
 export default withLogin(function Page() {
   const { loginMember } = useAuthContext();
-  if (!loginMember) return null;
+
+  const [stats, setStats] = useState<MemberStatsDto | null>(null);
+  const [games, setGames] = useState<PageDtoGameDto | null>(null);
+  const [page, setPage] = useState(1);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    client
+      .GET("/api/v1/members/me/stats")
+      .then((res) => {
+        if (res.error) {
+          setErrorMsg(res.error.msg);
+          return;
+        }
+
+        setStats(res.data.data);
+      })
+      .catch(() => setErrorMsg("기록을 불러오지 못했어요."));
+  }, []);
+
+  useEffect(() => {
+    client
+      .GET("/api/v1/members/me/games", {
+        params: { query: { page, pageSize: GAMES_PAGE_SIZE } },
+      })
+      .then((res) => {
+        if (res.error) {
+          setErrorMsg(res.error.msg);
+          return;
+        }
+
+        setGames(res.data.data);
+      })
+      .catch(() => setErrorMsg("지난 대전을 불러오지 못했어요."));
+  }, [page]);
 
   return (
-    <>
-      <h1>내 정보</h1>
+    <div className="flex flex-1 flex-col gap-4 p-4">
+      <div className="flex items-baseline justify-between">
+        <h1 className="text-lg font-bold">내 기록</h1>
+        <span className="text-sm text-gray-500">{loginMember.name}님</span>
+      </div>
 
-      <div>ID : {loginMember.id}</div>
-      <div>가입 : {loginMember.createdAt}</div>
-      <div>수정 : {loginMember.modifiedAt}</div>
-      <div>이름 : {loginMember.name}</div>
-    </>
+      {errorMsg && (
+        <p className="rounded border border-dashed border-gray-400 p-3 text-sm">
+          ⚠ {errorMsg}
+        </p>
+      )}
+
+      {stats && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <StatCard value={`${stats.totalGames}`} label="전체 판" />
+            <StatCard
+              value={`${stats.winCount} / ${stats.loseCount}`}
+              label="승 / 패"
+            />
+            <StatCard value={`${stats.winRate}%`} label="승률" />
+            <StatCard
+              value={stats.rank === null ? "—" : `${stats.rank}위`}
+              label={stats.rank === null ? "내 순위 (10판부터)" : "내 순위"}
+            />
+          </div>
+          <p className="text-center text-sm text-gray-500">
+            최고 기록: 한 판에 {stats.longestChain}턴
+          </p>
+        </>
+      )}
+
+      <section className="rounded-lg border border-gray-300 p-3">
+        <h2 className="mb-2 font-bold">지난 대전</h2>
+
+        {games && games.content.length === 0 && (
+          <p className="py-4 text-center text-sm text-gray-500">
+            아직 끝난 대전이 없어요.
+          </p>
+        )}
+
+        {games && games.content.length > 0 && (
+          <ul className="divide-y divide-gray-200 text-sm">
+            {games.content.map((game) => (
+              <li key={game.id} className="flex items-center gap-4 py-2">
+                <span className="text-gray-500">
+                  {toMonthDay(game.endedAt)}
+                </span>
+                <span className="font-bold">
+                  {game.result === "WIN" ? "승" : "패"}
+                </span>
+                <span className="text-gray-500">
+                  {END_REASON_LABEL[game.endReason]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {games && (
+          <div className="mt-2">
+            <Pagination
+              page={page}
+              totalPages={games.pageable.totalPages}
+              onChange={setPage}
+            />
+          </div>
+        )}
+      </section>
+    </div>
   );
 });
