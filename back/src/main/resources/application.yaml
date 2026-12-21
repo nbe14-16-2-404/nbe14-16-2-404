@@ -20,6 +20,9 @@ spring:
     hikari:
       auto-commit: false
   jpa:
+    # 켜 두면(기본값) 요청이 끝날 때까지 DB 연결을 붙잡아서, 단어 제출 중 사전 API(최대 25초)를 기다리는 동안에도 연결을 쓴다.
+    # 끄면 트랜잭션이 끝날 때 연결을 돌려준다. 대신 지연 로딩(LAZY) 연관은 트랜잭션 안에서만 꺼낼 수 있다. (WORD-59)
+    open-in-view: false
     show-sql: true
     hibernate:
       ddl-auto: update
