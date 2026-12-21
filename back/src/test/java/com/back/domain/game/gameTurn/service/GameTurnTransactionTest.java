@@ -161,7 +161,9 @@ public class GameTurnTransactionTest {
 
         // 턴을 저장하는 단계(3단계)가 한 트랜잭션이라, 봇 단계가 실패하면 앞에서 저장한 사용자 턴도 함께 롤백된다.
         assertThat(turnNames(game)).isEmpty();
-        // 사용자 턴을 위해 저장했던 Word도 함께 되돌려진다.
+        // 3단계의 findOrCreate가 저장한 Word도 함께 되돌려진다.
+        // Fake 사전은 단어를 저장하지 않아서 이렇게 된다. 실제 사전은 2단계(트랜잭션 밖)에서 Word를 이미 저장하므로
+        // 3단계가 실패해도 Word가 남는다. (사전 캐시로 보는 의도한 동작이다)
         assertThat(wordRepository.findAll())
                 .extracting(Word::getId)
                 .allMatch(wordIdsBefore::contains);

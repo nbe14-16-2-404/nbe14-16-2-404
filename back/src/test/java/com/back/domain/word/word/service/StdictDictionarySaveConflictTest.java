@@ -11,6 +11,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
@@ -110,5 +111,28 @@ public class StdictDictionarySaveConflictTest {
         assertThatThrownBy(() -> dictionaryService.findNoun("나무"))
                 .isInstanceOf(DataIntegrityViolationException.class);
         verify(wordRepository, times(2)).findByDictionaryCodeIn(any());
+    }
+
+    @Test
+    @DisplayName("바깥 트랜잭션 안에서 저장 충돌이 나면 다시 시도하지 않고 원래 예외를 올린다")
+    void t3() {
+        Word savedByOther = new Word("404765", "나무", "줄기나 가지가 목질로 된 여러해살이 식물.", "명사", "일반어", "");
+        // 다시 조회하면 찾을 수 있는 상황이어도, 트랜잭션 안이면 다시 시도하지 않아야 한다.
+        when(wordRepository.findByDictionaryCodeIn(any()))
+                .thenReturn(List.of())
+                .thenReturn(List.of(savedByOther));
+
+        // 진짜 트랜잭션을 열지 않고 "트랜잭션 중"이라는 표시만 켠다. 이 테스트는 DB 없이 돈다.
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+
+        try {
+            // 롤백 전용이 된 트랜잭션에서 예외를 삼키면 커밋할 때 원인 모를 예외로 바뀐다. 그래서 원래 예외가 그대로 나와야 한다.
+            assertThatThrownBy(() -> dictionaryService.findNoun("나무"))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            verify(wordRepository, times(1)).findByDictionaryCodeIn(any());
+        } finally {
+            // 표시는 스레드에 남으므로 꼭 되돌린다. 남겨 두면 같은 스레드에서 도는 다른 테스트가 트랜잭션 중으로 착각한다.
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
     }
 }
