@@ -6,6 +6,8 @@ import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import com.back.global.rsData.RsData;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +42,15 @@ public class MemberService {
             throw new ServiceException("400-1", "사용할 수 없는 아이디입니다.");
         }
 
-        return join(username, password, nickname, profileImgUrl, MemberProvider.LOCAL, null);
+        try {
+            return join(username, password, nickname, profileImgUrl, MemberProvider.LOCAL, null);
+        } catch (DataIntegrityViolationException e) {
+            // 같은 아이디로 동시에 가입하면 둘 다 아래 중복 확인을 통과하고, 늦은 쪽은 DB 유니크 제약에 걸린다.
+            // 아이디/비밀번호 가입에서 걸릴 수 있는 유니크 제약은 아이디뿐이다.
+            // (apiKey는 무작위 UUID이고, providerId는 null이라 (provider, providerId) 제약에 걸리지 않는다.)
+            if (isUniqueViolation(e)) throw usernameAlreadyExists();
+            throw e;
+        }
     }
 
     public Member join(
@@ -53,7 +63,7 @@ public class MemberService {
     ) {
         findByUsername(username)
                 .ifPresent(_ -> {
-                    throw new ServiceException("409-1", "이미 존재하는 아이디입니다.");
+                    throw usernameAlreadyExists();
                 });
 
         password = (password != null && !password.isBlank()) ? passwordEncoder.encode(password) : null;
@@ -162,5 +172,19 @@ public class MemberService {
 
     private void modify(Member member, String nickname, String profileImgUrl) {
         member.modify(nickname, profileImgUrl);
+    }
+
+    private ServiceException usernameAlreadyExists() {
+        return new ServiceException("409-1", "이미 존재하는 아이디입니다.");
+    }
+
+    private static boolean isUniqueViolation(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ConstraintViolationException cve
+                    && cve.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE)
+                return true;
+        }
+
+        return false;
     }
 }

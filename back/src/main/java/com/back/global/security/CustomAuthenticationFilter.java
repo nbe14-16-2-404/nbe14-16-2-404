@@ -53,7 +53,9 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // 인증, 인가가 필요없는 API 요청이라면 패스
-        if (List.of("/api/v1/members/login", "/api/v1/members/logout", "/api/v1/members/join").contains(request.getRequestURI())) {
+        // 무효가 된 쿠키가 남은 브라우저도 로그인·가입은 할 수 있어야 하므로 토큰을 보지 않는다.
+        if (List.of("/api/v1/members/login", "/api/v1/members/logout").contains(request.getRequestURI())
+                || isJoinRequest(request)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -130,5 +132,10 @@ public class CustomAuthenticationFilter extends OncePerRequestFilter {
                 .setAuthentication(authentication);
 
         filterChain.doFilter(request, response);
+    }
+
+    // 가입은 POST /api/v1/members 이다. 같은 경로의 다른 메서드는 토큰을 확인해야 하므로 메서드까지 본다.
+    private boolean isJoinRequest(HttpServletRequest request) {
+        return "POST".equals(request.getMethod()) && "/api/v1/members".equals(request.getRequestURI());
     }
 }
