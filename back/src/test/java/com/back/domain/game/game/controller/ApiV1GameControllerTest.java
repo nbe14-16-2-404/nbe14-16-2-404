@@ -422,6 +422,8 @@ public class ApiV1GameControllerTest {
                 .andExpect(jsonPath("$.data.turns").isEmpty())
                 .andExpect(jsonPath("$.data.nextChar").doesNotExist())
                 // 첫 턴에는 이을 글자가 없으므로 빈 목록이다. (null이 아니라서 화면이 null 검사를 하지 않아도 된다)
+                // isEmpty()만 쓰면 null도 통과한다(ObjectUtils.isEmpty). 배열인지 먼저 확인해 "null이 아니라 빈 목록" 계약을 지킨다.
+                .andExpect(jsonPath("$.data.nextChars").isArray())
                 .andExpect(jsonPath("$.data.nextChars").isEmpty());
     }
 
