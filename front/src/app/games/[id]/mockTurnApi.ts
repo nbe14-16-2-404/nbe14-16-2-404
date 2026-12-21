@@ -10,18 +10,9 @@ type GameDto = components["schemas"]["GameDto"];
 export const MOCK_SAVE_DISABLED_REASON =
   "단어 제출이 연결되면 저장할 수 있어요.";
 
-export type WordDto = {
-  id: number;
-  name: string;
-  meaning: string;
-  partOfSpeech: string;
-};
-
-export type GameTurnDto = {
-  turnNumber: number;
-  playerType: "USER" | "BOT";
-  word: WordDto;
-};
+// 턴 타입은 서버 응답(GameDto.turns)과 같은 schema 타입을 쓴다. 목업을 지워도 화면 코드의 타입은 그대로 쓸 수 있다.
+export type WordDto = components["schemas"]["WordDto"];
+export type GameTurnDto = components["schemas"]["GameTurnDto"];
 
 export type SubmitWordResult =
   | {
@@ -88,7 +79,8 @@ export function submitWord(
 ): Promise<SubmitWordResult> {
   const gameId = game.id;
   const name = input.trim();
-  const turns = turnsByGame.get(gameId) ?? [];
+  // 처음 내는 단어면 서버가 준 턴(game.turns)에서 시작한다. 새로고침해도 서버에 저장된 턴과 이어지게 하기 위함
+  const turns = turnsByGame.get(gameId) ?? game.turns;
   const lastWord = turns.at(-1)?.word.name;
 
   const fail = (resultCode: string, msg: string): Promise<SubmitWordResult> =>
@@ -128,17 +120,24 @@ export function submitWord(
       }
     : null;
 
-  turnsByGame.set(gameId, [...turns, userTurn, ...(botTurn ? [botTurn] : [])]);
+  const nextTurns = [...turns, userTurn, ...(botTurn ? [botTurn] : [])];
+  turnsByGame.set(gameId, nextTurns);
 
   return Promise.resolve({
     ok: true,
     userTurn,
     botTurn,
     // 서버처럼 대전 상태를 돌려준다. 화면은 이 값을 그대로 쓴다.
+    // 실제 API의 GameDto처럼 지금까지의 턴(turns)과 다음 글자(nextChar)도 채운다.
     game: botTurn
-      ? game
+      ? {
+          ...game,
+          turns: nextTurns,
+          nextChar: botTurn.word.name.at(-1) ?? game.nextChar,
+        }
       : {
           ...game,
+          turns: nextTurns,
           status: "FINISHED",
           result: "WIN",
           endReason: "NO_WORD",

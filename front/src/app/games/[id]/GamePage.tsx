@@ -8,6 +8,7 @@ import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
+import GameResult from "./GameResult";
 import {
   type GameTurnDto,
   MOCK_SAVE_DISABLED_REASON,
@@ -17,12 +18,16 @@ import {
 type GameDto = components["schemas"]["GameDto"];
 
 // ③ 봇 대전 화면 본체. 주소의 대전 id를 useParams()로 읽으므로 page.tsx에서 Suspense로 감싼다.
+// 대전이 끝나면 같은 주소에서 ④ 결과 화면(GameResult)을 그린다.
 export default function GamePage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const gameId = Number(params.id);
 
   const [game, setGame] = useState<GameDto | null>(null);
+  // 화면에 그릴 턴. 처음에는 서버가 준 턴(game.turns)으로 채우고, 단어를 낼 때마다 뒤에 붙인다.
+  // game.turns를 바로 쓰지 않고 따로 두는 이유: 단어 제출이 목업인 동안에는 서버가 목업 턴을 모르므로,
+  // 기권 응답의 game.turns로 덮어쓰면 화면의 턴이 사라진다. (단어 제출 API가 연결되면 둘은 같아진다)
   const [turns, setTurns] = useState<GameTurnDto[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -47,6 +52,8 @@ export default function GamePage() {
         }
 
         setGame(res.data);
+        // 새로고침해도 지금까지의 턴을 다시 그린다.
+        setTurns(res.data.turns);
       })
       .catch(() => {
         // 서버가 꺼져 있거나 네트워크 오류일 때 "불러오는 중..."에서 멈추지 않게 한다.
@@ -63,13 +70,17 @@ export default function GamePage() {
     );
 
   const isFinished = game.status === "FINISHED";
-  const lastWord = turns.at(-1)?.word.name;
-  const nextChar = lastWord?.at(-1);
+
+  // 끝난 대전이면 결과 화면을 보여 준다. 끝난 대전의 주소로 들어오거나 새로고침한 경우도 여기서 같이 처리된다.
+  if (isFinished) return <GameResult game={game} turns={turns} />;
+
+  // 다음에 이어야 할 글자는 서버가 준 값(game.nextChar, 첫 턴이면 null)을 쓴다. 화면에서 따로 계산하지 않는다.
+  const nextChar = game.nextChar;
 
   const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // 제출 중이거나 끝난 대전이면 다시 보내지 않는다 (더블클릭 방지)
-    if (isSubmitting || isFinished) return;
+    // 제출 중이면 다시 보내지 않는다 (더블클릭 방지). 끝난 대전은 위에서 결과 화면으로 바뀌어 여기까지 오지 않는다.
+    if (isSubmitting) return;
 
     const input = inputRef.current;
     if (!input || input.value.trim().length === 0) return;
@@ -106,7 +117,7 @@ export default function GamePage() {
   };
 
   const surrender = () => {
-    if (isSurrendering || isFinished) return;
+    if (isSurrendering) return;
     if (!confirm("기권하면 패배로 기록돼요. 기권할까요?")) return;
 
     setIsSurrendering(true);
@@ -145,29 +156,25 @@ export default function GamePage() {
         <button
           className="rounded border px-3 py-1 disabled:opacity-50"
           onClick={surrender}
-          disabled={isFinished || isSurrendering}
+          disabled={isSurrendering}
         >
           기권
         </button>
       </div>
 
-      {!isFinished && (
-        <div className="rounded border p-3 text-center">
-          {nextChar ? (
-            <>
-              <div className="text-sm text-gray-500">다음 단어는</div>
-              <div>
-                <span className="text-2xl font-bold">
-                  &quot;{nextChar}&quot;
-                </span>{" "}
-                로 시작
-              </div>
-            </>
-          ) : (
-            <div className="text-gray-500">아무 단어로 시작해 보세요</div>
-          )}
-        </div>
-      )}
+      <div className="rounded border p-3 text-center">
+        {nextChar ? (
+          <>
+            <div className="text-sm text-gray-500">다음 단어는</div>
+            <div>
+              <span className="text-2xl font-bold">&quot;{nextChar}&quot;</span>{" "}
+              로 시작
+            </div>
+          </>
+        ) : (
+          <div className="text-gray-500">아무 단어로 시작해 보세요</div>
+        )}
+      </div>
 
       <div className="flex-grow flex flex-col gap-2 overflow-y-auto">
         {turns.map((turn) =>
@@ -193,50 +200,28 @@ export default function GamePage() {
         )}
       </div>
 
-      {isFinished ? (
-        // TODO(결과 화면): 결과 화면(④)이 생기면 이 영역 대신 결과 화면으로 이동한다.
-        <div className="flex flex-col gap-2 rounded border p-3 text-center">
-          <div className="text-lg font-bold">
-            {game.result === "WIN" ? "🎉 승리!" : "패배"}
-          </div>
-          <div className="text-sm text-gray-500">
-            {game.endReason === "NO_WORD"
-              ? "봇이 단어를 잇지 못했어요"
-              : "기권했어요"}
-          </div>
-          <button
-            className="rounded bg-gray-700 p-2 text-white"
-            onClick={() => router.push("/games")}
-          >
-            다시 하기
-          </button>
+      {errorMsg && (
+        <div className="rounded border border-dashed p-2 text-sm">
+          ⚠ {errorMsg}
         </div>
-      ) : (
-        <>
-          {errorMsg && (
-            <div className="rounded border border-dashed p-2 text-sm">
-              ⚠ {errorMsg}
-            </div>
-          )}
-
-          <form className="flex gap-2" onSubmit={handleSubmit}>
-            <input
-              ref={inputRef}
-              className="flex-grow rounded border p-2"
-              type="text"
-              placeholder="단어 입력"
-              autoFocus
-              disabled={isSubmitting}
-            />
-            <button
-              className="rounded bg-gray-700 px-4 text-white disabled:opacity-50"
-              disabled={isSubmitting}
-            >
-              제출
-            </button>
-          </form>
-        </>
       )}
+
+      <form className="flex gap-2" onSubmit={handleSubmit}>
+        <input
+          ref={inputRef}
+          className="flex-grow rounded border p-2"
+          type="text"
+          placeholder="단어 입력"
+          autoFocus
+          disabled={isSubmitting}
+        />
+        <button
+          className="rounded bg-gray-700 px-4 text-white disabled:opacity-50"
+          disabled={isSubmitting}
+        >
+          제출
+        </button>
+      </form>
     </div>
   );
 }
