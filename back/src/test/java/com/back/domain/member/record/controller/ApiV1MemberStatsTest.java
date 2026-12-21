@@ -189,4 +189,15 @@ public class ApiV1MemberStatsTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"));
     }
+
+    @Test
+    @DisplayName("API 문서, 내 기록의 순위는 null일 수 있다고 표시한다")
+    void t7() throws Exception {
+        // 프론트 타입(schema.d.ts)이 이 문서에서 만들어진다. 표시가 빠지면 화면 코드가 null을 놓친다.
+        mvc
+                .perform(get("/v3/api-docs/apiV1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.MemberStatsDto.properties.rank.type[?(@ == 'null')]").exists())
+                .andExpect(jsonPath("$.components.schemas.MemberStatsDto.properties.rank.type[?(@ == 'integer')]").exists());
+    }
 }
