@@ -1,5 +1,7 @@
 package com.back.domain.word.word.dto;
 
+import com.back.domain.word.word.entity.Word;
+
 /**
  * 사전에서 조회한 단어 한 건.
  * Word 엔티티를 그대로 돌려주지 않는 이유: 사전 조회는 "찾기"만 하고, DB에 저장할지는 호출하는 쪽이 정한다.
@@ -27,6 +29,37 @@ public record DictionaryEntry(
     // 범주와 전문 분야를 모르는 항목 (가짜 사전, 범주를 저장하기 전의 단어)
     public DictionaryEntry(String dictionaryCode, String name, String meaning, String partOfSpeech) {
         this(dictionaryCode, name, meaning, partOfSpeech, null, null);
+    }
+
+    /**
+     * DB에 저장된 Word를 사전 항목으로 바꾼다. (DB에서 찾은 단어를 사전에서 찾은 단어와 같은 형식으로 돌려줄 때)
+     * Word에서 바꾸는 곳은 모두 이 메서드를 쓴다. 필드가 늘면 여기 한 곳만 고치면 된다.
+     * 여러 곳에 복사해 두면 한 곳을 빠뜨려도 컴파일 오류 없이 새 필드가 null로 채워져 조용히 틀린 값이 나간다. (WORD-68)
+     * <p>
+     * 서비스가 아니라 여기 두는 이유: StdictDictionaryService와 BotWordSelector가 함께 쓰는데,
+     * 한쪽 서비스에 두면 다른 서비스가 그 서비스에 기대게 된다. 바뀌는 대상인 이 레코드에 두면 그런 의존이 생기지 않는다.
+     */
+    public static DictionaryEntry from(Word word) {
+        return new DictionaryEntry(
+                word.getDictionaryCode(),
+                word.getName(),
+                word.getMeaning(),
+                word.getPartOfSpeech(),
+                word.getCategory(),
+                word.getSpecialty()
+        );
+    }
+
+    /**
+     * 이 사전 항목으로 저장할 새 Word를 만든다. (아직 저장하지 않았다. 저장은 부르는 쪽이 한다)
+     * 사전 항목에서 Word를 만드는 곳은 모두 이 메서드를 쓴다. 필드가 늘면 from과 함께 여기만 고친다. (WORD-68)
+     * 한 곳을 빠뜨리면 새 필드가 컴파일 오류 없이 null로 DB에 저장된다.
+     * <p>
+     * Word.from(DictionaryEntry)로 두지 않은 이유: 엔티티는 가장 안쪽 계층이라 DTO를 모르는 게 좋다.
+     * 두 방향의 변환을 이 레코드에 짝으로 두면 필드가 늘 때 한 파일에서 함께 고치게 된다.
+     */
+    public Word toWord() {
+        return new Word(dictionaryCode, name, meaning, partOfSpeech, category, specialty);
     }
 
     /**

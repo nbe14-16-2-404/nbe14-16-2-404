@@ -94,7 +94,7 @@ public class StdictDictionaryService implements DictionaryService {
         Optional<Word> cached = wordRepository.findFirstByNameOrderByIdAsc(name);
 
         if (cached.isPresent()) {
-            return cached.map(StdictDictionaryService::toEntry);
+            return cached.map(DictionaryEntry::from);
         }
 
         // 일치 검색. 품사 조건은 걸지 않고 받은 뒤에 거른다. (자세히 찾기 옵션 없이도 동작하는 가장 단순한 요청이다)
@@ -112,7 +112,7 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         // 동음이의어가 여러 건이어도 첫 번째 한 건만 저장한다. 끝말잇기에는 글자만 같으면 충분하다.
-        return Optional.of(toEntry(saveIfAbsent(List.of(found.get(0))).get(0)));
+        return Optional.of(DictionaryEntry.from(saveIfAbsent(List.of(found.get(0))).get(0)));
     }
 
     /**
@@ -168,7 +168,7 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         return wordRepository.findByFirstChar(firstCharText).stream()
-                .map(StdictDictionaryService::toEntry)
+                .map(DictionaryEntry::from)
                 .toList();
     }
 
@@ -350,7 +350,7 @@ public class StdictDictionaryService implements DictionaryService {
 
         List<Word> newWords = entryByCode.values().stream()
                 .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
-                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech(), entry.category(), entry.specialty()))
+                                .map(DictionaryEntry::toWord)
                 .toList();
 
         wordRepository.saveAll(newWords).forEach(word -> wordByCode.put(word.getDictionaryCode(), word));
@@ -375,10 +375,6 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         return List.of(node);
-    }
-
-    private static DictionaryEntry toEntry(Word word) {
-        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech(), word.getCategory(), word.getSpecialty());
     }
 
     /**

@@ -7,7 +7,6 @@ import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.service.GameService;
 import com.back.domain.game.gameTurn.entity.GameTurn;
 import com.back.domain.word.word.dto.DictionaryEntry;
-import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
 import com.back.standard.util.DueumRule;
 import lombok.RequiredArgsConstructor;
@@ -132,16 +131,9 @@ public class BotWordSelector {
     private List<DictionaryEntry> findSavedCandidates(char lastChar) {
         return DueumRule.allowedFirstChars(lastChar).stream()
                 .flatMap(firstChar -> wordRepository.findByFirstChar(String.valueOf(firstChar)).stream())
-                .map(BotWordSelector::toEntry)
+                .map(DictionaryEntry::from)
                 .filter(entry -> entry.name().length() >= WordRuleValidator.MIN_LENGTH)
                 .filter(entry -> WordRuleValidator.isHangulSyllables(entry.name()))
                 .toList();
-    }
-
-    /**
-     * 저장된 Word를 후보 형식(사전 항목)으로 바꾼다.
-     */
-    private static DictionaryEntry toEntry(Word word) {
-        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech(), word.getCategory(), word.getSpecialty());
     }
 }
