@@ -133,6 +133,9 @@ public class StdictDictionaryService implements DictionaryService {
         if (!fetchedFirstChars.contains(firstChar)
                 // 범주를 아는 단어만 센다. 범주를 저장하기 전에 쌓인 단어뿐인 글자는 한 번 더 받아서 범주를 채운다.
                 // (범주를 모르면 쉬움 난이도의 봇이 쉬운 단어를 가려낼 수 없다)
+                // 채워지는 것은 이번에 받은 두 쪽에 든 단어뿐이다. 예전에 다른 쪽에서 받은 단어와 사용자가 낸 단어는
+                // 범주가 빈 채로 남고, 한 번 받은 글자는 서버를 다시 띄울 때까지 다시 받지 않는다.
+                // 그래서 쉬움 후보가 DB에 쌓인 단어보다 적을 수 있다. (쉬운 후보가 없으면 봇은 전체 후보에서 고른다)
                 && wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < ENOUGH_CANDIDATES) {
             // LinkedHashMap은 넣은 순서를 지킨다. 요청 주소의 파라미터 순서가 매번 같아야 로그와 테스트에서 알아보기 쉽다.
             Map<String, Object> params = new LinkedHashMap<>();
@@ -274,6 +277,8 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다. 전문어가 아니면 cat이 없다.
+        // 주의: cat은 API 명세의 응답 필드 표에는 있지만, 명세의 예시(일반어)에는 없고 실제 응답으로 확인하지 못했다.
+        // 검색 응답에 cat이 아예 오지 않는다면 전문어를 걸러 내지 못하고, 범주와 글자 수로만 쉬운 단어를 가린다.
         String category = sense.path("type").asString("");
         String specialty = sense.path("cat").asString("");
 
@@ -306,14 +311,16 @@ public class StdictDictionaryService implements DictionaryService {
 
         // 이미 있는 단어는 그대로 두되, 범주가 비어 있으면 채운다.
         // 트랜잭션 밖에서 불려도 저장되도록 변경 감지에 기대지 않고 직접 저장한다.
-        List<Word> wordsWithoutCategory = wordByCode.values().stream()
+        // 응답에도 범주가 없는 항목은 채울 것이 없으므로 저장하지 않는다.
+        List<Word> wordsToFill = wordByCode.values().stream()
                 .filter(word -> word.getCategory() == null)
+                .filter(word -> entryByCode.get(word.getDictionaryCode()).category() != null)
                 .toList();
-        wordsWithoutCategory.forEach(word -> {
+        wordsToFill.forEach(word -> {
             DictionaryEntry entry = entryByCode.get(word.getDictionaryCode());
             word.fillCategoryIfAbsent(entry.category(), entry.specialty());
         });
-        wordRepository.saveAll(wordsWithoutCategory);
+        wordRepository.saveAll(wordsToFill);
 
         List<Word> newWords = entryByCode.values().stream()
                 .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
