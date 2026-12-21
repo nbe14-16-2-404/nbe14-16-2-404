@@ -151,7 +151,7 @@ public class ApiV1MemberRecordControllerTest {
     }
 
     @Test
-    @DisplayName("내 대전 목록, page·pageSize가 범위를 벗어나면 400-1")
+    @DisplayName("내 대전 목록, page(1~1000)·pageSize(1~100)가 범위를 벗어나면 400-1")
     @WithUserDetails("user1")
     void t4() throws Exception {
         mvc
@@ -168,6 +168,22 @@ public class ApiV1MemberRecordControllerTest {
                 .perform(get("/api/v1/members/me/games?pageSize=101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // page × pageSize(건너뛸 개수)가 int 범위를 넘는 값. 상한이 없으면 500-1이 난다. (WORD-65)
+        mvc
+                .perform(get("/api/v1/members/me/games?page=21474838&pageSize=100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        mvc
+                .perform(get("/api/v1/members/me/games?page=1001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // 상한(1000)까지는 정상 응답이다. 데이터가 없는 쪽이라 빈 목록이 온다.
+        mvc
+                .perform(get("/api/v1/members/me/games?page=1000"))
+                .andExpect(status().isOk());
     }
 
     @Test

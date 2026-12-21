@@ -35,7 +35,9 @@ public class ApiV1VocabularyController {
     @Transactional(readOnly = true)
     @Operation(summary = "내 단어장 목록", description = "최근 저장 순. isMemorized·kw(단어 이름 포함 검색)는 선택.")
     public RsData<PageDto<VocabularyDto>> getItems(
-            @RequestParam(defaultValue = "1") @Min(1) int page,
+            // 상한이 없으면 page × pageSize(건너뛸 개수)가 int 범위를 넘어 Spring Data JPA가 예외를 던지고 500이 난다.
+            // (예: page=21474838, pageSize=100) 그 전에 400-1로 막는다. 1000쪽 × 100개면 10만 개라 실제로 모자라지 않다. (WORD-65)
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize,
             @RequestParam(required = false) Boolean isMemorized,
             @RequestParam(required = false) String kw

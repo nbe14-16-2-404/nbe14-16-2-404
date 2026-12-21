@@ -28,7 +28,9 @@ public class ApiV1RankingController {
     @GetMapping
     @Operation(summary = "랭킹", description = "끝난 대전이 10판 이상인 회원만. 승률 높은 순, 같으면 승리 수 많은 순.")
     public RsData<PageDto<RankingDto>> getItems(
-            @RequestParam(defaultValue = "1") @Min(1) int page,
+            // 상한이 없으면 page × pageSize(건너뛸 개수)가 int 범위를 넘어 Spring Data JPA가 예외를 던지고 500이 난다.
+            // (예: page=21474838, pageSize=100) 그 전에 400-1로 막는다. 1000쪽 × 100개면 10만 개라 실제로 모자라지 않다. (WORD-65)
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
     ) {
         return new RsData<>(
