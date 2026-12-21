@@ -8,7 +8,8 @@ import java.util.Optional;
 /**
  * 사전에서 단어를 조회하는 창구.
  * 구현을 바꿔 끼울 수 있게 인터페이스로 둔다.
- * 지금은 FakeDictionaryService만 있고, WORD-41에서 표준국어대사전 API를 부르는 구현을 추가한다.
+ * 구현은 둘이다: 하드코딩한 단어로 동작하는 FakeDictionaryService, 표준국어대사전 Open API를 부르는 StdictDictionaryService.
+ * 어느 쪽을 쓸지는 사전 API 키가 있는지에 따라 DictionaryConfig가 고른다.
  */
 public interface DictionaryService {
     /**
@@ -31,7 +32,10 @@ public interface DictionaryService {
      * <p>
      * 구현은 조건에 맞는 명사를 빠짐없이 돌려주는 것을 원칙으로 한다.
      * 일부만 돌려주면, 돌려준 단어가 모두 이미 쓰였을 때 사전에 이을 단어가 더 있는데도 봇이 지게 된다.
-     * 외부 API의 상한 때문에 일부만 돌려줄 수밖에 없다면, 그 기준을 WORD-41에서 정해 여기에 적는다.
+     * 다만 실제 사전(StdictDictionaryService)은 전부를 돌려주지 못한다. 외부 API의 시작 검색이 느려서(10개에 약 1초)
+     * 조금씩만 받기 때문이다. DB에 그 글자로 시작하는 단어가 10개보다 적을 때 최대 20개를 받아 저장하고,
+     * DB에 쌓인 단어(사용자가 낸 단어 포함)를 돌려준다.
+     * 그래서 한 대전에서 같은 글자로 시작하는 단어를 열 개 넘게 주고받으면, 사전에 단어가 더 있어도 봇이 질 수 있다.
      *
      * @param firstChar 단어의 첫 글자. (예: '과')
      * @return 그 글자로 시작하는 명사들. 순서는 구현마다 다를 수 있다. 없으면 빈 리스트.

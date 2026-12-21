@@ -86,6 +86,8 @@ custom:
     # 표준국어대사전 Open API 키. 비어 있으면 가짜 사전(FakeDictionaryService)을 쓴다.
     # 실제 값은 Git에 올리지 않고 환경 변수(.env, Render)로만 넣는다.
     apiKey: ${CUSTOM__DICTIONARY__API_KEY:}
+    # 사전 검색 API 주소. 키가 있을 때만 쓴다.
+    searchUrl: https://kdict.korean.go.kr/standard/api/search.do
   notProdMembers:
     - username: KAKAO__sample1
       apiKey: sample-kakao
