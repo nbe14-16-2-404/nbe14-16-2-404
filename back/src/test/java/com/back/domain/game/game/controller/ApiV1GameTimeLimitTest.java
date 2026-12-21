@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -25,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.handler;
@@ -48,7 +51,8 @@ public class ApiV1GameTimeLimitTest {
     private GameService gameService;
     @Autowired
     private WordService wordService;
-    @Autowired
+    // 실제 빈(Fake 사전)을 감싼 스파이. 평소에는 그대로 동작하고, t10에서만 사전을 기다리는 동안 시간이 흐른 상황을 만든다.
+    @MockitoSpyBean
     private DictionaryService dictionaryService;
 
     private Game newGuestGame() {
@@ -209,5 +213,24 @@ public class ApiV1GameTimeLimitTest {
                 .andExpect(jsonPath("$.resultCode").value("400-2"));
 
         assertThat(game.getRemainingMillis(LocalDateTime.now())).isBetween(4_000L, 5_000L);
+    }
+
+    @Test
+    @DisplayName("단어 제출 - 제때 낸 단어는 사전 응답을 기다리는 동안 제한 시간이 지나도 받는다 (시간은 제출을 받을 때 한 번만 잰다)")
+    void t10() throws Exception {
+        Game game = newGuestGame();
+        startedSecondsAgo(game, 5);
+
+        // 사전 조회(제출 2단계, 트랜잭션 밖) 중에 시간이 흘러 제한 시간과 여유 시간(20+2초)을 넘긴 상황을 만든다.
+        // 실제 사전은 최대 약 25초가 걸릴 수 있다. 사용자는 5초 만에 냈으므로 그 대기 시간은 사용자 탓이 아니다.
+        doAnswer(invocation -> {
+            startedSecondsAgo(game, 30);
+            return invocation.callRealMethod();
+        }).when(dictionaryService).findNoun(any());
+
+        // 누가 시간 검사를 잠근 뒤(3단계)로 옮기거나 한 번 더 하면 여기서 400-7이 나서 테스트가 깨진다. (WORD-59)
+        submit(game.getId(), "사과")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.userTurn.word.name").value("사과"));
     }
 }
