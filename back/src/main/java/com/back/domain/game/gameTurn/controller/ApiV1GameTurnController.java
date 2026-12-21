@@ -90,7 +90,10 @@ public class ApiV1GameTurnController {
                         new GameTurnDto(result.userTurn()),
                         // 봇이 단어를 잇지 못했으면 botTurn이 null이다. 이때 game은 이미 끝난 상태로 나간다.
                         result.botTurn() == null ? null : new GameTurnDto(result.botTurn()),
-                        new GameDto(game)
+                        // 턴 목록을 넘겨야 game.nextChar(다음 글자)와 game.turns가 채워진다.
+                        // 대전 화면은 다음 글자를 서버가 준 nextChar로 그리므로, 턴 없이 만들면 안내가 비어 보인다.
+                        // 방금 저장한 사용자 턴·봇 턴까지 들어간다. (같은 트랜잭션이라 조회 전에 저장 내용이 DB에 반영된다)
+                        new GameDto(game, gameService.findTurns(game))
                 )
         );
     }
