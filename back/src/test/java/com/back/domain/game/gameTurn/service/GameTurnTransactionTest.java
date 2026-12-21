@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -175,6 +176,16 @@ public class GameTurnTransactionTest {
     @DisplayName("같은 대전에 같은 단어 제출이 동시에 두 번 오면 하나만 성공하고 턴은 한 쌍만 저장된다")
     void t2() throws Exception {
         Game game = newCommittedGame();
+
+        // 두 요청이 모두 1단계(잠그지 않는 규칙 검사)를 통과한 뒤에야 잠금 단계로 가게 한다.
+        // 출발만 맞추면 한 요청이 먼저 끝까지 가 버려서, 늦은 요청이 1단계에서 400-2로 걸러질 수 있다.
+        // 그러면 잠근 뒤의 재검사를 지워도 테스트가 통과해서, 재검사가 필요한 상황을 확인하지 못한다.
+        // 사전 조회는 1단계 바로 다음(2단계)이라, 여기서 서로를 기다리게 한다. 한쪽이 1단계에서 실패하면 5초 뒤 시간 초과로 테스트가 깨진다.
+        CyclicBarrier bothPassedFirstStep = new CyclicBarrier(2);
+        doAnswer(invocation -> {
+            bothPassedFirstStep.await(5, TimeUnit.SECONDS);
+            return invocation.callRealMethod();
+        }).when(dictionaryService).findNoun(any());
 
         // 컨트롤러처럼 트랜잭션 없이 부른다. 잠금은 submit 안의 3단계(저장 단계)에서 건다. 결과는 resultCode로 돌려준다.
         // 두 요청 모두 1단계(잠그지 않는 규칙 검사)는 통과하고, 잠근 뒤 다시 하는 검사에서 늦은 쪽이 걸러진다.

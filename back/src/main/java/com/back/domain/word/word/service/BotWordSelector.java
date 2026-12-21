@@ -7,6 +7,8 @@ import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.service.GameService;
 import com.back.domain.game.gameTurn.entity.GameTurn;
 import com.back.domain.word.word.dto.DictionaryEntry;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.repository.WordRepository;
 import com.back.standard.util.DueumRule;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,6 +33,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class BotWordSelector {
     private final DictionaryService dictionaryService;
     private final GameService gameService;
+    private final WordRepository wordRepository;
 
     /**
      * 주어진 글자 뒤에 이을 수 있는 봇 후보를 사전에서 받는다. 대전과 상관없는 조건(글자 수, 한글 음절)만 걸러 둔다.
@@ -55,7 +58,8 @@ public class BotWordSelector {
     }
 
     /**
-     * 미리 받은 후보(fetchCandidates) 중에서 마지막 단어에 맞춰 낼 단어를 고른다. 없으면 대전을 사용자 승리로 끝낸다.
+     * 미리 받은 후보(fetchCandidates) 중에서 마지막 단어에 맞춰 낼 단어를 고른다.
+     * 고를 단어가 없으면 DB에 저장된 단어를 한 번 더 확인하고, 그래도 없으면 대전을 사용자 승리로 끝낸다.
      * 사전을 부르지 않고 DB만 본다.
      * <p>
      * 대전 종료는 변경 감지로 저장되므로, 호출하는 쪽은 대전을 조회한 트랜잭션 안에서 이 메서드를 불러야 한다.
@@ -89,6 +93,16 @@ public class BotWordSelector {
                 .toList();
 
         if (candidates.isEmpty()) {
+            // 대전을 끝내기 전에 DB를 한 번 더 본다. 넘겨받은 후보는 잠그기 전에 받은 것이라,
+            // 그사이 다른 대전이나 단어 검색이 이 글자로 시작하는 단어를 저장했을 수 있다.
+            // 그 단어를 놓치고 끝내면 봇이 이을 수 있었는데도 사용자 승리로 확정되어 전적·랭킹까지 틀어진다.
+            // 사전(HTTP)이 아니라 DB만 보므로 트랜잭션 안에서 불러도 된다. 지는 경우에만 보므로 평소 제출에는 쿼리가 늘지 않는다.
+            candidates = findSavedCandidates(lastChar).stream()
+                    .filter(entry -> !usedNames.contains(entry.name()))
+                    .toList();
+        }
+
+        if (candidates.isEmpty()) {
             gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
 
             return Optional.empty();
@@ -109,5 +123,25 @@ public class BotWordSelector {
         // 항상 첫 후보를 내면 매번 같은 판이 되므로 랜덤하게 고른다.
         // ThreadLocalRandom 은 요청 스레드마다 따로 써서, 여러 요청이 동시에 와도 서로 기다리지 않는다.
         return Optional.of(candidates.get(ThreadLocalRandom.current().nextInt(candidates.size())));
+    }
+
+    /**
+     * 주어진 글자 뒤에 이을 수 있는, 이미 DB에 저장된 단어. 사전은 부르지 않는다.
+     * fetchCandidates와 같은 조건(두음법칙 글자, 두 글자 이상, 한글 음절)으로 거른다.
+     */
+    private List<DictionaryEntry> findSavedCandidates(char lastChar) {
+        return DueumRule.allowedFirstChars(lastChar).stream()
+                .flatMap(firstChar -> wordRepository.findByFirstChar(String.valueOf(firstChar)).stream())
+                .map(BotWordSelector::toEntry)
+                .filter(entry -> entry.name().length() >= WordRuleValidator.MIN_LENGTH)
+                .filter(entry -> WordRuleValidator.isHangulSyllables(entry.name()))
+                .toList();
+    }
+
+    /**
+     * 저장된 Word를 후보 형식(사전 항목)으로 바꾼다.
+     */
+    private static DictionaryEntry toEntry(Word word) {
+        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech(), word.getCategory(), word.getSpecialty());
     }
 }

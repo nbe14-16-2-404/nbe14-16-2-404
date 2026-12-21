@@ -276,4 +276,20 @@ public class BotWordSelectorTest {
         assertThat(botWordSelector.selectOrFinish(game, staleCandidates)).isEmpty();
         assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
     }
+
+    @Test
+    @DisplayName("넘겨받은 후보로 이을 단어가 없어도, 그사이 DB에 저장된 단어가 있으면 대전을 끝내지 않고 그 단어를 고른다.")
+    void t14() {
+        Game game = newGame();
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+        // 후보를 받은 뒤 잠그기 전에, 다른 대전이나 단어 검색이 "과"로 시작하는 단어를 저장한 상황이다.
+        wordRepository.save(new Word("X-3", "과일", "사과, 배 따위의 먹을 수 있는 열매.", "명사"));
+
+        // 넘겨받은 후보는 비어 있다. (잠그기 전에 받은 낡은 목록)
+        Optional<DictionaryEntry> picked = botWordSelector.selectOrFinish(game, List.of());
+
+        // DB를 다시 보지 않으면 여기서 사용자 승리로 끝나 버린다.
+        assertThat(picked).map(DictionaryEntry::name).contains("과일");
+        assertThat(game.isFinished()).isFalse();
+    }
 }
