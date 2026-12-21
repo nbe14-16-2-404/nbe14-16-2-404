@@ -6,8 +6,11 @@ import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.entity.GameStatus;
 import com.back.domain.game.game.repository.GameRepository;
 import com.back.domain.game.game.service.GameService;
+import com.back.domain.game.gameTurn.entity.PlayerType;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.repository.WordRepository;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +44,13 @@ public class ApiV1GameControllerTest {
     private GameService gameService;
     @Autowired
     private MemberService memberService;
+    @Autowired
+    private WordRepository wordRepository;
+
+    // 턴이 있는 대전을 만들 때 쓰는 테스트용 단어. dictionaryCode는 다른 테스트와 겹치지 않게 9로 시작하는 값을 쓴다.
+    private Word word(String code, String name) {
+        return wordRepository.save(new Word(code, name, name + "의 뜻.", "명사"));
+    }
 
     @Test
     @DisplayName("게스트 대전 시작 - guestToken 쿠키 발급, DB 저장 확인")
@@ -395,5 +405,66 @@ public class ApiV1GameControllerTest {
                 .andExpect(jsonPath("$.resultCode").value("403-2"));
 
         assertThat(gameRepository.findById(game.getId()).get().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+    }
+
+    @Test
+    @DisplayName("대전 시작 - 방금 만든 대전이라 turns는 빈 목록, nextChar는 null")
+    void t19() throws Exception {
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.turns").isArray())
+                .andExpect(jsonPath("$.data.turns").isEmpty())
+                .andExpect(jsonPath("$.data.nextChar").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("대전 조회 - 지금까지의 턴을 turnNumber 오름차순으로 주고, nextChar는 마지막 단어의 끝 글자")
+    void t20() throws Exception {
+        Game game = gameService.startForGuest("guest-token-owner");
+        gameService.addTurn(game, word("910001", "사과"), PlayerType.USER);
+        gameService.addTurn(game, word("910002", "과자"), PlayerType.BOT);
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/games/" + game.getId())
+                                .cookie(new Cookie("guestToken", "guest-token-owner"))
+                )
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.turns.length()").value(2))
+                .andExpect(jsonPath("$.turns[0].turnNumber").value(1))
+                .andExpect(jsonPath("$.turns[0].playerType").value("USER"))
+                .andExpect(jsonPath("$.turns[0].word.name").value("사과"))
+                .andExpect(jsonPath("$.turns[1].turnNumber").value(2))
+                .andExpect(jsonPath("$.turns[1].playerType").value("BOT"))
+                .andExpect(jsonPath("$.turns[1].word.name").value("과자"))
+                .andExpect(jsonPath("$.nextChar").value("자"));
+    }
+
+    @Test
+    @DisplayName("기권 - 결과 화면에서 쓸 수 있도록 이번 판 턴을 함께 준다")
+    @WithUserDetails("user1")
+    void t21() throws Exception {
+        Member user1 = memberService.findByUsername("user1").get();
+        Game game = gameService.startForMember(user1);
+        gameService.addTurn(game, word("910011", "사과"), PlayerType.USER);
+
+        ResultActions resultActions = mvc
+                .perform(post("/api/v1/games/" + game.getId() + "/surrender"))
+                .andDo(print());
+
+        resultActions
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.data.status").value("FINISHED"))
+                .andExpect(jsonPath("$.data.turns.length()").value(1))
+                .andExpect(jsonPath("$.data.turns[0].word.name").value("사과"))
+                .andExpect(jsonPath("$.data.nextChar").value("과"));
     }
 }

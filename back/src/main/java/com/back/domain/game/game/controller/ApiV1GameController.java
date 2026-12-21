@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -46,10 +47,11 @@ public class ApiV1GameController {
             game = gameService.startForGuest(guestToken, previousGuestToken);
         }
 
+        // 방금 만든 대전이라 턴이 없으므로 턴을 조회하지 않고 빈 목록을 넘긴다.
         return new RsData<>(
                 "201-1",
                 "대전이 시작되었습니다.",
-                new GameDto(game)
+                new GameDto(game, List.of())
         );
     }
 
@@ -63,7 +65,8 @@ public class ApiV1GameController {
                 rq.getCookieValue("guestToken", null)
         );
 
-        return new GameDto(game);
+        // 새로고침해도 대전 화면이 이전 턴을 다시 그릴 수 있도록, 지금까지의 턴을 함께 돌려준다.
+        return new GameDto(game, gameService.findTurns(game));
     }
 
     @PostMapping("/{id}/surrender")
@@ -81,7 +84,8 @@ public class ApiV1GameController {
         return new RsData<>(
                 "200-1",
                 "기권했습니다.",
-                new GameDto(game)
+                // 기권 후 결과 화면에서 이번 판 단어를 보여 줄 수 있도록 턴을 함께 돌려준다.
+                new GameDto(game, gameService.findTurns(game))
         );
     }
 }

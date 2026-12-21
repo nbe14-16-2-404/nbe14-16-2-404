@@ -341,10 +341,19 @@ export interface components {
             /** @enum {string} */
             endReason: "SURRENDER" | "NO_WORD";
             guest: boolean;
+            nextChar: string;
+            turns: components["schemas"]["GameTurnDto"][];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             endedAt: string;
+        };
+        GameTurnDto: {
+            /** Format: int32 */
+            turnNumber: number;
+            /** @enum {string} */
+            playerType: "USER" | "BOT";
+            word: components["schemas"]["WordDto"];
         };
         RsDataGameDto: {
             resultCode: string;
