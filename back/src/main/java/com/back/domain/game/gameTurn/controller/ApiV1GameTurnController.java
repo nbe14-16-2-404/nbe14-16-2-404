@@ -5,6 +5,7 @@ import com.back.domain.game.game.entity.Game;
 import com.back.domain.game.game.service.GameService;
 import com.back.domain.game.gameTurn.dto.GameTurnDto;
 import com.back.domain.game.gameTurn.service.GameTurnService;
+import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import io.swagger.v3.oas.annotations.Operation;
@@ -68,7 +69,7 @@ public class ApiV1GameTurnController {
     @Transactional
     @Operation(
             summary = "단어 제출 (대전 주인만)",
-            description = "규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전)"
+            description = "규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전), 400-7(제한 시간 지남)"
     )
     public RsData<GameTurnCreateResBody> create(
             @PathVariable long gameId,
@@ -81,7 +82,22 @@ public class ApiV1GameTurnController {
                 rq.getCookieValue("guestToken", null)
         );
 
-        GameTurnService.SubmitResult result = gameTurnService.submit(game, reqBody.name());
+        // 제한 시간(+여유 시간)이 지난 뒤 낸 단어는 받지 않는다(400-7). 화면은 400-7을 받으면 timeout API로 대전을 끝낸다.
+        gameService.checkSubmitTime(game);
+
+        GameTurnService.SubmitResult result;
+
+        try {
+            result = gameTurnService.submit(game, reqBody.name());
+        } catch (RuntimeException e) {
+            // 사전 서버 장애(503-1) 같은 외부 장애로 제출이 취소되면, 사용자 잘못이 아니므로 이번 턴 시간을 새로 준다.
+            // 규칙 위반(4xx)은 그대로 둔다. 틀린 단어를 계속 내서 시간을 늘리지 못하게 하기 위함이다.
+            if (isServiceUnavailable(e)) {
+                gameService.restartTurnAfterRollback(game.getId());
+            }
+
+            throw e;
+        }
 
         return new RsData<>(
                 "201-1",
@@ -96,5 +112,12 @@ public class ApiV1GameTurnController {
                         new GameDto(game, gameService.findTurns(game))
                 )
         );
+    }
+
+    // 외부 장애(503)로 제출이 취소됐는지. 이때만 시간을 새로 준다.
+    // 500(처리하지 못한 예외)까지 넣지 않는 이유: 특정 입력에서 500이 나는 버그가 있으면,
+    // 그 입력을 계속 내서 제한 시간을 끝없이 늘릴 수 있기 때문이다.
+    private static boolean isServiceUnavailable(RuntimeException e) {
+        return e instanceof ServiceException se && se.getRsData().statusCode() == 503;
     }
 }
