@@ -8,10 +8,7 @@ import { useAuthContext } from "@/global/auth/hooks/useAuth";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
-// 순위(rank)는 10판 미만이면 null로 온다. 자동 생성된 타입에는 null이 빠져 있어 여기서 보탠다.
-type MemberStatsDto = Omit<components["schemas"]["MemberStatsDto"], "rank"> & {
-  rank: number | null;
-};
+type MemberStatsDto = components["schemas"]["MemberStatsDto"];
 type PageDtoGameDto = components["schemas"]["PageDtoGameDto"];
 type GameDto = components["schemas"]["GameDto"];
 
@@ -133,13 +130,14 @@ export default withLogin(function Page() {
       <section className="rounded-lg border border-gray-300 p-3">
         <h2 className="mb-2 font-bold">지난 대전</h2>
 
-        {games && games.content.length === 0 && (
+        {/* 요청이 실패한 쪽에서는 목록을 숨긴다. 쪽 번호와 맞지 않는 이전 쪽의 목록이 남지 않게 한다. */}
+        {games && !gamesError && games.content.length === 0 && (
           <p className="py-4 text-center text-sm text-gray-500">
             아직 끝난 대전이 없어요.
           </p>
         )}
 
-        {games && games.content.length > 0 && (
+        {games && !gamesError && games.content.length > 0 && (
           <ul className="divide-y divide-gray-200 text-sm">
             {games.content.map((game) => (
               <li key={game.id} className="flex items-center gap-4 py-2">

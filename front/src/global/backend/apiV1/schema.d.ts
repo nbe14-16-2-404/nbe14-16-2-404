@@ -96,6 +96,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/games/{gameId}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 단어 제출 (대전 주인만)
+         * @description 규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전)
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vocabularies/{id}": {
         parameters: {
             query?: never;
@@ -360,6 +380,19 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameDto"];
         };
+        GameTurnCreateReqBody: {
+            name: string;
+        };
+        GameTurnCreateResBody: {
+            userTurn: components["schemas"]["GameTurnDto"];
+            botTurn: components["schemas"]["GameTurnDto"];
+            game: components["schemas"]["GameDto"];
+        };
+        RsDataGameTurnCreateResBody: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameTurnCreateResBody"];
+        };
         VocabularyModifyReqBody: {
             isMemorized: boolean;
         };
@@ -427,7 +460,7 @@ export interface components {
             /** Format: double */
             winRate: number;
             /** Format: int32 */
-            rank: number;
+            rank: number | null;
             /** Format: int32 */
             longestChain: number;
         };
@@ -634,6 +667,41 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataGameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameTurnCreateReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameTurnCreateResBody"];
                 };
             };
             /** @description Bad Request */

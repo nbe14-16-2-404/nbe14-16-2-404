@@ -1,5 +1,7 @@
 package com.back.domain.member.record.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 /**
  * 내 기록. 끝난 대전만 센다.
  *
@@ -12,7 +14,7 @@ public record MemberStatsDto(
         int winCount,
         int loseCount,
         double winRate,
-        Integer rank,
+        @Schema(nullable = true) Integer rank,
         int longestChain
 ) {
 }
