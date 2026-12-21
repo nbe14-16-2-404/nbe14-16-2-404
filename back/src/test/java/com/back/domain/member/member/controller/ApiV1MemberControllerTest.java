@@ -94,6 +94,75 @@ public class ApiV1MemberControllerTest {
     }
 
     @Test
+    @DisplayName("회원가입, 비밀번호가 UTF-8 기준 72바이트를 넘으면 400-1")
+    void t18() throws Exception {
+        // 한글은 한 글자가 3바이트라 25자(75바이트)면 글자 수 제한(30자) 안이어도 암호화할 수 없다.
+        mvc
+                .perform(
+                        post("/api/v1/members")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "usernew",
+                                            "password": "%s",
+                                            "nickname": "무명"
+                                        }
+                                        """.formatted("가".repeat(25)))
+                )
+                .andDo(print())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"))
+                .andExpect(jsonPath("$.msg").value("비밀번호는 72바이트 이하여야 합니다. (한글은 한 글자가 3바이트)"));
+
+        assertThat(memberService.findByUsername("usernew")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("회원가입, 한글 24자(72바이트) 비밀번호와 앞뒤 공백이 있는 비밀번호는 그대로 가입되고 로그인된다")
+    void t19() throws Exception {
+        for (String password : new String[]{"가".repeat(24), " ab "}) {
+            String username = "user" + password.length();
+
+            mvc
+                    .perform(
+                            post("/api/v1/members")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("""
+                                            {"username": "%s", "password": "%s", "nickname": "무명"}
+                                            """.formatted(username, password))
+                    )
+                    .andExpect(status().isCreated());
+
+            mvc
+                    .perform(
+                            post("/api/v1/members/login")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("""
+                                            {"username": "%s", "password": "%s"}
+                                            """.formatted(username, password))
+                    )
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @DisplayName("로그인, 비밀번호가 72바이트를 넘으면 500이 아니라 401-1")
+    void t20() throws Exception {
+        mvc
+                .perform(
+                        post("/api/v1/members/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"username": "user1", "password": "%s"}
+                                        """.formatted("가".repeat(25)))
+                )
+                .andDo(print())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"))
+                .andExpect(jsonPath("$.msg").value("비밀번호가 일치하지 않습니다."));
+    }
+
+    @Test
     @DisplayName("로그인")
     void t2() throws Exception {
         String oldApiKey = memberService.findByUsername("user1").get().getApiKey();

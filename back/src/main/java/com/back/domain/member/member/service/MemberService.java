@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,8 @@ public class MemberService {
     private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
 
     private final AuthTokenService authTokenService;
+    private static final int PASSWORD_MAX_BYTES = 72;
+
     private final PasswordEncoder passwordEncoder;
 
     private final MemberRepository memberRepository;
@@ -42,6 +45,12 @@ public class MemberService {
         // 미리 차지해 두면 그 소셜 계정으로 처음 로그인하는 사람이 가입하지 못한다.
         if (isSocialUsername(username)) {
             throw new ServiceException("400-1", "사용할 수 없는 아이디입니다.");
+        }
+
+        // BCrypt는 72바이트까지만 암호화한다. 넘는 비밀번호는 인코더가 예외를 던져 500이 되므로 여기서 막는다.
+        // 글자 수 제한(30자) 안이어도 한글은 한 글자가 3바이트라 25자부터 넘는다.
+        if (password != null && password.getBytes(StandardCharsets.UTF_8).length > PASSWORD_MAX_BYTES) {
+            throw new ServiceException("400-1", "비밀번호는 72바이트 이하여야 합니다. (한글은 한 글자가 3바이트)");
         }
 
         try {

@@ -13,6 +13,10 @@ import client from "@/global/backend/client";
 const MIN_LENGTH = 2;
 const MAX_LENGTH = 30;
 
+// 서버는 비밀번호를 BCrypt로 암호화하는데, BCrypt는 UTF-8 기준 72바이트까지만 받는다.
+// 한글은 한 글자가 3바이트라 30자 제한 안이어도 25자부터는 넘는다.
+const PASSWORD_MAX_BYTES = 72;
+
 const INPUT_CLASS = "rounded border border-gray-300 p-3";
 
 // 회원가입 화면. 가입에 성공하면 로그인 화면으로 보낸다. (가입만으로는 로그인되지 않는다)
@@ -34,6 +38,7 @@ export default withLogout(function Page() {
     usernameInput.value = usernameInput.value.trim();
     nicknameInput.value = nicknameInput.value.trim();
 
+    // 비밀번호는 다듬지 않는다. 입력한 그대로 저장되고, 로그인할 때도 그대로 비교한다.
     // 입력란을 위에서부터 검사해서, 처음 틀린 곳을 알려 주고 그 입력란으로 보낸다.
     const fields = [
       { input: usernameInput, label: "아이디를" },
@@ -47,6 +52,16 @@ export default withLogout(function Page() {
         input.focus();
         return;
       }
+    }
+
+    if (
+      new TextEncoder().encode(passwordInput.value).length > PASSWORD_MAX_BYTES
+    ) {
+      alert(
+        "비밀번호가 너무 길어요. 한글은 24자까지, 영문·숫자는 30자까지 쓸 수 있어요.",
+      );
+      passwordInput.focus();
+      return;
     }
 
     if (passwordInput.value !== passwordConfirmInput.value) {
@@ -105,7 +120,7 @@ export default withLogout(function Page() {
           className={INPUT_CLASS}
           type="password"
           name="password"
-          placeholder="비밀번호 (2~30자)"
+          placeholder="비밀번호 (2~30자, 한글은 24자까지)"
           aria-label="비밀번호"
           autoComplete="new-password"
           maxLength={MAX_LENGTH}

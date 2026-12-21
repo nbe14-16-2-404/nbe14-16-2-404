@@ -41,8 +41,8 @@ export default withLogout(function Page() {
       return;
     }
 
-    passwordInput.value = passwordInput.value.trim();
-
+    // 비밀번호는 다듬지 않고 입력한 그대로 보낸다. 가입할 때도 그대로 저장하므로,
+    // 여기서 앞뒤 공백을 지우면 공백이 든 비밀번호로 가입한 사람이 로그인하지 못한다.
     if (passwordInput.value.length === 0) {
       alert("비밀번호를 입력해주세요.");
       passwordInput.focus();
