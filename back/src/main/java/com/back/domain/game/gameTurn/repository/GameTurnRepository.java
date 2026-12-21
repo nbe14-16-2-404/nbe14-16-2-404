@@ -3,6 +3,7 @@ package com.back.domain.game.gameTurn.repository;
 import com.back.domain.game.game.entity.Game;
 import com.back.domain.game.gameTurn.entity.GameTurn;
 import com.back.domain.word.word.entity.Word;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +13,9 @@ import java.util.Optional;
 
 public interface GameTurnRepository extends JpaRepository<GameTurn, Long> {
     // 지금까지의 턴 (turnNumber 오름차순)
+    // 턴의 word는 지연 로딩(LAZY)이라, 응답(GameTurnDto)을 만들며 단어를 읽으면 턴 수만큼 단어 조회가 더 나간다(N+1).
+    // 대전 응답은 항상 단어까지 쓰므로, 턴을 가져올 때 단어도 조인해서 쿼리 한 번으로 함께 가져온다.
+    @EntityGraph(attributePaths = "word")
     List<GameTurn> findByGameOrderByTurnNumberAsc(Game game);
 
     // 마지막 턴 (다음 단어의 첫 글자 규칙 검사용)
