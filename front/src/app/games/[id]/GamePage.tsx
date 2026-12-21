@@ -16,6 +16,7 @@ import {
   toRejectReason,
 } from "@/domain/game/rejectReason";
 import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
+import useSavedWordIds from "@/domain/vocabulary/hooks/useSavedWordIds";
 import client from "@/global/backend/client";
 
 import GameResult from "./GameResult";
@@ -154,6 +155,15 @@ export default function GamePage() {
   const remainingSeconds =
     frozenSeconds ??
     (deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000)));
+
+  // 봇 단어 중 이미 단어장에 있는 것은 처음부터 "저장됨"으로 보여 준다.
+  // 훅이라 아래 조기 반환보다 먼저 부른다. 끝난 대전은 결과 화면(GameResult)이 따로 묻는다.
+  const savedWordIds = useSavedWordIds(
+    (game?.turns ?? [])
+      .filter((turn) => turn.playerType === "BOT")
+      .map((turn) => turn.word.id),
+    !!game && !game.guest && game.status !== "FINISHED",
+  );
 
   if (!game)
     return (
@@ -331,7 +341,11 @@ export default function GamePage() {
                   {turn.word.meaning}
                 </div>
               </div>
-              <SaveWordButton wordId={turn.word.id} wordName={turn.word.name} />
+              <SaveWordButton
+                wordId={turn.word.id}
+                wordName={turn.word.name}
+                initialSaved={savedWordIds.has(turn.word.id)}
+              />
             </div>
           ) : (
             <div key={turn.turnNumber} className="flex justify-end">
