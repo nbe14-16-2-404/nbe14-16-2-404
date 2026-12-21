@@ -76,6 +76,24 @@ export default withLogin(function Page() {
   const isMeOnPage =
     rankings?.content.some((row) => row.memberId === loginMember.id) ?? false;
 
+  // 내 줄이 지금 보는 쪽에 없으면 표 위나 아래에 따로 보여 준다.
+  // 내 순위가 이 쪽의 첫 줄보다 앞이면 위, 아니면 아래다.
+  // 순위가 같으면 회원 번호가 작은 쪽이 먼저 나온다 (백엔드 정렬 기준과 같다).
+  const myRank = myStats?.rank ?? null;
+  const firstRow = rankings?.content[0];
+  const isMeBeforePage =
+    myRank !== null &&
+    firstRow !== undefined &&
+    (myRank < firstRow.rank ||
+      (myRank === firstRow.rank && loginMember.id < firstRow.memberId));
+  const myRow = myStats && myRank !== null && !isMeOnPage && (
+    <div className={`${ROW_CLASS} rounded bg-gray-200 font-bold`}>
+      <span>{myRank}</span>
+      <span className="truncate">{loginMember.name} (나)</span>
+      <span className="text-right">{myStats.winRate}%</span>
+    </div>
+  );
+
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <div className="flex items-baseline justify-between">
@@ -91,7 +109,8 @@ export default withLogin(function Page() {
         </p>
       )}
 
-      {rankings && (
+      {/* 요청이 실패한 쪽에서는 표를 숨긴다. 쪽 번호와 맞지 않는 이전 쪽의 표가 남지 않게 한다. */}
+      {rankings && !errorMsg && (
         <section className="rounded-lg border border-gray-300 p-2 text-sm">
           <div className={`${ROW_CLASS} font-bold`}>
             <span>순위</span>
@@ -103,6 +122,13 @@ export default withLogin(function Page() {
             <p className="py-6 text-center text-gray-500">
               아직 {RANKING_MIN_GAMES}판을 채운 회원이 없어요.
             </p>
+          )}
+
+          {myRow && isMeBeforePage && (
+            <>
+              {myRow}
+              <p className="px-2 text-gray-400">…</p>
+            </>
           )}
 
           <ul className="divide-y divide-gray-200">
@@ -125,15 +151,10 @@ export default withLogin(function Page() {
             })}
           </ul>
 
-          {/* 내 순위가 지금 보는 쪽에 없으면 맨 아래에 따로 보여 준다. */}
-          {myStats && myStats.rank !== null && !isMeOnPage && (
+          {myRow && !isMeBeforePage && (
             <>
               <p className="px-2 text-gray-400">…</p>
-              <div className={`${ROW_CLASS} rounded bg-gray-200 font-bold`}>
-                <span>{myStats.rank}</span>
-                <span className="truncate">{loginMember.name} (나)</span>
-                <span className="text-right">{myStats.winRate}%</span>
-              </div>
+              {myRow}
             </>
           )}
         </section>
