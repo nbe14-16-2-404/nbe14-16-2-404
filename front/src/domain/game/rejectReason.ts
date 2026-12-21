@@ -8,12 +8,24 @@ export type RejectReason = {
   detail: string;
 };
 
+// 빈칸을 냈을 때의 사유. 입력 영역이 서버에 보내기 전에 직접 막을 때와, 서버가 400-1로 거절할 때 같은 문구를 쓴다.
+export const EMPTY_WORD_REASON: RejectReason = {
+  title: "단어를 입력해 주세요",
+  detail: "빈칸은 제출할 수 없어요.",
+};
+
+// 표에 없는 코드(500-1 등)이거나 처리 중 예상 밖의 오류가 났을 때의 사유. 사용자가 할 수 있는 일은 다시 시도뿐이다.
+export const UNKNOWN_REJECT_REASON: RejectReason = {
+  title: "단어를 처리하지 못했어요",
+  detail: "잠시 후 다시 시도해 주세요.",
+};
+
 // 대전이 이미 끝났을 때의 resultCode. 대전 화면은 이 코드를 받으면 대전을 다시 불러 결과 화면으로 바꾼다.
 export const GAME_ALREADY_FINISHED = "400-6";
 
 // resultCode별 제목. 서버 README의 에러 코드 표와 맞춘다.
 const TITLES: Record<string, string> = {
-  "400-1": "단어를 입력해 주세요",
+  "400-1": EMPTY_WORD_REASON.title,
   "400-2": "앞 글자가 이어지지 않아요",
   "400-3": "이미 나온 단어예요",
   "400-4": "두 글자 이상 입력해 주세요",
@@ -26,7 +38,7 @@ const TITLES: Record<string, string> = {
 // 서버 msg를 그대로 보여 주면 안 되는 코드의 설명.
 // 400-1의 msg는 "name-NotBlank-must not be blank"처럼 개발자용 형식이고, 500-x는 사용자가 할 수 있는 일이 없다.
 const DETAILS: Record<string, string> = {
-  "400-1": "빈칸은 제출할 수 없어요.",
+  "400-1": EMPTY_WORD_REASON.detail,
   [NETWORK_ERROR_CODE]: "인터넷 연결을 확인하고 다시 시도해 주세요.",
 };
 
@@ -37,12 +49,7 @@ const DETAILS: Record<string, string> = {
 export function toRejectReason(resultCode: string, msg: string): RejectReason {
   const title = TITLES[resultCode];
 
-  if (!title) {
-    return {
-      title: "단어를 처리하지 못했어요",
-      detail: "잠시 후 다시 시도해 주세요.",
-    };
-  }
+  if (!title) return UNKNOWN_REJECT_REASON;
 
   return { title, detail: DETAILS[resultCode] ?? msg };
 }

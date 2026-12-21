@@ -2,7 +2,11 @@
 
 import { useRef, useState } from "react";
 
-import type { RejectReason } from "@/domain/game/rejectReason";
+import {
+  EMPTY_WORD_REASON,
+  type RejectReason,
+  UNKNOWN_REJECT_REASON,
+} from "@/domain/game/rejectReason";
 
 type Props = {
   // 다음에 이어야 할 글자. 첫 턴이면 null. 입력창 안내 문구에 쓴다.
@@ -32,10 +36,7 @@ export default function WordInputForm({ nextChar, onSubmit }: Props) {
     const name = input.value.trim();
     // 빈칸은 서버에 보내지 않고 바로 안내한다. 서버도 400-1로 막지만 요청을 아낀다.
     if (name.length === 0) {
-      setReason({
-        title: "단어를 입력해 주세요",
-        detail: "빈칸은 제출할 수 없어요.",
-      });
+      setReason(EMPTY_WORD_REASON);
       input.focus();
       return;
     }
@@ -49,10 +50,7 @@ export default function WordInputForm({ nextChar, onSubmit }: Props) {
     } catch {
       // 이 컴포넌트는 부모(onSubmit)가 어떻게 동작하는지 모른다. 부모가 예외를 던져도 아래에서 잠금을 풀어야 한다.
       // 그러지 않으면 버튼이 "확인 중"에 멈추고 입력창이 잠긴 채로 남아, 새로고침 말고는 풀 방법이 없다.
-      rejectReason = {
-        title: "단어를 처리하지 못했어요",
-        detail: "잠시 후 다시 시도해 주세요.",
-      };
+      rejectReason = UNKNOWN_REJECT_REASON;
     }
 
     setIsSubmitting(false);
