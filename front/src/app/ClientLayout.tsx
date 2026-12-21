@@ -10,83 +10,52 @@ export default function ClientLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const authState = useAuthContext();
+  const { loginMember, isLogin, logout: _logout } = useAuthContext();
   const router = useRouter();
-
-  const { loginMember, isLogin, logout: _logout } = authState;
-
-  const frontendBaseUrl = process.env.NEXT_PUBLIC_FRONTEND_BASE_URL as string;
-  const redirectUrl = encodeURIComponent(`${frontendBaseUrl}/members/me`);
-
-  // 소셜 로그인도 프론트 주소로 시작한다(rewrites로 백엔드에 넘어감). 그래야 로그인 쿠키가 프론트 주소에 붙는다.
-  const loginUrl = (providerTypeCode: string) =>
-    `/oauth2/authorization/${providerTypeCode}?redirectUrl=${redirectUrl}`;
 
   const logout = () => {
     _logout(() => router.replace("/"));
   };
 
   return (
-    <>
-      <header>
-        <nav className="flex">
-          <Link href="/" className="p-2 rounded hover:bg-gray-100">
-            메인
+    // 모바일 화면 폭을 기준으로 만든 화면이라, 넓은 화면에서도 가운데에 같은 폭으로 보여 준다.
+    <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
+      <header className="flex items-center justify-between border-b border-dashed border-gray-300 p-4">
+        <Link href="/" className="text-lg font-bold">
+          어의없네
+        </Link>
+        {!isLogin && (
+          <Link
+            href="/members/login"
+            className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
+          >
+            로그인
           </Link>
-          {!isLogin && (
-            <>
-              <Link
-                href="/members/login"
-                className="p-2 rounded hover:bg-gray-100"
-              >
-                로그인
-              </Link>
-              <a
-                href={loginUrl("kakao")}
-                className="p-2 rounded hover:bg-gray-100"
-              >
-                카카오 로그인
-              </a>
-              <a
-                href={loginUrl("google")}
-                className="p-2 rounded hover:bg-gray-100"
-              >
-                구글 로그인
-              </a>
-              <a
-                href={loginUrl("naver")}
-                className="p-2 rounded hover:bg-gray-100"
-              >
-                네이버 로그인
-              </a>
-            </>
-          )}
-          {isLogin && (
+        )}
+        {isLogin && (
+          <div className="flex items-center gap-2 text-sm">
+            <Link
+              href="/members/me"
+              className="flex items-center gap-2 rounded p-1 hover:bg-gray-100"
+            >
+              <img
+                src={loginMember.profileImgUrl}
+                width="24"
+                alt=""
+                className="aspect-[1/1] rounded-full object-cover"
+              />
+              <span>{loginMember.name}님</span>
+            </Link>
             <button
               onClick={logout}
-              className="p-2 rounded hover:bg-gray-100 flex"
+              className="rounded border border-gray-300 px-3 py-1 hover:bg-gray-100"
             >
               로그아웃
             </button>
-          )}
-          {isLogin && (
-            <Link
-              href="/members/me"
-              className="p-2 rounded hover:bg-gray-100 flex gap-2"
-            >
-              <span>{loginMember.name}님의 정보</span>
-              <img
-                src={loginMember.profileImgUrl}
-                width="30"
-                alt=""
-                className="rounded-full object-cover aspect-[1/1]"
-              />
-            </Link>
-          )}
-        </nav>
+          </div>
+        )}
       </header>
-      <main className="flex-1 flex flex-col">{children}</main>
-      <footer className="text-center p-2">푸터</footer>
-    </>
+      <main className="flex flex-1 flex-col">{children}</main>
+    </div>
   );
 }

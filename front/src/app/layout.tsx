@@ -17,8 +17,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "사이트 A",
-  description: "스프링부트, Next.js 연동",
+  title: "어의없네",
+  description: "봇과 끝말잇기하며 모르는 단어를 단어장에 모아요",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
