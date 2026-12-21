@@ -8,7 +8,12 @@ export default function withLogin<P extends object>(
   Component: React.ComponentType<P>,
 ) {
   return function WithLoginComponent(props: P) {
-    const { isLogin } = useAuthContext();
+    const { isAuthChecked, isLogin } = useAuthContext();
+
+    // 로그인 확인 전에는 안내를 띄우지 않는다. 로그인한 사용자가 새로고침할 때 안내가 깜빡이지 않게 한다.
+    if (!isAuthChecked) {
+      return null;
+    }
 
     if (!isLogin) {
       return <LoginRequired />;

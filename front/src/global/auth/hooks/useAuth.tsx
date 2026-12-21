@@ -16,11 +16,15 @@ export default function useAuth() {
   const [loginMember, setLoginMember] = useState<MemberDto>(
     null as unknown as MemberDto,
   );
+  // 첫 /members/me 응답이 오기 전에는 로그인 여부를 모른다. 이때 isLogin은 false라서 따로 구분한다.
+  const [isAuthChecked, setIsAuthChecked] = useState(false);
   const isLogin = loginMember !== null;
   const isAdmin = isLogin && loginMember.isAdmin;
 
   useEffect(() => {
     client.GET("/api/v1/members/me").then((res) => {
+      setIsAuthChecked(true);
+
       if (res.error) {
         const resultCode = (res.error as { resultCode?: string }).resultCode;
 
@@ -56,6 +60,7 @@ export default function useAuth() {
   };
 
   return {
+    isAuthChecked,
     isLogin,
     isAdmin,
     loginMember,
