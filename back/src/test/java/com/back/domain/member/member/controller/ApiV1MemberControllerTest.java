@@ -450,4 +450,26 @@ public class ApiV1MemberControllerTest {
                 .andExpect(jsonPath("$.resultCode").value("401-2"))
                 .andExpect(jsonPath("$.msg").value("Authorization 헤더가 Bearer 형식이 아닙니다."));
     }
+
+    @Test
+    @DisplayName("회원가입, 무효가 된 apiKey 쿠키가 남아 있어도 가입된다")
+    void t17() throws Exception {
+        // 다른 기기 로그인이나 로그아웃으로 무효가 된 쿠키가 남은 브라우저에서 가입하는 상황
+        mvc
+                .perform(
+                        post("/api/v1/members")
+                                .cookie(new Cookie("apiKey", "no-such-api-key"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "username": "usernew",
+                                            "password": "1234",
+                                            "nickname": "무명"
+                                        }
+                                        """.stripIndent())
+                )
+                .andDo(print())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"));
+    }
 }

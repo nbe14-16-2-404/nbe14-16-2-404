@@ -3,6 +3,7 @@ package com.back.domain.member.member.service;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.entity.MemberProvider;
 import com.back.domain.member.member.entity.MemberRole;
+import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,10 +11,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -21,6 +27,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class MemberServiceTest {
     @Autowired
     private MemberService memberService;
+    @MockitoSpyBean
+    private MemberRepository memberRepository;
 
     @Test
     @DisplayName("아이디/비밀번호로 가입한 회원은 role이 USER, provider가 LOCAL이고 providerId가 없다.")
@@ -195,5 +203,21 @@ public class MemberServiceTest {
                 memberService.join("other-username", null, "다른 회원", null, MemberProvider.KAKAO, "12345")
         )
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("가입, 아이디 중복 확인을 통과했어도 DB 유니크 제약에 걸리면 500이 아니라 409-1")
+    void t15() {
+        // 같은 아이디로 동시에 들어온 두 가입 요청이 모두 사전 확인을 통과한 상황을 만든다.
+        doReturn(Optional.empty()).when(memberRepository).findByUsername("user1");
+
+        ServiceException e = catchThrowableOfType(
+                ServiceException.class,
+                () -> memberService.join("user1", "1234", "동시 가입")
+        );
+
+        assertThat(e).isNotNull();
+        assertThat(e.getRsData().resultCode()).isEqualTo("409-1");
+        assertThat(e.getRsData().msg()).isEqualTo("이미 존재하는 아이디입니다.");
     }
 }
