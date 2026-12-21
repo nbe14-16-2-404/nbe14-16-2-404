@@ -46,6 +46,8 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/turns").permitAll()
                                 // 단어장: 회원 전용 (아래 /api/*/** 규칙에도 포함되지만 의도를 드러내려고 명시)
                                 .requestMatchers("/api/*/vocabularies/**").authenticated()
+                                // 단어 검색: 회원 전용. 검색이 사전 API 호출 한도를 쓰므로 로그인한 회원에게만 연다
+                                .requestMatchers("/api/*/words/**").authenticated()
                                 .requestMatchers(
                                         "/api/*/members/login",
                                         "/api/*/members/logout"
