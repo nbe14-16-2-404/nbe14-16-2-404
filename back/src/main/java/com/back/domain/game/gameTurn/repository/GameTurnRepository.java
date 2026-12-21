@@ -4,6 +4,8 @@ import com.back.domain.game.game.entity.Game;
 import com.back.domain.game.gameTurn.entity.GameTurn;
 import com.back.domain.word.word.entity.Word;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -23,4 +25,9 @@ public interface GameTurnRepository extends JpaRepository<GameTurn, Long> {
     boolean existsByGameAndWord_Name(Game game, String name);
 
     long countByGame(Game game);
+
+    // 이 대전에서 쓴 단어의 글자(name)만 한 번에 가져온다. (봇의 후보에서 쓴 단어를 뺄 때 쓴다)
+    // 턴을 가져와 getWord().getName()을 돌리면 턴마다 Word를 따로 조회(N+1)하므로, 조인 쿼리 한 번으로 이름만 뽑는다.
+    @Query("select t.word.name from GameTurn t where t.game = :game")
+    List<String> findWordNamesByGame(@Param("game") Game game);
 }

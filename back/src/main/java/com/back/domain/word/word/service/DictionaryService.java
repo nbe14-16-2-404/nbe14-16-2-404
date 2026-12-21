@@ -2,6 +2,7 @@ package com.back.domain.word.word.service;
 
 import com.back.domain.word.word.dto.DictionaryEntry;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -23,4 +24,17 @@ public interface DictionaryService {
      * @return 사전에 명사로 있으면 그 항목, 없거나 명사가 아니면 빈 Optional
      */
     Optional<DictionaryEntry> findNoun(String name);
+
+    /**
+     * 주어진 글자로 시작하는 명사를 사전에서 찾는다. 봇이 낼 단어 후보를 고르는 데 쓰인다.
+     * 없으면 null 이 아니라 빈 리스트를 돌려준다. 호출하는 쪽이 null 체크를 안 해도 되게 하기 위해서다.
+     * <p>
+     * 구현은 조건에 맞는 명사를 빠짐없이 돌려주는 것을 원칙으로 한다.
+     * 일부만 돌려주면, 돌려준 단어가 모두 이미 쓰였을 때 사전에 이을 단어가 더 있는데도 봇이 지게 된다.
+     * 외부 API의 상한 때문에 일부만 돌려줄 수밖에 없다면, 그 기준을 WORD-41에서 정해 여기에 적는다.
+     *
+     * @param firstChar 단어의 첫 글자. (예: '과')
+     * @return 그 글자로 시작하는 명사들. 순서는 구현마다 다를 수 있다. 없으면 빈 리스트.
+     */
+    List<DictionaryEntry> findNounsStartingWith(char firstChar);
 }

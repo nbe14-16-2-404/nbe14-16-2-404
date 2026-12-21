@@ -17,8 +17,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -133,6 +135,12 @@ public class GameService {
     // 이 대전에서 이미 쓴 글자인지. 글자가 같은 다른 뜻의 단어(동음이의어)도 중복으로 본다. (규칙 400-3 검사용)
     public boolean isWordNameUsed(Game game, String name) {
         return gameTurnRepository.existsByGameAndWord_Name(game, name);
+    }
+
+    // 이 대전에서 쓴 단어의 글자 모음. 후보 여러 개를 한 번에 걸러야 할 때(봇) 쓴다.
+    // Set 으로 바꿔주는 이유: contains 메서드가 List보다 Set에서 훨씬 빠르다. (List는 O(n), Set은 O(1))
+    public Set<String> findUsedWordNames(Game game) {
+        return new HashSet<>(gameTurnRepository.findWordNamesByGame(game));
     }
 
     // 대전을 끝낸다. 변경 감지로 저장되므로 트랜잭션 안에서 호출한다. 이미 끝난 대전이면 400-6
