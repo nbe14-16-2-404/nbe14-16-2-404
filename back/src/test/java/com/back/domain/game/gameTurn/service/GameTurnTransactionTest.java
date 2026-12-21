@@ -36,10 +36,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * 단어 제출의 트랜잭션 동작을 확인한다: 중간에 실패하면 전부 되돌려지는지, 동시에 온 요청이 차례로 처리되는지.
@@ -127,20 +128,22 @@ public class GameTurnTransactionTest {
 
     @Test
     @DisplayName("사용자 턴을 저장한 뒤 봇 단계에서 실패하면 사용자 턴과 새로 저장한 단어까지 되돌려진다")
-    void t1() {
+    void t1() throws Exception {
         Game game = newCommittedGame();
 
         // 규칙 검증과 사용자 턴 저장은 통과하고, 그 다음 단계에서 실패하게 만든다.
         doThrow(new IllegalStateException("봇 단계 실패 (테스트)"))
                 .when(botWordSelector).selectOrFinish(any(Game.class));
 
-        // 처리하지 않은 예외는 MockMvc가 그대로 던진다. (실제 서버에서는 500 응답)
-        assertThatThrownBy(() -> mvc.perform(
-                post("/api/v1/games/" + game.getId() + "/turns")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\": \"사과\"}")
-                        .cookie(new Cookie("guestToken", GUEST_TOKEN))
-        )).hasRootCauseMessage("봇 단계 실패 (테스트)");
+        // 처리하지 못한 예외는 GlobalExceptionHandler의 전체 처리기가 500-1로 바꿔 응답한다.
+        mvc.perform(
+                        post("/api/v1/games/" + game.getId() + "/turns")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\": \"사과\"}")
+                                .cookie(new Cookie("guestToken", GUEST_TOKEN))
+                )
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.resultCode").value("500-1"));
 
         // 제출 전체가 한 트랜잭션이라, 뒤 단계가 실패하면 앞에서 저장한 사용자 턴도 함께 롤백된다.
         assertThat(turnNames(game)).isEmpty();
