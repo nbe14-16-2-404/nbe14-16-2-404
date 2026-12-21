@@ -211,7 +211,7 @@ public class ApiV1WordControllerTest {
     }
 
     @Test
-    @DisplayName("단어 검색, page·pageSize가 범위를 벗어나면 400-1")
+    @DisplayName("단어 검색, page(1~1000)·pageSize(1~100)가 범위를 벗어나면 400-1")
     @WithUserDetails("user1")
     void t10() throws Exception {
         search("사과", "0", null)
@@ -225,6 +225,20 @@ public class ApiV1WordControllerTest {
         search("사과", null, "101")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // page 상한이 없으면 이 값은 건너뛸 개수가 int 범위를 넘어 500으로 끝났다.
+        search("과", "21474838", "100")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        search("과", "1001", null)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // 상한 바로 아래는 정상이다. 결과가 없는 쪽이라 빈 목록이 나온다.
+        search("과", "1000", "100")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(0));
     }
 
     @Test
