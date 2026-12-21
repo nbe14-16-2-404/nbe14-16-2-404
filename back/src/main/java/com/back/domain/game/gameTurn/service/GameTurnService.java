@@ -81,7 +81,7 @@ public class GameTurnService {
      * 트랜잭션 안에서 사전을 부르면 응답을 기다리는 동안 DB 연결과 대전 행 잠금을 붙잡는다.
      * 운영 DB 연결은 5개라서, 사전이 느린 요청이 몇 개만 겹쳐도 로그인·조회 같은 다른 API까지 연결을 기다리게 된다. (WORD-59)
      * <ol>
-     *     <li>읽기 트랜잭션: 주인 확인(403-2, 404-1)과 사전 없이 하는 규칙 검사. 잠그지 않는다.
+     *     <li>읽기 트랜잭션: 주인 확인(403-2, 404-1), 제한 시간 검사(400-7), 사전 없이 하는 규칙 검사. 잠그지 않는다.
      *     주인이 아닌 요청이나 규칙에 어긋난 단어로 사전 호출 한도를 쓰지 않게 사전보다 먼저 한다.</li>
      *     <li>트랜잭션 없음: 사용자 단어의 사전 조회(400-5)와 봇 후보 받기. DB 연결을 붙잡지 않는다.</li>
      *     <li>쓰기 트랜잭션: 대전 행을 잠그고 규칙을 다시 검사한 뒤 사용자 턴·봇 턴을 저장한다.
@@ -94,16 +94,20 @@ public class GameTurnService {
      * @param guestToken 게스트 쿠키 값. 없으면 null
      * @param rawName    사용자가 입력한 단어. 앞뒤 공백은 여기서 지운다.
      * @return 저장한 사용자 턴, 봇 턴, 대전 상태
-     * @throws ServiceException 404-1, 403-2, 규칙에 어긋나면 400-2 ~ 400-6, 사전 장애면 503-1
+     * @throws ServiceException 404-1, 403-2, 규칙에 어긋나면 400-2 ~ 400-6, 제한 시간이 지났으면 400-7, 사전 장애면 503-1
      */
     public SubmitResult submit(long gameId, Member actor, String guestToken, String rawName) {
         // 입력은 여기서 한 번만 다듬는다. 앞 글자 비교, 중복 검사, 사전 조회가 모두 같은 값을 보게 하기 위해서다.
         // null은 그대로 넘겨서 규칙 검사가 400-4로 거절하게 둔다.
         String name = rawName == null ? null : rawName.strip();
 
-        // 1단계: 주인 확인과 사전 없이 하는 규칙 검사
+        // 1단계: 주인 확인, 제한 시간 검사, 사전 없이 하는 규칙 검사
         readOnlyTransaction.executeWithoutResult(status -> {
             Game game = gameService.findOwnedById(gameId, actor, guestToken);
+            // 제한 시간(+여유 시간)이 지난 뒤 낸 단어는 받지 않는다(400-7). 화면은 400-7을 받으면 timeout API로 대전을 끝낸다.
+            // 3단계에서 다시 재지 않는다. 사전 응답을 기다린 시간까지 사용자 시간으로 치면, 제때 낸 단어가 거절될 수 있다.
+            // 그사이 timeout API가 대전을 끝냈다면 3단계의 규칙 재검사가 400-6으로 막는다.
+            gameService.checkSubmitTime(game);
             wordRuleValidator.checkRules(game, name);
         });
 

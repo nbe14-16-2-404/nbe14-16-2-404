@@ -26,6 +26,9 @@ public class GameDto {
     // 지금까지의 턴 (turnNumber 오름차순)
     // 새로고침해도 대전 화면이 이전 턴을 다시 그리고, 결과 화면이 "이번 판 단어"를 보여 주려면 응답에 턴이 있어야 한다.
     public final List<GameTurnDto> turns;
+    // 이번 사용자 턴의 남은 시간(밀리초). 시간이 지났으면 0, 끝난 대전이면 null
+    // 화면은 이 값으로 마감 시각을 잡아 타이머를 그리고, 0이 되면 timeout API를 부른다.
+    public final Long remainingMillis;
     public final LocalDateTime createdAt;
     public final LocalDateTime endedAt;
 
@@ -44,6 +47,7 @@ public class GameDto {
         this.nextChar = turns.isEmpty()
                 ? null
                 : turns.getLast().getWord().getLastChar();
+        this.remainingMillis = game.getRemainingMillis(LocalDateTime.now());
         this.createdAt = game.getCreatedAt();
         this.endedAt = game.getEndedAt();
     }
