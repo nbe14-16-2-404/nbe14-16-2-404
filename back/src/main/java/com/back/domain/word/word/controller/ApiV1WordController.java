@@ -41,7 +41,7 @@ public class ApiV1WordController {
     @Operation(
             summary = "단어 검색",
             description = "검색어(kw)가 이름에 들어 있는 단어를 찾는다. 검색어와 같은 단어가 맨 앞. "
-                    + "검색어가 사전에 있는 명사면 처음 찾는 단어도 결과에 나온다. 사전 장애는 503-1."
+                    + "검색어가 사전에 있는 명사면 처음 찾는 단어도 결과에 나온다. 사전 장애 때는 DB에 있는 단어로만 검색한다(200-1)."
     )
     public RsData<PageDto<WordDto>> search(
             // 사전 API로 그대로 넘어가는 값이라 길이를 제한한다.

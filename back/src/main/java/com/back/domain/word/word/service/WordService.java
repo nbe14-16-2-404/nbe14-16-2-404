@@ -63,7 +63,10 @@ public class WordService {
                 // 사전이 던지는 ServiceException은 장애(503-1)뿐이다. 다른 코드가 오면 예상 밖이므로 그대로 올린다.
                 if (!"503-1".equals(e.getRsData().resultCode())) throw e;
 
-                log.warn("사전 조회에 실패해 DB에 있는 단어로만 검색합니다.");
+                // 사용자에게는 정상 응답이 나가므로, 운영 중에 사전 장애를 알아챌 단서는 이 로그뿐이다. 그래서 메시지를 함께 남긴다.
+                // 자세한 원인(예외 종류)은 StdictDictionaryService가 503-1을 만들 때 이미 기록하므로 스택 트레이스는 넣지 않는다.
+                // 메시지는 "503-1 : 사전 서비스에 연결할 수 없습니다..."라서 사전 API 키가 들어가지 않는다.
+                log.warn("사전 조회에 실패해 DB에 있는 단어로만 검색합니다: {}", e.getMessage());
             }
         }
 
