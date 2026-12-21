@@ -140,6 +140,26 @@ export interface paths {
         patch: operations["modify"];
         trace?: never;
     };
+    "/api/v1/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 단어 검색
+         * @description 검색어(kw)가 이름에 들어 있는 단어를 찾는다. 검색어와 같은 단어가 맨 앞. 검색어가 사전에 있는 명사면 처음 찾는 단어도 결과에 나온다. 사전 장애는 503-1.
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rankings": {
         parameters: {
             query?: never;
@@ -260,6 +280,23 @@ export interface paths {
         };
         /** 단건 조회 */
         get: operations["getItem_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 메인 페이지 */
+        get: operations["main"];
         put?: never;
         post?: never;
         delete?: never;
@@ -396,8 +433,8 @@ export interface components {
         VocabularyModifyReqBody: {
             isMemorized: boolean;
         };
-        PageDtoVocabularyDto: {
-            content: components["schemas"]["VocabularyDto"][];
+        PageDtoWordDto: {
+            content: components["schemas"]["WordDto"][];
             pageable: components["schemas"]["PageableDto"];
         };
         PageableDto: {
@@ -409,6 +446,15 @@ export interface components {
             totalElements: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        RsDataPageDtoWordDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoWordDto"];
+        };
+        PageDtoVocabularyDto: {
+            content: components["schemas"]["VocabularyDto"][];
+            pageable: components["schemas"]["PageableDto"];
         };
         RsDataPageDtoVocabularyDto: {
             resultCode: string;
@@ -781,6 +827,39 @@ export interface operations {
             };
         };
     };
+    search: {
+        parameters: {
+            query: {
+                kw: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoWordDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     getItems_1: {
         parameters: {
             query?: {
@@ -981,6 +1060,35 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["MemberWithUsernameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    main: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
                 };
             };
             /** @description Bad Request */

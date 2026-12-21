@@ -4,6 +4,9 @@ import com.back.domain.word.word.dto.DictionaryEntry;
 import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +18,40 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor // final 필드를 받는 생성자를 만들어 준다 (생성자 주입)
 public class WordService {
     private final WordRepository wordRepository;
+    private final DictionaryService dictionaryService;
+
+    /**
+     * 검색어가 이름에 들어 있는 단어를 찾는다. page는 1부터 센다.
+     * <p>
+     * DB에 저장된 단어에서 찾는다. 다만 DB에는 지금까지 대전에 나온 단어만 있어서, 그대로 두면 처음 찾는 단어는 결과가 없다.
+     * 그래서 검색어 자체가 사전에 있는 명사면 먼저 DB에 저장해 둔다. 저장해야 id가 생겨서 단어장에 추가할 수 있다.
+     * <p>
+     * 일부러 @Transactional을 붙이지 않았다. 사전 조회는 외부 HTTP 호출이라, 트랜잭션으로 묶으면 응답을 기다리는 동안
+     * DB 연결을 붙잡는다. 저장과 조회는 리포지토리 메서드가 각자 짧은 트랜잭션으로 처리한다.
+     *
+     * @param rawKw    사용자가 입력한 검색어. 앞뒤 공백은 여기서 지운다.
+     * @param page     쪽 번호 (1부터)
+     * @param pageSize 한 쪽의 단어 수
+     * @return 검색어와 똑같은 단어가 맨 앞에 오는 검색 결과. 없으면 빈 쪽.
+     * @throws com.back.global.exception.ServiceException 사전 서버에 문제가 있으면 503-1
+     */
+    public Page<Word> search(String rawKw, int page, int pageSize) {
+        String kw = rawKw.strip();
+        Pageable pageable = PageRequest.of(page - 1, pageSize);
+
+        // 저장된 단어는 모두 한글 음절로만 되어 있다. 한글이 아닌 검색어는 결과가 있을 수 없으므로 조회하지 않는다.
+        // LIKE에서 특별한 뜻을 가진 %와 _도 여기서 걸러진다. (걸러지지 않으면 "%" 검색에 모든 단어가 나온다)
+        if (!WordRuleValidator.isHangulSyllables(kw)) {
+            return Page.empty(pageable);
+        }
+
+        // 한 글자는 끝말잇기 단어가 될 수 없어 저장하지 않는다. 사전 호출도 아낀다.
+        if (kw.length() >= WordRuleValidator.MIN_LENGTH) {
+            dictionaryService.findNoun(kw).ifPresent(this::findOrCreate);
+        }
+
+        return wordRepository.search(kw, pageable);
+    }
 
     /**
      * 사전 항목에 해당하는 Word를 돌려준다. DB에 없으면 새로 저장한다.
