@@ -5,6 +5,7 @@ import type {
   PageDto,
   RsDataError,
   VocabularyDto,
+  WordDto,
 } from "@/domain/vocabulary/types";
 import client from "@/global/backend/client";
 
@@ -104,4 +105,16 @@ export function deleteVocabulary(
       ? { error: res.error }
       : { data: { data: null } };
   });
+}
+
+// GET /api/v1/words?kw= (회원만). 검색어가 이름에 든 단어를 찾는다. 검색어와 같은 단어가 맨 앞에 온다.
+export function searchWords(
+  kw: string,
+  pageSize: number,
+): Promise<ApiResult<PageDto<WordDto>>> {
+  return call(() =>
+    client.GET("/api/v1/words", {
+      params: { query: { kw: kw.trim(), page: 1, pageSize } },
+    }),
+  );
 }
