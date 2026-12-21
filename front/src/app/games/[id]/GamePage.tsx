@@ -78,7 +78,11 @@ export default function GamePage() {
     if (res.ok) {
       // 내 턴·봇 턴이 들어간 턴 목록, 다음 글자, 끝났는지·승패까지 서버가 준 대전 상태를 그대로 쓴다.
       // 봇이 단어를 잇지 못하면 game이 끝난 상태로 와서, 다시 그릴 때 결과 화면으로 바뀐다.
-      setGame(res.data.game);
+      // 단, 이미 끝난 대전이면 덮어쓰지 않는다. 봇 응답을 기다리는 2~4초 사이에 기권하면
+      // 기권 응답(끝남)이 먼저 오고 제출 응답(진행 중)이 늦게 와서, 끝난 대전이 진행 중 화면으로 돌아갈 수 있기 때문이다.
+      // 함수로 넘겨야 이 응답이 도착한 시점의 최신 상태(prev)를 보고 판단할 수 있다.
+      const next = res.data.game;
+      setGame((prev) => (prev?.status === "FINISHED" ? prev : next));
       return null;
     }
 
@@ -90,11 +94,16 @@ export default function GamePage() {
     }
 
     // 400-6: 다른 탭에서 기권하는 등으로 대전이 이미 끝났다. 대전을 다시 불러 결과 화면을 보여 준다.
+    // 다시 부르기가 실패해도(네트워크 오류 등) 예외를 밖으로 던지지 않는다. 거절 사유는 그대로 보여 주면 된다.
     if (res.resultCode === GAME_ALREADY_FINISHED) {
-      const latest = await client.GET("/api/v1/games/{id}", {
-        params: { path: { id: gameId } },
-      });
-      if (latest.data) setGame(latest.data);
+      try {
+        const latest = await client.GET("/api/v1/games/{id}", {
+          params: { path: { id: gameId } },
+        });
+        if (latest.data) setGame(latest.data);
+      } catch {
+        // 화면은 진행 중으로 남지만 "이미 끝난 대전이에요"가 보이므로, 사용자가 새로고침하면 결과 화면이 나온다.
+      }
     }
 
     return toRejectReason(res.resultCode, res.msg);

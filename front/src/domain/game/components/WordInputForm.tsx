@@ -43,7 +43,17 @@ export default function WordInputForm({ nextChar, onSubmit }: Props) {
     setIsSubmitting(true);
     setReason(null);
 
-    const rejectReason = await onSubmit(name);
+    let rejectReason: RejectReason | null;
+    try {
+      rejectReason = await onSubmit(name);
+    } catch {
+      // 이 컴포넌트는 부모(onSubmit)가 어떻게 동작하는지 모른다. 부모가 예외를 던져도 아래에서 잠금을 풀어야 한다.
+      // 그러지 않으면 버튼이 "확인 중"에 멈추고 입력창이 잠긴 채로 남아, 새로고침 말고는 풀 방법이 없다.
+      rejectReason = {
+        title: "단어를 처리하지 못했어요",
+        detail: "잠시 후 다시 시도해 주세요.",
+      };
+    }
 
     setIsSubmitting(false);
     setReason(rejectReason);
