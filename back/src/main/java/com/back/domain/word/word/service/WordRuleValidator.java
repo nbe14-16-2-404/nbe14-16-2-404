@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * 제출한 단어가 끝말잇기 규칙에 맞는지 검증하는 클래스. 저장은 하지 않는다.
@@ -69,7 +70,8 @@ public class WordRuleValidator {
 
             // 글자를 직접 비교하지 않고 두음법칙을 거친다. (예: "력"으로 끝나면 "역"으로 시작해도 된다)
             if (!DueumRule.canFollow(lastChar, name.charAt(0))) {
-                throw new ServiceException("400-2", "'%s'(으)로 시작하는 단어를 입력해 주세요.".formatted(lastChar));
+                // 두음법칙으로 허용되는 글자도 함께 알려 준다. (예: '력' 또는 '역') 원래 글자만 알려 주면 이을 단어가 없다고 오해한다.
+                throw new ServiceException("400-2", "%s(으)로 시작하는 단어를 입력해 주세요.".formatted(formatAllowedChars(lastChar)));
             }
         }
 
@@ -103,5 +105,15 @@ public class WordRuleValidator {
      */
     static boolean isHangulSyllables(String name) {
         return name.chars().allMatch(c -> c >= '가' && c <= '힣');
+    }
+
+    /**
+     * 끝 글자 뒤에 이을 수 있는 글자를 400-2 메시지용 문구로 만든다.
+     * 예: '력' → "'력' 또는 '역'", '교' → "'교'"
+     */
+    static String formatAllowedChars(char lastChar) {
+        return DueumRule.allowedFirstChars(lastChar).stream()
+                .map(c -> "'" + c + "'")
+                .collect(Collectors.joining(" 또는 "));
     }
 }

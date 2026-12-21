@@ -448,6 +448,7 @@ export interface components {
             /** @enum {string} */
             difficulty: "EASY" | "HARD";
             nextChar: string;
+            nextChars: string[];
             turns: components["schemas"]["GameTurnDto"][];
             /** Format: int64 */
             remainingMillis: number;

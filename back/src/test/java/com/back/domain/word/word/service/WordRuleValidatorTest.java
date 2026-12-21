@@ -186,4 +186,28 @@ public class WordRuleValidatorTest {
         gameService.surrender(game);
         assertRejected(game, "가", "400-6");
     }
+
+    @Test
+    @DisplayName("400-2 메시지: 두음법칙으로 허용되는 글자도 함께 알려 준다.")
+    void t12() {
+        Game game = newGame();
+        addTurn(game, "T-1", "노력", PlayerType.USER);
+
+        // 원래 글자만 알려 주면 "역"으로 이을 수 있다는 걸 사용자가 모른다. (WORD-71)
+        assertThatThrownBy(() -> validate(game, "사과"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessage("400-2 : '력' 또는 '역'(으)로 시작하는 단어를 입력해 주세요.");
+    }
+
+    @Test
+    @DisplayName("400-2 메시지: 두음법칙 대상이 아닌 글자는 그 글자만 알려 준다.")
+    void t13() {
+        Game game = newGame();
+        addTurn(game, "T-1", "학교", PlayerType.USER);
+
+        // "교"는 ㄱ으로 시작해 두음법칙 대상이 아니다. ("요"로 이을 수 없다)
+        assertThatThrownBy(() -> validate(game, "사과"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessage("400-2 : '교'(으)로 시작하는 단어를 입력해 주세요.");
+    }
 }
