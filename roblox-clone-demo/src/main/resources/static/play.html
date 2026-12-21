@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>플레이 - Blox 데모</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body class="play">
+  <div id="viewport"></div>
+
+  <div class="hud top-left">
+    <a href="/" class="btn small">← 나가기</a>
+    <span id="title" class="hud-title"></span>
+    <span id="badge" class="badge"></span>
+  </div>
+  <div class="hud top-right" id="leaderboard"></div>
+  <div class="hud chat">
+    <div id="chat-log"></div>
+    <input id="chat-input" maxlength="100" placeholder="채팅 입력 후 Enter (Esc 취소)" hidden>
+  </div>
+  <div class="hud bottom-left help" id="help"></div>
+  <div id="toasts"></div>
+  <div class="hud bottom-right console" id="console" hidden>
+    <div class="console-head">서버 스크립트 콘솔 <button id="console-close" class="btn small">닫기</button></div>
+    <div id="console-lines"></div>
+  </div>
+  <div id="overlay" class="overlay">연결 중...</div>
+
+  <script type="module" src="/js/play.js"></script>
+</body>
+</html>

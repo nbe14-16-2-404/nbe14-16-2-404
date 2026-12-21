@@ -1,0 +1,255 @@
+// 플레이 화면과 에디터가 함께 쓰는 "엔진" 부분.
+//
+//  - SceneView: 블록(Part) 목록을 Three.js 장면으로 그린다. 3D 는 원근 카메라, 2D 는 옆에서 보는 직교 카메라.
+//  - moveAndCollide: 내 캐릭터 이동·충돌 계산. 로블록스처럼 자기 캐릭터 물리는 각자 브라우저가 계산한다.
+//
+// 블록은 회전이 없는 직육면체(AABB)라서 충돌은 "상자끼리 겹치는가"만 보면 된다.
+import * as THREE from 'three';
+
+/** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 서버 Room.PLAYER_HALF 와 같아야 한다 */
+export const PLAYER_HALF = [1, 2, 1];
+export const GRAVITY = 60;
+export const WALK_SPEED = 16;
+export const JUMP_SPEED = 22;
+
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
+
+export class SceneView {
+  constructor(container, { dimension = '3d', background = '#bfe3ff' } = {}) {
+    this.container = container;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(background);
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#667788', 1.6));
+    const sun = new THREE.DirectionalLight('#ffffff', 1.6);
+    sun.position.set(30, 60, 20);
+    this.scene.add(sun);
+
+    this.persp = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
+    this.persp.position.set(30, 30, 40);
+    this.persp.lookAt(0, 0, 0);
+    this.orthoHeight = 36; // 2D 화면에 보이는 세로 길이(단위)
+    this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
+    this.ortho.position.set(0, 5, 100);
+
+    /** id -> part 데이터 */
+    this.parts = new Map();
+    /** id -> Mesh */
+    this.meshes = new Map();
+
+    this.setDimension(dimension);
+    new ResizeObserver(() => this.resize()).observe(container);
+  }
+
+  get camera() {
+    return this.dimension === '2d' ? this.ortho : this.persp;
+  }
+
+  setDimension(dimension) {
+    this.dimension = dimension === '2d' ? '2d' : '3d';
+    this.resize();
+  }
+
+  resize() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h);
+    this.persp.aspect = w / h;
+    this.persp.updateProjectionMatrix();
+    const halfH = this.orthoHeight / 2;
+    const halfW = (halfH * w) / h;
+    Object.assign(this.ortho, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
+    this.ortho.updateProjectionMatrix();
+  }
+
+  /** 블록 추가 또는 갱신. 메시는 1x1x1 상자를 size 만큼 늘려서(scale) 쓴다 */
+  upsertPart(part) {
+    this.parts.set(part.id, part);
+    let mesh = this.meshes.get(part.id);
+    if (!mesh) {
+      const base = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+      mesh = new THREE.Mesh(UNIT_BOX, base);
+      mesh.userData.base = base;
+      const edges = new THREE.LineSegments(UNIT_EDGES, new THREE.LineBasicMaterial({ color: '#000000', transparent: true, opacity: 0.18 }));
+      mesh.add(edges);
+      mesh.userData.partId = part.id;
+      this.scene.add(mesh);
+      this.meshes.set(part.id, mesh);
+    }
+    mesh.position.set(...part.position);
+    mesh.scale.set(...part.size);
+    const t = part.transparency || 0;
+    const base = mesh.userData.base;
+    base.color.set(part.color);
+    base.transparent = t > 0;
+    base.opacity = 1 - t;
+    base.depthWrite = t < 0.5;
+    mesh.visible = t < 1;
+    this.applyText(mesh, part);
+    return mesh;
+  }
+
+  /** text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 내용이 바뀔 때만 다시 그린다 */
+  applyText(mesh, part) {
+    const text = part.text || '';
+    const key = [text, part.color, part.size[0], part.size[1], part.transparency || 0].join('|');
+    if (mesh.userData.textKey === key) return;
+    mesh.userData.textKey = key;
+    const base = mesh.userData.base;
+    if (mesh.userData.textMat) {
+      mesh.userData.textMat.map.dispose();
+      mesh.userData.textMat.dispose();
+      mesh.userData.textMat = null;
+    }
+    if (!text) {
+      mesh.material = base;
+      return;
+    }
+    const tm = new THREE.MeshStandardMaterial({
+      map: makeTextTexture(text, part.color, part.size[0], part.size[1]),
+      roughness: 0.8, transparent: base.transparent, opacity: base.opacity, depthWrite: base.depthWrite,
+    });
+    mesh.userData.textMat = tm;
+    // BoxGeometry 면 순서: +x, -x, +y, -y, +z, -z
+    mesh.material = [base, base, base, base, tm, tm];
+  }
+
+  removePart(id) {
+    const mesh = this.meshes.get(id);
+    if (mesh) {
+      this.scene.remove(mesh);
+      mesh.userData.base.dispose();
+      if (mesh.userData.textMat) {
+        mesh.userData.textMat.map.dispose();
+        mesh.userData.textMat.dispose();
+      }
+    }
+    this.meshes.delete(id);
+    this.parts.delete(id);
+  }
+
+  clearParts() {
+    for (const id of [...this.meshes.keys()]) this.removePart(id);
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+/** 캐릭터 모양: 몸통 상자 + 머리 위 이름표 */
+export function createAvatar(name, color) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(PLAYER_HALF[0] * 2, PLAYER_HALF[1] * 2 - 1.2, PLAYER_HALF[2] * 2),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.6 }),
+  );
+  body.position.y = -0.6;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: '#ffd8a8' }));
+  head.position.y = PLAYER_HALF[1] - 0.6;
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.05), new THREE.MeshBasicMaterial({ color: '#333333' }));
+  face.position.set(0, PLAYER_HALF[1] - 0.5, -0.62); // -z 쪽이 앞
+  group.add(body, head, face);
+  group.add(makeLabel(name));
+  return group;
+}
+
+function makeLabel(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.font = 'bold 30px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.strokeText(text, 128, 32);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, 128, 32);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }));
+  sprite.scale.set(6, 1.5, 1);
+  sprite.position.y = PLAYER_HALF[1] + 1.2;
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+/** 블록 면 비율에 맞춘 캔버스에 글자를 가운데 정렬로 그린다. 배경은 블록 색, 글자색은 밝기에 따라 흑/백 */
+function makeTextTexture(text, bg, w, h) {
+  const W = 512;
+  const H = Math.max(48, Math.min(1024, Math.round((W * h) / w)));
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  const c = new THREE.Color(bg);
+  ctx.fillStyle = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.55 ? '#111111' : '#ffffff';
+  const lines = text.split('\n');
+  let size = Math.floor(H / (lines.length * 1.3));
+  const fits = () => {
+    ctx.font = `bold ${size}px -apple-system, "Apple SD Gothic Neo", sans-serif`;
+    return lines.every((l) => ctx.measureText(l).width <= W * 0.92);
+  };
+  while (size > 10 && !fits()) size -= 2;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lineH = size * 1.25;
+  const top = H / 2 - (lineH * (lines.length - 1)) / 2;
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, top + i * lineH));
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function overlaps(c, part) {
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(c[i] - part.position[i]) >= PLAYER_HALF[i] + part.size[i] / 2) return false;
+  }
+  return true;
+}
+
+/**
+ * 캐릭터를 vel 만큼 움직이고 블록과 부딪히면 멈춘다.
+ * 축(x → z → y)마다 따로 움직이고, 겹치면 그 축에서만 밀어낸다. 빠를 때 블록을 뚫지 않게 0.4 단위씩 나눠 움직인다.
+ * @returns {boolean} 땅에 서 있는지
+ */
+export function moveAndCollide(pos, vel, dt, parts, lockZ) {
+  const solids = parts.filter((p) => p.canCollide !== false);
+  const delta = [vel[0] * dt, vel[1] * dt, lockZ ? 0 : vel[2] * dt];
+  const steps = Math.max(1, Math.ceil(Math.max(...delta.map(Math.abs)) / 0.4));
+  let grounded = false;
+  for (let s = 0; s < steps; s++) {
+    for (const axis of [0, 2, 1]) {
+      const d = delta[axis] / steps;
+      if (d === 0) continue;
+      pos[axis] += d;
+      for (const p of solids) {
+        if (!overlaps(pos, p)) continue;
+        const sign = Math.sign(d);
+        pos[axis] = p.position[axis] - sign * (p.size[axis] / 2 + PLAYER_HALF[axis] + 1e-4);
+        if (axis === 1) {
+          if (d < 0) grounded = true;
+          vel[1] = 0;
+        }
+      }
+    }
+  }
+  // 움직이는 발판이 캐릭터를 파고들었으면 위로 올려준다
+  for (const p of solids) {
+    if (overlaps(pos, p) && pos[1] > p.position[1]) {
+      pos[1] = p.position[1] + p.size[1] / 2 + PLAYER_HALF[1] + 1e-4;
+      vel[1] = Math.max(vel[1], 0);
+      grounded = true;
+    }
+  }
+  if (lockZ) pos[2] = 0;
+  return grounded;
+}

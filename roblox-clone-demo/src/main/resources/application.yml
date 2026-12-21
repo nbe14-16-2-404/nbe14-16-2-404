@@ -1,0 +1,6 @@
+server:
+  port: 8095
+
+blox:
+  # 게임(Place) JSON 과 DataStore 파일 저장 위치
+  data-dir: ./data

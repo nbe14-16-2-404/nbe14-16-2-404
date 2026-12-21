@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>Blox 데모 - 게임 목록</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="home">
+  <header class="home-head">
+    <h1>🧱 Blox <small>로블록스식 게임 제작 플랫폼 데모</small></h1>
+    <div class="me">닉네임: <b id="nick"></b> <button id="nick-change" class="btn small">변경</button></div>
+  </header>
+
+  <section class="create">
+    <h2>새 게임 만들기</h2>
+    <form id="create">
+      <input name="title" placeholder="게임 이름" maxlength="40" required>
+      <select name="dimension"><option value="3d">3D</option><option value="2d">2D (옆에서 보기)</option></select>
+      <button class="btn primary">만들고 에디터 열기</button>
+    </form>
+    <p class="muted">만들기 → 에디터에서 블록 배치·스크립트 작성 → 테스트 플레이 → 발행 → 목록에서 누구나 플레이.
+      여러 탭에서 다른 닉네임으로 들어가면 혼자서 멀티플레이를 시험할 수 있어요.</p>
+  </section>
+
+  <section>
+    <h2>게임</h2>
+    <div id="games" class="cards"></div>
+  </section>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const nick = () => sessionStorage.getItem('bloxName') || '(플레이할 때 정함)';
+    $('nick').textContent = nick();
+    $('nick-change').onclick = () => {
+      const v = (prompt('닉네임', sessionStorage.getItem('bloxName') || '') || '').trim();
+      if (v) sessionStorage.setItem('bloxName', v);
+      $('nick').textContent = nick();
+    };
+
+    $('create').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const r = await fetch('/api/games', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: f.title.value, dimension: f.dimension.value }),
+      });
+      const { id } = await r.json();
+      location.href = `/editor.html?game=${id}`;
+    };
+
+    async function load() {
+      const games = await (await fetch('/api/games')).json();
+      const box = $('games');
+      box.replaceChildren();
+      for (const g of games) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const h = document.createElement('h3');
+        h.textContent = g.title;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.innerHTML = `<span class="badge">${g.dimension.toUpperCase()}</span>`
+          + (g.published ? `<span class="badge live">공개 v${g.version}</span>` : '<span class="badge draft">발행 전</span>')
+          + (g.playing ? `<span class="badge">플레이 중 ${g.playing}명</span>` : '');
+        const p = document.createElement('p');
+        p.textContent = g.description || '';
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        if (g.published) actions.innerHTML += `<a class="btn primary" href="/play.html?game=${g.id}">▶ 플레이</a>`;
+        actions.innerHTML += `<a class="btn" href="/editor.html?game=${g.id}">편집</a>`;
+        card.append(h, meta, p, actions);
+        box.appendChild(card);
+      }
+    }
+    load();
+    setInterval(load, 5000);
+  </script>
+</body>
+</html>
