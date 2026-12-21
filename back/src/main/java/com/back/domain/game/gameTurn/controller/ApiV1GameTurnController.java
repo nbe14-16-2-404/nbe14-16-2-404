@@ -1,7 +1,6 @@
 package com.back.domain.game.gameTurn.controller;
 
 import com.back.domain.game.game.dto.GameDto;
-import com.back.domain.game.game.entity.Game;
 import com.back.domain.game.game.service.GameService;
 import com.back.domain.game.gameTurn.dto.GameTurnDto;
 import com.back.domain.game.gameTurn.service.GameTurnService;
@@ -14,7 +13,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -65,8 +63,8 @@ public class ApiV1GameTurnController {
      * 단어를 제출한다. 규칙에 맞으면 사용자 턴을 저장하고, 봇의 응답 턴까지 한 번에 돌려준다.
      */
     @PostMapping
-    // 주인 확인, 규칙 검증, 턴 저장, 봇 응답을 한 트랜잭션으로 묶는다. 중간에 실패하면 사용자 턴도 저장되지 않는다.
-    @Transactional
+    // 일부러 @Transactional을 붙이지 않는다. GameTurnService.submit이 사전 조회를 트랜잭션 밖에서 하도록 단계마다 트랜잭션을 연다.
+    // 여기서 트랜잭션을 열면 세 단계가 하나로 묶여, 사전 응답을 기다리는 동안 DB 연결과 대전 행 잠금을 붙잡게 된다. (WORD-59)
     @Operation(
             summary = "단어 제출 (대전 주인만)",
             description = "규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전), 400-7(제한 시간 지남)"
@@ -75,25 +73,22 @@ public class ApiV1GameTurnController {
             @PathVariable long gameId,
             @Valid @RequestBody GameTurnCreateReqBody reqBody
     ) {
-        // 대전 행을 잠근다. 같은 대전에 단어 제출·기권이 동시에 와도 차례로 처리된다.
-        Game game = gameService.findOwnedByIdForUpdate(
-                gameId,
-                rq.getActor(),
-                rq.getCookieValue("guestToken", null)
-        );
-
-        // 제한 시간(+여유 시간)이 지난 뒤 낸 단어는 받지 않는다(400-7). 화면은 400-7을 받으면 timeout API로 대전을 끝낸다.
-        gameService.checkSubmitTime(game);
-
         GameTurnService.SubmitResult result;
 
         try {
-            result = gameTurnService.submit(game, reqBody.name());
+            // 제한 시간(400-7) 검사는 submit의 1단계에서 한다. 컨트롤러는 이제 game을 직접 읽지 않는다. (WORD-59)
+            result = gameTurnService.submit(
+                    gameId,
+                    rq.getActor(),
+                    rq.getCookieValue("guestToken", null),
+                    reqBody.name()
+            );
         } catch (RuntimeException e) {
             // 사전 서버 장애(503-1) 같은 외부 장애로 제출이 취소되면, 사용자 잘못이 아니므로 이번 턴 시간을 새로 준다.
             // 규칙 위반(4xx)은 그대로 둔다. 틀린 단어를 계속 내서 시간을 늘리지 못하게 하기 위함이다.
+            // 여기에는 트랜잭션이 없으므로 restartTurnAfterRollback은 기다리지 않고 바로 새 트랜잭션에서 시간을 다시 잡는다.
             if (isServiceUnavailable(e)) {
-                gameService.restartTurnAfterRollback(game.getId());
+                gameService.restartTurnAfterRollback(gameId);
             }
 
             throw e;
@@ -102,15 +97,8 @@ public class ApiV1GameTurnController {
         return new RsData<>(
                 "201-1",
                 "단어를 제출했습니다.",
-                new GameTurnCreateResBody(
-                        new GameTurnDto(result.userTurn()),
-                        // 봇이 단어를 잇지 못했으면 botTurn이 null이다. 이때 game은 이미 끝난 상태로 나간다.
-                        result.botTurn() == null ? null : new GameTurnDto(result.botTurn()),
-                        // 턴 목록을 넘겨야 game.nextChar(다음 글자)와 game.turns가 채워진다.
-                        // 대전 화면은 다음 글자를 서버가 준 nextChar로 그리므로, 턴 없이 만들면 안내가 비어 보인다.
-                        // 방금 저장한 사용자 턴·봇 턴까지 들어간다. (같은 트랜잭션이라 조회 전에 저장 내용이 DB에 반영된다)
-                        new GameDto(game, gameService.findTurns(game))
-                )
+                // 봇이 단어를 잇지 못했으면 botTurn이 null이다. 이때 game은 이미 끝난 상태로 나간다.
+                new GameTurnCreateResBody(result.userTurn(), result.botTurn(), result.game())
         );
     }
 
