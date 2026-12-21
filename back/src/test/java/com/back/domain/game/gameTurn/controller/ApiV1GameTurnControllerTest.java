@@ -119,7 +119,13 @@ public class ApiV1GameTurnControllerTest {
                 .andExpect(jsonPath("$.data.botTurn.playerType").value("BOT"))
                 .andExpect(jsonPath("$.data.botTurn.word.name").value("과자"))
                 .andExpect(jsonPath("$.data.game.id").value(game.getId()))
-                .andExpect(jsonPath("$.data.game.status").value("IN_PROGRESS"));
+                .andExpect(jsonPath("$.data.game.status").value("IN_PROGRESS"))
+                // 대전 화면이 다음 글자 안내와 턴 목록을 그릴 수 있게 game에 둘 다 채워 보낸다.
+                // "과자"의 끝 글자 "자"가 다음 글자다.
+                .andExpect(jsonPath("$.data.game.nextChar").value("자"))
+                .andExpect(jsonPath("$.data.game.turns.length()").value(2))
+                .andExpect(jsonPath("$.data.game.turns[0].word.name").value("사과"))
+                .andExpect(jsonPath("$.data.game.turns[1].word.name").value("과자"));
 
         List<GameTurn> turns = gameService.findTurns(game);
 
@@ -280,7 +286,10 @@ public class ApiV1GameTurnControllerTest {
                 .andExpect(jsonPath("$.data.game.status").value("FINISHED"))
                 .andExpect(jsonPath("$.data.game.result").value("WIN"))
                 .andExpect(jsonPath("$.data.game.endReason").value("NO_WORD"))
-                .andExpect(jsonPath("$.data.game.endedAt").isNotEmpty());
+                .andExpect(jsonPath("$.data.game.endedAt").isNotEmpty())
+                // 결과 화면이 "이번 판 단어"로 그릴 수 있게, 끝난 대전에도 마지막 사용자 턴까지 담아 보낸다.
+                .andExpect(jsonPath("$.data.game.turns.length()").value(1))
+                .andExpect(jsonPath("$.data.game.turns[0].word.name").value("구름"));
 
         // 사용자 턴은 저장되고, 봇 턴은 없다.
         assertThat(gameService.findTurns(game)).hasSize(1);

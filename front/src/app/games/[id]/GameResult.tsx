@@ -2,12 +2,8 @@
 
 import Link from "next/link";
 
+import type { GameDto, GameTurnDto } from "@/domain/game/api";
 import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
-import type { components } from "@/global/backend/apiV1/schema";
-
-import { type GameTurnDto, MOCK_SAVE_DISABLED_REASON } from "./mockTurnApi";
-
-type GameDto = components["schemas"]["GameDto"];
 
 type Props = {
   // 끝난 대전 (status가 FINISHED)
@@ -66,8 +62,6 @@ export default function GameResult({ game, turns }: Props) {
                   <SaveWordButton
                     wordId={turn.word.id}
                     wordName={turn.word.name}
-                    // TODO(단어 제출 API 머지 후 삭제): 목업 단어 id는 가짜라 저장을 막는다. GamePage와 같은 이유
-                    disabledReason={MOCK_SAVE_DISABLED_REASON}
                   />
                 )}
               </li>
