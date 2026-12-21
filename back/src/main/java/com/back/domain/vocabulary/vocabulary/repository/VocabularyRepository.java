@@ -27,7 +27,9 @@ public interface VocabularyRepository extends JpaRepository<Vocabulary, Long> {
     );
 
     /**
-     * 회원의 단어장 목록. isMemorized·kw가 null이면 그 조건은 무시한다.
+     * 회원의 단어장 목록. isMemorized가 null이면 그 조건은 무시한다.
+     * kw는 null을 넘기지 않는다. 검색어가 없으면 빈 문자열을 넘겨 모든 단어와 맞게 한다.
+     * (PostgreSQL은 null 문자열 파라미터를 bytea로 보내 like 비교에서 오류가 난다. H2는 통과해서 테스트로는 드러나지 않았다)
      * word를 함께 가져와(join fetch) 목록 응답에서 N+1 조회가 생기지 않게 한다.
      */
     @Query(
@@ -36,14 +38,14 @@ public interface VocabularyRepository extends JpaRepository<Vocabulary, Long> {
                     join fetch v.word w
                     where v.member.id = :memberId
                     and (:isMemorized is null or v.isMemorized = :isMemorized)
-                    and (:kw is null or w.name like concat('%', :kw, '%'))
+                    and w.name like concat('%', :kw, '%')
                     """,
             countQuery = """
                     select count(v) from Vocabulary v
                     join v.word w
                     where v.member.id = :memberId
                     and (:isMemorized is null or v.isMemorized = :isMemorized)
-                    and (:kw is null or w.name like concat('%', :kw, '%'))
+                    and w.name like concat('%', :kw, '%')
                     """
     )
     Page<Vocabulary> findPage(
