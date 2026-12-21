@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 
+import SocialLoginLinks from "@/global/auth/components/SocialLoginLinks";
 import withLogout from "@/global/auth/hoc/withLogout";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 import client from "@/global/backend/client";
@@ -94,6 +95,11 @@ export default withLogout(function Page() {
           로그인
         </button>
       </form>
+
+      {/* 머리말에 있던 소셜 로그인 링크를 여기로 옮겼다. 화면 구성은 로그인 화면(②) 작업에서 다듬는다. */}
+      <div className="p-2">
+        <SocialLoginLinks />
+      </div>
     </>
   );
 });
