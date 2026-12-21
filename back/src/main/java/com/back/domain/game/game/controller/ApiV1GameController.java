@@ -2,6 +2,7 @@ package com.back.domain.game.game.controller;
 
 import com.back.domain.game.game.dto.GameDto;
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameDifficulty;
 import com.back.domain.game.game.service.GameService;
 import com.back.domain.member.member.entity.Member;
 import com.back.global.rq.Rq;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,22 +31,35 @@ public class ApiV1GameController {
     private final GameService gameService;
     private final Rq rq;
 
+    /**
+     * @param difficulty 봇 난이도. 보내지 않으면 어려움(HARD)
+     */
+    record GameStartReqBody(GameDifficulty difficulty) {
+    }
+
     @PostMapping
     @Transactional
-    @Operation(summary = "대전 시작 (회원·게스트)")
-    public RsData<GameDto> start() {
+    @Operation(summary = "대전 시작 (회원·게스트)", description = "본문은 생략할 수 있다. 난이도를 보내지 않으면 어려움(HARD)으로 시작한다.")
+    public RsData<GameDto> start(
+            // 난이도가 생기기 전의 요청(본문 없음)도 그대로 받도록 본문을 필수로 두지 않는다.
+            @RequestBody(required = false) GameStartReqBody reqBody
+    ) {
+        GameDifficulty difficulty = reqBody == null || reqBody.difficulty() == null
+                ? GameDifficulty.HARD
+                : reqBody.difficulty();
+
         Member actor = rq.getActorFromDb();
 
         Game game;
 
         if (actor != null) {
-            game = gameService.startForMember(actor);
+            game = gameService.startForMember(actor, difficulty);
         } else {
             // 이전 대전의 쿠키를 덮어쓰기 전에 읽어 두어야, 그 대전을 기권패로 정리할 수 있다.
             String previousGuestToken = rq.getCookieValue("guestToken", null);
             String guestToken = UUID.randomUUID().toString();
             rq.setCookie("guestToken", guestToken);
-            game = gameService.startForGuest(guestToken, previousGuestToken);
+            game = gameService.startForGuest(guestToken, previousGuestToken, difficulty);
         }
 
         // 방금 만든 대전이라 턴이 없으므로 턴을 조회하지 않고 빈 목록을 넘긴다.

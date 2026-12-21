@@ -131,7 +131,12 @@ public class StdictDictionaryService implements DictionaryService {
 
         // 실패하면 Set에 넣지 않으므로, 다음 요청에서 다시 시도한다.
         if (!fetchedFirstChars.contains(firstChar)
-                && wordRepository.countByFirstChar(firstCharText) < ENOUGH_CANDIDATES) {
+                // 범주를 아는 단어만 센다. 범주를 저장하기 전에 쌓인 단어뿐인 글자는 한 번 더 받아서 범주를 채운다.
+                // (범주를 모르면 쉬움 난이도의 봇이 쉬운 단어를 가려낼 수 없다)
+                // 채워지는 것은 이번에 받은 두 쪽에 든 단어뿐이다. 예전에 다른 쪽에서 받은 단어와 사용자가 낸 단어는
+                // 범주가 빈 채로 남고, 한 번 받은 글자는 서버를 다시 띄울 때까지 다시 받지 않는다.
+                // 그래서 쉬움 후보가 DB에 쌓인 단어보다 적을 수 있다. (쉬운 후보가 없으면 봇은 전체 후보에서 고른다)
+                && wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < ENOUGH_CANDIDATES) {
             // LinkedHashMap은 넣은 순서를 지킨다. 요청 주소의 파라미터 순서가 매번 같아야 로그와 테스트에서 알아보기 쉽다.
             Map<String, Object> params = new LinkedHashMap<>();
             params.put("q", firstCharText);
@@ -271,7 +276,13 @@ public class StdictDictionaryService implements DictionaryService {
             return Optional.empty();
         }
 
-        return Optional.of(new DictionaryEntry(code, name, definition, NOUN));
+        // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다. 전문어가 아니면 cat이 없다.
+        // 주의: cat은 API 명세의 응답 필드 표에는 있지만, 명세의 예시(일반어)에는 없고 실제 응답으로 확인하지 못했다.
+        // 검색 응답에 cat이 아예 오지 않는다면 전문어를 걸러 내지 못하고, 범주와 글자 수로만 쉬운 단어를 가린다.
+        String category = sense.path("type").asString("");
+        String specialty = sense.path("cat").asString("");
+
+        return Optional.of(new DictionaryEntry(code, name, definition, NOUN, category.isEmpty() ? null : category, specialty));
     }
 
     /**
@@ -298,9 +309,22 @@ public class StdictDictionaryService implements DictionaryService {
         Map<String, Word> wordByCode = wordRepository.findByDictionaryCodeIn(entryByCode.keySet()).stream()
                 .collect(Collectors.toMap(Word::getDictionaryCode, Function.identity()));
 
+        // 이미 있는 단어는 그대로 두되, 범주가 비어 있으면 채운다.
+        // 트랜잭션 밖에서 불려도 저장되도록 변경 감지에 기대지 않고 직접 저장한다.
+        // 응답에도 범주가 없는 항목은 채울 것이 없으므로 저장하지 않는다.
+        List<Word> wordsToFill = wordByCode.values().stream()
+                .filter(word -> word.getCategory() == null)
+                .filter(word -> entryByCode.get(word.getDictionaryCode()).category() != null)
+                .toList();
+        wordsToFill.forEach(word -> {
+            DictionaryEntry entry = entryByCode.get(word.getDictionaryCode());
+            word.fillCategoryIfAbsent(entry.category(), entry.specialty());
+        });
+        wordRepository.saveAll(wordsToFill);
+
         List<Word> newWords = entryByCode.values().stream()
                 .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
-                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech()))
+                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech(), entry.category(), entry.specialty()))
                 .toList();
 
         wordRepository.saveAll(newWords).forEach(word -> wordByCode.put(word.getDictionaryCode(), word));
@@ -328,7 +352,7 @@ public class StdictDictionaryService implements DictionaryService {
     }
 
     private static DictionaryEntry toEntry(Word word) {
-        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech());
+        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech(), word.getCategory(), word.getSpecialty());
     }
 
     /**

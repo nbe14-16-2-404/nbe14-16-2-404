@@ -1,6 +1,7 @@
 package com.back.domain.word.word.service;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameDifficulty;
 import com.back.domain.game.game.entity.GameEndReason;
 import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.service.GameService;
@@ -17,8 +18,10 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -187,5 +190,60 @@ public class BotWordSelectorTest {
                 .isInstanceOf(IllegalStateException.class);
         // 기권으로 끝난 결과가 봇 때문에 바뀌지 않는다.
         assertThat(game.getEndReason()).isEqualTo(GameEndReason.SURRENDER);
+    }
+
+    /**
+     * "과"로 시작하는 후보를 바꿔 끼우고, 주어진 난이도의 대전에서 봇이 여러 번 골랐을 때 나온 단어를 모은다.
+     * 무작위로 고르므로 한 번이 아니라 여러 번 골라서 본다.
+     */
+    private Set<String> pickManyTimes(GameDifficulty difficulty, DictionaryEntry... candidates) {
+        doReturn(List.of(candidates)).when(dictionaryService).findNounsStartingWith('과');
+
+        Game game = gameService.startForGuest("guest-token-for-bot-test", null, difficulty);
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+
+        Set<String> pickedNames = new HashSet<>();
+
+        for (int i = 0; i < 50; i++) {
+            pickedNames.add(botWordSelector.selectOrFinish(game).orElseThrow().name());
+        }
+
+        return pickedNames;
+    }
+
+    private static final DictionaryEntry EASY_WORD = new DictionaryEntry("X-1", "과자", "쉬운 단어.", "명사", "일반어", "");
+    private static final DictionaryEntry[] HARD_WORDS = {
+            new DictionaryEntry("X-2", "과산화", "전문어.", "명사", "일반어", "화학"),
+            new DictionaryEntry("X-3", "과줄", "방언.", "명사", "방언", ""),
+            new DictionaryEntry("X-4", "과일나무", "네 글자 단어.", "명사", "일반어", ""),
+            new DictionaryEntry("X-5", "과녁", "범주를 모르는 단어.", "명사"),
+    };
+
+    @Test
+    @DisplayName("쉬움 난이도면 쉬운 단어(일반어, 전문어 아님, 3글자 이하)만 고른다.")
+    void t10() {
+        Set<String> pickedNames = pickManyTimes(
+                GameDifficulty.EASY,
+                EASY_WORD, HARD_WORDS[0], HARD_WORDS[1], HARD_WORDS[2], HARD_WORDS[3]
+        );
+
+        assertThat(pickedNames).containsExactly("과자");
+    }
+
+    @Test
+    @DisplayName("쉬움 난이도여도 쉬운 단어가 없으면 후보 전체에서 고른다. (봇이 지지 않는다)")
+    void t11() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, HARD_WORDS);
+
+        assertThat(pickedNames).isSubsetOf("과산화", "과줄", "과일나무", "과녁").isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("어려움 난이도면 쉬운 단어로 좁히지 않는다.")
+    void t12() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.HARD, EASY_WORD, HARD_WORDS[0]);
+
+        // 50번을 골라 한쪽만 나올 확률은 2의 49제곱분의 1이라 사실상 없다.
+        assertThat(pickedNames).containsExactlyInAnyOrder("과자", "과산화");
     }
 }

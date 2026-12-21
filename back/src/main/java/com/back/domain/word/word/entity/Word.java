@@ -44,6 +44,16 @@ public class Word extends BaseEntity {
     @Column(nullable = false)
     private String partOfSpeech;
 
+    // 사전의 범주 (예: "일반어", "방언", "북한어", "옛말"). 범주를 저장하기 전에 만든 단어는 null
+    private String category;
+
+    // 사전의 전문 분야 (예: "의학"). 전문어가 아니면 빈 문자열, 모르면 null
+    private String specialty;
+
+    public Word(String dictionaryCode, String name, String meaning, String partOfSpeech) {
+        this(dictionaryCode, name, meaning, partOfSpeech, null, null);
+    }
+
     /**
      * 사전 조회 결과로 단어를 만든다.
      * firstChar, lastChar는 인자로 받지 않고 name에서 계산한다. 따로 받으면 name과 어긋난 값이 들어갈 수 있다.
@@ -51,7 +61,7 @@ public class Word extends BaseEntity {
      * @throws IllegalArgumentException name이 비어 있을 때
      * @throws NullPointerException     dictionaryCode, meaning, partOfSpeech 중 하나가 null일 때
      */
-    public Word(String dictionaryCode, String name, String meaning, String partOfSpeech) {
+    public Word(String dictionaryCode, String name, String meaning, String partOfSpeech, String category, String specialty) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("단어는 비어 있을 수 없습니다.");
         }
@@ -67,5 +77,15 @@ public class Word extends BaseEntity {
         this.lastChar = name.substring(name.length() - 1);
         this.meaning = meaning;
         this.partOfSpeech = partOfSpeech;
+        this.category = category;
+        this.specialty = specialty;
+    }
+
+    // 범주를 저장하기 전에 만든 단어를 사전에서 다시 받았을 때 빈 값을 채운다.
+    public void fillCategoryIfAbsent(String category, String specialty) {
+        if (this.category == null) {
+            this.category = category;
+            this.specialty = specialty;
+        }
     }
 }

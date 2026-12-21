@@ -1,6 +1,7 @@
 package com.back.domain.word.word.service;
 
 import com.back.domain.game.game.entity.Game;
+import com.back.domain.game.game.entity.GameDifficulty;
 import com.back.domain.game.game.entity.GameEndReason;
 import com.back.domain.game.game.entity.GameResult;
 import com.back.domain.game.game.service.GameService;
@@ -69,6 +70,18 @@ public class BotWordSelector {
             gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
 
             return Optional.empty();
+        }
+
+        // 쉬움 난이도면 쉬운 단어 중에서만 고른다.
+        // 쉬운 단어가 없으면 후보 전체에서 고른다. 이을 단어가 있는데도 봇이 지는 것은 난이도와 상관없이 막는다.
+        if (game.getDifficulty() == GameDifficulty.EASY) {
+            List<DictionaryEntry> easyCandidates = candidates.stream()
+                    .filter(DictionaryEntry::isEasy)
+                    .toList();
+
+            if (!easyCandidates.isEmpty()) {
+                candidates = easyCandidates;
+            }
         }
 
         // 항상 첫 후보를 내면 매번 같은 판이 되므로 랜덤하게 고른다.

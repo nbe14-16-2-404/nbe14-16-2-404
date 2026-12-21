@@ -45,6 +45,11 @@ public interface WordRepository extends JpaRepository<Word, Long> {
     long countByFirstChar(String firstChar);
 
     /**
+     * 그 글자로 시작하는 단어 중 사전의 범주를 아는 단어의 수.
+     */
+    long countByFirstCharAndCategoryIsNotNull(String firstChar);
+
+    /**
      * 검색어가 이름에 들어 있는 단어를 찾는다. 단어 검색 API가 쓴다.
      * <p>
      * 정렬은 짧은 이름 → 가나다순 → 저장 순이다. 검색어와 똑같은 단어는 검색어를 포함하는 단어 중 가장 짧으므로 맨 앞에 온다.

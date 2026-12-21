@@ -25,6 +25,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -126,7 +127,8 @@ public class StdictDictionaryServiceTest {
         Optional<DictionaryEntry> found = dictionaryService.findNoun("나무");
 
         assertThat(found).contains(
-                new DictionaryEntry("404765", "나무", "줄기나 가지가 목질로 된 여러해살이 식물.", "명사")
+                // 응답의 범주(type)는 담고, 전문 분야(cat)는 응답에 없으므로 빈 문자열이다.
+                new DictionaryEntry("404765", "나무", "줄기나 가지가 목질로 된 여러해살이 식물.", "명사", "일반어", "")
         );
         assertThat(wordRepository.findByDictionaryCode("404765")).isPresent();
         server.verify();
@@ -395,11 +397,44 @@ public class StdictDictionaryServiceTest {
     void t18() {
         // 서버를 다시 띄워 "이미 받아 온 글자" 기억이 비워져도, DB에 쌓인 단어가 있으면 다시 받지 않는다.
         for (int i = 0; i < 10; i++) {
-            wordRepository.save(new Word("94000" + i, "늑" + (char) ('가' + i) + "대", "테스트용 단어.", "명사"));
+            wordRepository.save(new Word("94000" + i, "늑" + (char) ('가' + i) + "대", "테스트용 단어.", "명사", "일반어", ""));
         }
 
         // 기대한 요청이 없으므로, 요청이 하나라도 나가면 테스트가 실패한다.
         assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(10);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 범주와 전문 분야를 저장하고, 범주 없이 저장돼 있던 단어는 다시 받아 채운다")
+    void t19() {
+        // 범주를 저장하기 전에 쌓인 단어
+        wordRepository.save(new Word("950001", "늪지", "늪이 많은 땅.", "명사"));
+
+        String specialtyItem = """
+                {
+                  "target_code": "950002",
+                  "word": "늪가스",
+                  "pos": "명사",
+                  "sense": {"definition": "늪에서 나는 가스.", "type": "일반어", "cat": "화학"}
+                }
+                """;
+
+        // 범주를 아는 단어가 모자라므로 사전 API를 부른다.
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(item("950001", "늪지", "명사", "늪이 많은 땅."), specialtyItem),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        List<DictionaryEntry> entries = dictionaryService.findNounsStartingWith('늪');
+
+        assertThat(entries).extracting(DictionaryEntry::name, DictionaryEntry::category, DictionaryEntry::specialty, DictionaryEntry::isEasy)
+                .containsExactlyInAnyOrder(
+                        tuple("늪지", "일반어", "", true),
+                        tuple("늪가스", "일반어", "화학", false)
+                );
+        assertThat(wordRepository.findByDictionaryCode("950001")).get().extracting(Word::getCategory).isEqualTo("일반어");
         server.verify();
     }
 }
