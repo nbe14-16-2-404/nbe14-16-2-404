@@ -3,7 +3,40 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
+import { Suspense } from "react";
+
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
+
+const loginLink = (
+  <Link
+    href="/members/login"
+    className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
+  >
+    로그인
+  </Link>
+);
+
+// 게스트에게 보여 주는 머리말 버튼. 로그인·회원가입 화면에서는 로그인 버튼 대신 닫기(✕)를 보여 준다.
+// usePathname은 주소에 따라 달라지는 값이라, 빌드할 때 미리 그리는 화면(/games/[id] 등)에서는
+// Suspense 안에 있어야 한다. 그래서 이 부분만 따로 떼어 Suspense로 감싼다.
+function GuestHeaderAction() {
+  const pathname = usePathname();
+
+  const isAuthPage =
+    pathname === "/members/login" || pathname === "/members/join";
+
+  if (!isAuthPage) return loginLink;
+
+  return (
+    <Link
+      href="/"
+      aria-label="닫기"
+      className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100"
+    >
+      ✕
+    </Link>
+  );
+}
 
 export default function ClientLayout({
   children,
@@ -12,11 +45,6 @@ export default function ClientLayout({
 }>) {
   const { loginMember, isLogin, logout: _logout } = useAuthContext();
   const router = useRouter();
-  const pathname = usePathname();
-
-  // 로그인·회원가입 화면에서는 로그인 버튼 대신 닫기(✕)를 보여 준다.
-  const isAuthPage =
-    pathname === "/members/login" || pathname === "/members/join";
 
   const logout = () => {
     _logout(() => router.replace("/"));
@@ -29,22 +57,10 @@ export default function ClientLayout({
         <Link href="/" className="text-lg font-bold">
           어의없네
         </Link>
-        {!isLogin && isAuthPage && (
-          <Link
-            href="/"
-            aria-label="닫기"
-            className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100"
-          >
-            ✕
-          </Link>
-        )}
-        {!isLogin && !isAuthPage && (
-          <Link
-            href="/members/login"
-            className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
-          >
-            로그인
-          </Link>
+        {!isLogin && (
+          <Suspense fallback={loginLink}>
+            <GuestHeaderAction />
+          </Suspense>
         )}
         {isLogin && (
           <div className="flex items-center gap-2 text-sm">
