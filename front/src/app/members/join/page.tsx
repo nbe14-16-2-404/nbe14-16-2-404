@@ -1,0 +1,163 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import { useState } from "react";
+
+import SocialLoginLinks from "@/global/auth/components/SocialLoginLinks";
+import withLogout from "@/global/auth/hoc/withLogout";
+import client from "@/global/backend/client";
+
+// 백엔드(MemberJoinReqBody)와 같은 규칙: 아이디·비밀번호·닉네임 모두 2~30자
+const MIN_LENGTH = 2;
+const MAX_LENGTH = 30;
+
+const INPUT_CLASS = "rounded border border-gray-300 p-3";
+
+// 회원가입 화면. 가입에 성공하면 로그인 화면으로 보낸다. (가입만으로는 로그인되지 않는다)
+export default withLogout(function Page() {
+  const router = useRouter();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
+    const input = (name: string) =>
+      e.currentTarget.elements.namedItem(name) as HTMLInputElement;
+
+    const usernameInput = input("username");
+    const passwordInput = input("password");
+    const passwordConfirmInput = input("passwordConfirm");
+    const nicknameInput = input("nickname");
+
+    usernameInput.value = usernameInput.value.trim();
+    nicknameInput.value = nicknameInput.value.trim();
+
+    // 입력란을 위에서부터 검사해서, 처음 틀린 곳을 알려 주고 그 입력란으로 보낸다.
+    const fields = [
+      { input: usernameInput, label: "아이디를" },
+      { input: passwordInput, label: "비밀번호를" },
+      { input: nicknameInput, label: "닉네임을" },
+    ];
+
+    for (const { input, label } of fields) {
+      if (input.value.length < MIN_LENGTH) {
+        alert(`${label} ${MIN_LENGTH}자 이상 입력해주세요.`);
+        input.focus();
+        return;
+      }
+    }
+
+    if (passwordInput.value !== passwordConfirmInput.value) {
+      alert("비밀번호가 서로 달라요. 다시 확인해주세요.");
+      passwordConfirmInput.focus();
+      return;
+    }
+
+    // 더블클릭으로 가입 요청이 두 번 가지 않게 요청 중에는 버튼을 막는다.
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+
+    client
+      .POST("/api/v1/members", {
+        body: {
+          username: usernameInput.value,
+          password: passwordInput.value,
+          nickname: nicknameInput.value,
+        },
+      })
+      .then((res) => {
+        if (res.error) {
+          // 아이디 중복(409-1), 쓸 수 없는 아이디(400-1) 등은 서버의 안내 문구를 그대로 보여 준다.
+          alert(res.error.msg);
+          setIsSubmitting(false);
+          usernameInput.focus();
+          return;
+        }
+
+        alert(`${res.data.msg}\n로그인해 주세요.`);
+        router.replace("/members/login");
+      })
+      .catch(() => {
+        // 서버가 꺼져 있거나 네트워크 오류일 때 버튼이 계속 잠기지 않게 푼다.
+        alert("가입하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        setIsSubmitting(false);
+      });
+  };
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4">
+      <h1 className="text-lg font-bold">회원가입</h1>
+
+      <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+        <input
+          className={INPUT_CLASS}
+          type="text"
+          name="username"
+          placeholder="아이디 (2~30자)"
+          aria-label="아이디"
+          autoComplete="username"
+          autoFocus
+          maxLength={MAX_LENGTH}
+        />
+        <input
+          className={INPUT_CLASS}
+          type="password"
+          name="password"
+          placeholder="비밀번호 (2~30자)"
+          aria-label="비밀번호"
+          autoComplete="new-password"
+          maxLength={MAX_LENGTH}
+        />
+        <input
+          className={INPUT_CLASS}
+          type="password"
+          name="passwordConfirm"
+          placeholder="비밀번호 확인"
+          aria-label="비밀번호 확인"
+          autoComplete="new-password"
+          maxLength={MAX_LENGTH}
+        />
+        <input
+          className={INPUT_CLASS}
+          type="text"
+          name="nickname"
+          placeholder="닉네임 (2~30자)"
+          aria-label="닉네임"
+          autoComplete="nickname"
+          maxLength={MAX_LENGTH}
+        />
+        <button
+          className="rounded bg-gray-700 p-3 text-white hover:bg-gray-800 disabled:opacity-50"
+          type="submit"
+          disabled={isSubmitting}
+        >
+          {isSubmitting ? "가입하는 중..." : "회원가입"}
+        </button>
+      </form>
+
+      <p className="text-center text-sm text-gray-500">
+        이미 계정이 있나요?{" "}
+        <Link href="/members/login" className="underline">
+          로그인
+        </Link>
+      </p>
+
+      <div className="flex items-center gap-3 text-sm text-gray-400">
+        <span className="h-px flex-1 bg-gray-300" />
+        또는
+        <span className="h-px flex-1 bg-gray-300" />
+      </div>
+
+      <SocialLoginLinks />
+
+      <Link
+        href="/"
+        className="mt-auto pt-4 text-center text-sm text-gray-500 underline"
+      >
+        게스트로 계속하기
+      </Link>
+    </div>
+  );
+});
