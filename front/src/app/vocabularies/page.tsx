@@ -188,6 +188,19 @@ export default withLogin(function Page() {
           onChange={setPage}
         />
       )}
+
+      {/* 단어 뜻은 표준국어대사전에서 가져오므로 출처를 밝힌다. (와이어프레임 ⑤) */}
+      <p className="pt-2 text-center text-xs text-gray-400">
+        출처:{" "}
+        <a
+          href="https://stdict.korean.go.kr"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline"
+        >
+          국립국어원 표준국어대사전
+        </a>
+      </p>
     </div>
   );
 });
