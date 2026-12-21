@@ -84,7 +84,10 @@ public class GameTurnService {
             // 규칙 검증은 글자(name)로 중복을 보지만, DB는 (game_id, word_id) 유니크 제약으로 한 번 더 막는다.
             // 검증을 통과했는데 제약에 걸리면 500 대신 같은 사유(400-3)로 알려 준다. 그 밖의 무결성 오류는 그대로 올린다.
             // 이 시점에 트랜잭션은 이미 롤백 전용이라, 예외를 삼키고 계속 진행하면 안 된다.
-            if (isGameWordUniqueViolation(e)) {
+            //
+            // 사용자 턴일 때만 바꾼다. 봇 턴이 제약에 걸린 것은 봇이 쓴 단어를 고른 서버 쪽 버그인데,
+            // 400-3으로 바꾸면 사용자의 단어는 정상이었는데도 "이미 사용한 단어"라고 잘못 알려 주게 된다.
+            if (playerType == PlayerType.USER && isGameWordUniqueViolation(e)) {
                 throw new ServiceException("400-3", "이번 대전에서 이미 사용한 단어입니다.");
             }
 
