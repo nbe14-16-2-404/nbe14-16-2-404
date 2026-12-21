@@ -6,12 +6,12 @@ import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import com.back.global.rsData.RsData;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +21,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class MemberService {
+    private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
+
     private final AuthTokenService authTokenService;
     private final PasswordEncoder passwordEncoder;
 
@@ -178,10 +180,10 @@ public class MemberService {
         return new ServiceException("409-1", "이미 존재하는 아이디입니다.");
     }
 
+    // 유니크 위반은 SQL 표준 상태 코드 23505로 판별한다. 테스트의 H2와 운영의 PostgreSQL이 같은 코드를 쓴다.
     private static boolean isUniqueViolation(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t instanceof ConstraintViolationException cve
-                    && cve.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE)
+            if (t instanceof SQLException sqlException && UNIQUE_VIOLATION_SQL_STATE.equals(sqlException.getSQLState()))
                 return true;
         }
 

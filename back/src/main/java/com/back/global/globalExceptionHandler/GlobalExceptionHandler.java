@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -181,11 +182,25 @@ public class GlobalExceptionHandler {
         );
     }
 
+    // 컨트롤러·서비스 안에서 던져진 권한 예외 (메서드 보안의 AuthorizationDeniedException 포함).
+    // 아래 전체 처리기에 잡혀 500-1이 되지 않도록, 필터에서 막힐 때와 같은 403-1로 응답한다.
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<RsData<Void>> handle(AccessDeniedException ex) {
+        return new ResponseEntity<>(
+                new RsData<>(
+                        "403-1",
+                        "권한이 없습니다."
+                ),
+                FORBIDDEN
+        );
+    }
+
     // 위에서 처리하지 못한 예외. 응답 형식을 RsData로 맞추고, 원인은 로그에만 남긴다.
     // 예외 메시지에는 SQL이나 내부 값이 담길 수 있어 응답에 넣지 않는다.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<RsData<Void>> handle(Exception ex) {
         // 미디어 타입 오류(415) 같은 스프링 MVC의 요청 오류는 상태 코드를 그대로 살린다.
+        // 5xx인 ErrorResponse(예: 비동기 요청 시간 초과 503)는 서버 쪽 문제라 일부러 아래 500-1로 묶는다.
         if (ex instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
             int status = errorResponse.getStatusCode().value();
 
