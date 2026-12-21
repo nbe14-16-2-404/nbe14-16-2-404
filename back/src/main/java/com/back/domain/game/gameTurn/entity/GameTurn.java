@@ -23,13 +23,16 @@ import java.util.Objects;
 @Entity
 @Table(uniqueConstraints = {
         // 한 대전에서 같은 단어는 한 번만 쓸 수 있다 (중복 단어 규칙 400-3의 최종 방어선).
-        @UniqueConstraint(name = "uk_game_turn_game_word", columnNames = {"game_id", "word_id"}),
+        @UniqueConstraint(name = GameTurn.UK_GAME_WORD, columnNames = {"game_id", "word_id"}),
         // 동시 요청으로 같은 턴 번호가 두 번 저장되면 마지막 턴(앞 글자 규칙)이 틀어지므로 막는다.
         @UniqueConstraint(name = "uk_game_turn_game_turn_number", columnNames = {"game_id", "turn_number"})
 })
 @Getter
 @NoArgsConstructor
 public class GameTurn extends BaseEntity {
+    // (game_id, word_id) 유니크 제약의 이름. 제약 위반을 400-3으로 바꿀 때(GameTurnService) 이 이름으로 알아본다.
+    public static final String UK_GAME_WORD = "uk_game_turn_game_word";
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(nullable = false)
     private Game game;

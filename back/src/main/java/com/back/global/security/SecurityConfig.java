@@ -42,6 +42,8 @@ public class SecurityConfig {
                                 // 대전 조회: 게스트도 쓰므로 숫자 id 경로만 연다. 주인 확인(403-2)은 GameService에서 한다
                                 .requestMatchers(HttpMethod.GET, "/api/*/games/{id:\\d+}").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/surrender").permitAll()
+                                // 단어 제출: 게스트도 대전을 하므로 연다. 주인 확인(403-2)은 GameService에서 한다
+                                .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/turns").permitAll()
                                 // 단어장: 회원 전용 (아래 /api/*/** 규칙에도 포함되지만 의도를 드러내려고 명시)
                                 .requestMatchers("/api/*/vocabularies/**").authenticated()
                                 .requestMatchers(
