@@ -23,10 +23,13 @@ import java.time.Duration;
 @Slf4j // log 필드를 만들어 준다
 public class DictionaryConfig {
     // 사전 서버에 연결될 때까지 기다리는 시간
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
     // 연결된 뒤 응답을 기다리는 시간. 실제 서버는 일치 검색에 약 0.5초, 봇 후보 10개를 받는 시작 검색에 약 1초가 걸린다.
-    // 단어 제출은 대전 행을 잠근 채 사전을 부르므로, 사전이 느리면 그 대전의 다른 요청도 함께 기다린다. 그래서 오래 붙잡지 않는다.
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+    //
+    // 짧게 두는 이유: 단어 제출은 트랜잭션 안에서 사전을 부른다. 사전 응답을 기다리는 동안 대전 행 잠금과 DB 연결을 계속 붙잡는데,
+    // 운영 DB 연결은 5개뿐이라 느린 요청이 몇 개만 겹쳐도 로그인·조회 같은 다른 API까지 연결을 못 얻고 기다리게 된다.
+    // 한 번의 단어 제출이 사전을 최대 5번 부르므로(단어 확인 1번 + 봇 후보 2글자 × 2쪽), 이 값이 곧 요청 하나가 연결을 잡는 시간을 정한다.
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(3);
 
     /**
      * 사전 API 키가 비어 있으면 가짜 사전을, 있으면 표준국어대사전 Open API를 부르는 실제 사전을 쓴다.
@@ -54,20 +57,33 @@ public class DictionaryConfig {
             return new FakeDictionaryService();
         }
 
-        HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(CONNECT_TIMEOUT)
-                .build();
-
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(READ_TIMEOUT);
-
-        RestClient restClient = RestClient.builder()
-                .baseUrl(searchUrl)
-                .requestFactory(requestFactory)
-                .build();
+        RestClient restClient = createRestClient(searchUrl, CONNECT_TIMEOUT, READ_TIMEOUT);
 
         // 키 자체는 로그에 남기지 않는다.
         log.info("사전 API 키가 있어 표준국어대사전 Open API(StdictDictionaryService)를 씁니다.");
         return new StdictDictionaryService(restClient, apiKey, wordRepository, objectMapper);
+    }
+
+    /**
+     * 사전 서버를 부를 HTTP 클라이언트를 만든다. 제한 시간을 넘기면 요청이 예외로 끝난다.
+     * 제한 시간을 인자로 받는 이유: 테스트에서 짧은 값을 넣어, 시간 초과가 실제로 걸리는지 빠르게 확인하려는 것이다.
+     *
+     * @param searchUrl      사전 검색 API 주소
+     * @param connectTimeout 서버에 연결될 때까지 기다리는 시간
+     * @param readTimeout    연결된 뒤 응답을 기다리는 시간
+     */
+    static RestClient createRestClient(String searchUrl, Duration connectTimeout, Duration readTimeout) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .build();
+
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        // 기본값은 "끝없이 기다림"이다. 이 줄이 빠지면 사전 서버가 응답을 멈췄을 때 요청이 영영 끝나지 않는다.
+        requestFactory.setReadTimeout(readTimeout);
+
+        return RestClient.builder()
+                .baseUrl(searchUrl)
+                .requestFactory(requestFactory)
+                .build();
     }
 }
