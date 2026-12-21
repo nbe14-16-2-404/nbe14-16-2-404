@@ -17,19 +17,22 @@ type Props = {
   initialSaved?: boolean;
   // 값이 있으면 버튼을 막고 이 문구를 안내한다. (예: 아직 실제 단어 id를 모를 때)
   disabledReason?: string;
+  // 새로 저장됐을 때 부른다. (예: ⑤ 단어장 화면에서 직접 추가한 뒤 목록 새로고침)
+  onSaved?: () => void;
   className?: string;
 };
 
 type Status = "idle" | "saving" | "saved" | "error";
 
 // 단어를 단어장에 저장하는 공용 버튼.
-// 사용처: ③ 봇 대전 화면의 봇 말풍선, ⑥ 내 기록의 지난 대전 단어
+// 사용처: ③ 봇 대전 화면의 봇 말풍선, ④ 결과 화면의 단어, ⑤ 단어장 화면의 직접 추가 검색 결과
 // 단어장은 회원 전용이다. 게스트가 누르면 저장 대신 로그인 안내를 보여 준다.
 export default function SaveWordButton({
   wordId,
   wordName,
   initialSaved = false,
   disabledReason,
+  onSaved,
   className = "",
 }: Props) {
   const { isLogin } = useAuthContext();
@@ -80,6 +83,8 @@ export default function SaveWordButton({
     // 409-2: 이미 단어장에 있음 → 저장된 것과 같게 보여준다.
     if (!res.error || res.error.resultCode === ALREADY_IN_VOCABULARY) {
       setStatus("saved");
+      // 이미 있던 단어(409-2)는 목록이 그대로라 새로 저장된 경우에만 알린다.
+      if (!res.error) onSaved?.();
       return;
     }
 
