@@ -9,7 +9,9 @@ import {
   NETWORK_ERROR_CODE,
   submitWord,
 } from "@/domain/game/api";
+import BattleScene3D from "@/domain/game/components/BattleScene3D";
 import WordInputForm from "@/domain/game/components/WordInputForm";
+import useViewMode, { setViewMode } from "@/domain/game/hooks/useViewMode";
 import { formatNextChars } from "@/domain/game/nextChars";
 import {
   GAME_ALREADY_FINISHED,
@@ -46,6 +48,8 @@ export default function GamePage() {
 
   const [game, setGame] = useState<GameDto | null>(null);
   const [isSurrendering, setIsSurrendering] = useState(false);
+  // 2D(말풍선 목록만) 또는 3D(장면 + 말풍선 목록). 처음에는 2D이고, 고른 값은 이 브라우저에 기억한다.
+  const viewMode = useViewMode();
 
   // 턴 제한 시간 타이머.
   // deadline: 이번 턴이 끝나는 시각(이 브라우저 기준 ms). 서버 응답을 받을 때마다 남은 시간으로 다시 맞춘다.
@@ -187,6 +191,17 @@ export default function GamePage() {
   // 그때는 예전 필드(nextChar) 한 글자로 대신 보여 줘서 화면이 깨지지 않게 한다.
   const nextChars = game.nextChars ?? (game.nextChar ? [game.nextChar] : []);
 
+  // 3D 장면의 말풍선에 띄울, 양쪽이 마지막으로 낸 단어
+  const lastWordOf = (isBot: boolean) =>
+    turns.findLast((turn) => (turn.playerType === "BOT") === isBot)?.word
+      .name ?? null;
+
+  // 이 기기에서 3D를 그릴 수 없으면 2D로 돌려놓는다. 대전은 2D 화면으로 계속할 수 있다.
+  const handle3DUnavailable = () => {
+    setViewMode("2d");
+    alert("이 기기에서는 3D 화면을 쓸 수 없어 2D 화면으로 바꿨어요.");
+  };
+
   // 단어 입력 영역(WordInputForm)이 부른다. 받아들여지면 null, 거절되면 화면에 보여 줄 사유를 돌려준다.
   const submit = async (name: string): Promise<RejectReason | null> => {
     // 응답을 기다리는 동안 타이머를 멈춘다. 응답이 오면 어떤 경우든 아래 finally에서 다시 움직인다.
@@ -312,14 +327,31 @@ export default function GamePage() {
             ⏱ {remainingSeconds}초
           </div>
         )}
-        <button
-          className="rounded border px-3 py-1 disabled:opacity-50"
-          onClick={surrender}
-          disabled={isSurrendering}
-        >
-          기권
-        </button>
+        <div className="flex items-center gap-2">
+          {/* 느린 기기에서는 2D로 바꿔 끝까지 대전할 수 있다. 바꿔도 대전 상태와 타이머는 그대로다. */}
+          <button
+            className="rounded border px-3 py-1"
+            onClick={() => setViewMode(viewMode === "3d" ? "2d" : "3d")}
+          >
+            {viewMode === "3d" ? "2D로 보기" : "3D로 보기"}
+          </button>
+          <button
+            className="rounded border px-3 py-1 disabled:opacity-50"
+            onClick={surrender}
+            disabled={isSurrendering}
+          >
+            기권
+          </button>
+        </div>
       </div>
+
+      {viewMode === "3d" && (
+        <BattleScene3D
+          userWord={lastWordOf(false)}
+          botWord={lastWordOf(true)}
+          onUnavailable={handle3DUnavailable}
+        />
+      )}
 
       <div className="rounded border p-3 text-center">
         {nextChars.length > 0 ? (
