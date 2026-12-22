@@ -10,6 +10,8 @@ code, pre, textarea#script { font-family: ui-monospace, "SF Mono", Menlo, monosp
 .btn.small { padding: 3px 8px; font-size: 12px; }
 .btn.primary { background: #0984e3; border-color: #0984e3; color: #fff; }
 .btn.primary:hover { background: #0770c2; }
+.btn.danger { color: #d63031; }
+.btn.danger:hover { background: #fdecec; }
 .btn.toggle.on { background: #dfe9f5; border-color: #0984e3; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #eceff1; font-size: 12px; margin-right: 4px; }
 .badge.live { background: #d4f5dd; color: #1e7b34; }
@@ -52,7 +54,7 @@ code, pre, textarea#script { font-family: ui-monospace, "SF Mono", Menlo, monosp
 
 /* ---------- 에디터 ---------- */
 .editor { display: grid; height: 100vh; overflow: hidden;
-  grid-template-columns: 220px 1fr 270px; grid-template-rows: auto 1fr 250px;
+  grid-template-columns: 220px minmax(0, 1fr) 270px; grid-template-rows: auto minmax(0, 1fr) var(--script-height, 40vh);
   grid-template-areas: "bar bar bar" "tree view props" "script script props"; }
 .toolbar { grid-area: bar; display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid #ddd; background: #f8f9fa; }
 .toolbar .sep { width: 1px; height: 22px; background: #ccc; margin: 0 4px; }
@@ -80,10 +82,21 @@ code, pre, textarea#script { font-family: ui-monospace, "SF Mono", Menlo, monosp
 .props fieldset { border: 1px solid #ddd; border-radius: 6px; display: flex; gap: 4px; padding: 6px; font-size: 12px; }
 .props fieldset input { width: 100% !important; min-width: 0; }
 .props textarea { width: calc(100% - 20px); margin: 10px; border: 1px solid #ccc; border-radius: 4px; padding: 6px; font: inherit; }
-.script-panel { grid-area: script; border-top: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; }
-.script-head { display: flex; justify-content: space-between; padding: 6px 10px; background: #2d3436; color: #dfe6e9; font-size: 12px; }
+.script-panel { grid-area: script; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#script-resize { position: absolute; top: -4px; left: 0; right: 0; height: 9px; z-index: 6; cursor: ns-resize; touch-action: none; }
+#script-resize:hover { background: rgba(9,132,227,.5); }
+#view-max { position: absolute; top: 10px; right: 10px; z-index: 5; }
+/* 크게 보기: 도구 모음은 남겨서 저장·테스트를 바로 누를 수 있게 한다 */
+.editor.max-script { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "bar" "script"; }
+.editor.max-script :is(.explorer, .props, #viewport, #script-resize) { display: none; }
+.editor.max-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "bar" "view"; }
+.editor.max-view :is(.explorer, .props, .script-panel) { display: none; }
+.script-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #2d3436; color: #dfe6e9; font-size: 12px; }
 .script-body { flex: 1; display: flex; min-height: 0; }
-#script { flex: 1; resize: none; border: 0; padding: 10px; background: #1e1e1e; color: #d4d4d4; font-size: 13px; line-height: 1.5; tab-size: 2; outline: none; }
+.script-name { white-space: nowrap; }
+#code-editor { flex: 1; min-width: 0; }
+#script-error { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ff7675; }
+#script { flex: 1; min-width: 0; resize: none; border: 0; padding: 10px; background: #1e1e1e; color: #d4d4d4; font-size: var(--script-font, 14px); line-height: 1.6; tab-size: 2; outline: none; }
 .cheatsheet { width: 380px; overflow: auto; background: #f8f9fa; border-left: 1px solid #ddd; padding: 8px; font-size: 12px; }
 .cheatsheet pre { margin: 4px 0 0; font-size: 11.5px; line-height: 1.45; }
 

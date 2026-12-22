@@ -7,6 +7,7 @@
 //  4. 서버가 teleport 를 보내면(리스폰 등) 내 캐릭터를 그 자리로 옮긴다.
 import * as THREE from 'three';
 import { SceneView, createAvatar, moveAndCollide, GRAVITY, WALK_SPEED, JUMP_SPEED } from './engine.js';
+import { askNickname } from './nickname.js';
 
 const params = new URLSearchParams(location.search);
 const gameId = params.get('game');
@@ -15,7 +16,8 @@ const draft = params.get('draft') === '1';
 // 탭마다 다른 닉네임으로 멀티플레이를 시험할 수 있게 sessionStorage 를 쓴다
 let name = sessionStorage.getItem('bloxName');
 if (!name) {
-  name = (prompt('닉네임을 입력하세요', 'Player' + Math.floor(Math.random() * 9000 + 1000)) || '').trim() || 'Player';
+  const suggested = 'Player' + Math.floor(Math.random() * 9000 + 1000);
+  name = await askNickname(suggested) || suggested;
   sessionStorage.setItem('bloxName', name);
 }
 

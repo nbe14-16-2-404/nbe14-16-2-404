@@ -27,11 +27,13 @@ public class GameController {
     private final GameStore store;
     private final RoomManager rooms;
     private final SecretStore secrets;
+    private final DataStoreService stores;
 
-    public GameController(GameStore store, RoomManager rooms, SecretStore secrets) {
+    public GameController(GameStore store, RoomManager rooms, SecretStore secrets, DataStoreService stores) {
         this.store = store;
         this.rooms = rooms;
         this.secrets = secrets;
+        this.stores = stores;
     }
 
     public record GameSummary(long id, String title, String description, String dimension,
@@ -119,6 +121,22 @@ public class GameController {
         g.publishedAt = g.updatedAt = System.currentTimeMillis();
         store.save(g);
         return Map.of("version", g.version);
+    }
+
+    /**
+     * 발행한 적 없는 게임만 지운다. 공개된 게임은 플레이하던 사람이 있을 수 있어 막는다.
+     *
+     * <p>지운 번호를 새 게임이 다시 쓸 수 있으므로, 비밀키와 저장값도 함께 지워야 새 게임으로 넘어가지 않는다.
+     */
+    @DeleteMapping("/api/games/{id}")
+    public void delete(@PathVariable long id) {
+        GameRecord g = find(id);
+        if (g.published != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "발행한 게임은 삭제할 수 없습니다");
+        if (rooms.playerCount(id, true) > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "테스트 플레이 중인 게임입니다");
+        store.delete(id);
+        secrets.deleteAll(id);
+        stores.delete(id + "-draft");
+        stores.delete(id + "-live");
     }
 
     // ---------------------------------------------------------------- 비밀키 (값은 쓰기만 가능, 이름만 조회)

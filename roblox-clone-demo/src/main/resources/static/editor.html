@@ -42,7 +42,7 @@
     <ul><li id="tree-script" class="tree-item script">📜 server.js</li></ul>
   </aside>
 
-  <main id="viewport"></main>
+  <main id="viewport"><button id="view-max" class="btn small">⛶ 맵 크게 보기</button></main>
 
   <aside class="props">
     <div class="panel-title">속성</div>
@@ -79,13 +79,18 @@
   </aside>
 
   <section class="script-panel">
+    <div id="script-resize" title="끌어서 높이 조절"></div>
     <div class="script-head">
-      <span>📜 server.js — 서버에서 실행 (GraalJS 샌드박스)</span>
+      <span class="script-name">📜 server.js — 서버에서 실행</span>
       <span id="script-error" class="error"></span>
+      <button id="font-down" class="btn small" title="글자 작게">가−</button>
+      <button id="font-up" class="btn small" title="글자 크게">가＋</button>
+      <button id="help-toggle" class="btn small toggle">API 도움말</button>
+      <button id="script-max" class="btn small">⛶ 코드 크게 보기</button>
     </div>
     <div class="script-body">
       <textarea id="script" spellcheck="false" wrap="off"></textarea>
-      <div class="cheatsheet">
+      <div id="cheatsheet" class="cheatsheet" hidden>
         <b>스크립트 API</b>
         <pre>workspace.find('이름')     // 블록 하나
 workspace.findAll('이름')  // 블록 배열
@@ -117,6 +122,7 @@ print(...)  // 테스트 플레이 콘솔에 출력</pre>
     </div>
   </section>
 
+  <script type="module" src="/js/editor-layout.js"></script>
   <script type="module" src="/js/editor.js"></script>
 </body>
 </html>

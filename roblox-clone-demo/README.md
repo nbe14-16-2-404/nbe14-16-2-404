@@ -9,7 +9,7 @@
 ./gradlew bootRun
 ```
 
-→ http://localhost:8095 (데이터는 `./data/`. 지우면 샘플 2개로 초기화)
+→ http://localhost:8095 (데이터는 `./data/`. 지우면 샘플 3개로 초기화)
 
 테스트(스크립트 샌드박스):
 
@@ -31,12 +31,14 @@
      `http.fetch` 로 사전에 있는 명사인지까지 확인합니다. 키가 없으면 단어 검사는 생략하고, 봇은 내장 단어 목록을 씁니다.
 5. **새 게임 만들기** → 에디터에서 `＋ 블록`, 끌어서 이동/크기 조절, 속성 패널에서 이름·색 변경
    → 아래 server.js 에 규칙 작성 → `▶ 테스트 플레이`(저장본으로 새 방) → `발행` → 목록에서 누구나 플레이.
+   - 코드 칸은 VS Code 편집기(Monaco)라서 스크립트 API 자동완성과 오류 밑줄이 나옵니다. `⛶ 코드 크게 보기`로 넓게 볼 수 있습니다.
+   - 발행하지 않은 게임은 목록에서 `삭제`할 수 있습니다.
 
 ## 로블록스와 대응표
 
 | 로블록스 | 이 데모 | 파일 |
 |---|---|---|
-| Roblox Studio | 웹 에디터 (탐색기·속성·뷰·스크립트) | `static/editor.html`, `static/js/editor.js` |
+| Roblox Studio | 웹 에디터 (탐색기·속성·뷰·스크립트) | `static/editor.html`, `static/js/editor.js`, `editor-layout.js`(배치), `code-editor.js`(Monaco) |
 | Roblox Player | 플레이 화면 | `static/play.html`, `static/js/play.js` |
 | 엔진 (렌더링·캐릭터 물리) | Three.js 장면 + 상자 충돌 | `static/js/engine.js` |
 | Place 파일 (Workspace 의 Part 들) | `Place` = 블록 목록 + 스크립트 + 3d/2d | `game/Place.java`, `game/Part.java` |
@@ -86,6 +88,6 @@
 - 블록 회전, 메시·이미지·사운드 에셋, 물리(밀리는 물체), 캐릭터 애니메이션
 - 클라이언트 스크립트(LocalScript)와 UI 스크립팅, RemoteEvent
 - 방 인원 제한·여러 서버 분산, 메모리 제한(Oracle GraalVM 의 격리 정책 필요)
-- Three.js 를 CDN 에서 불러옴 → 실제로는 번들링
+- Three.js 와 Monaco 를 CDN 에서 불러옴 → 실제로는 번들링
 - 비밀키를 평문 파일(`data/secrets`)에 저장 → 실제로는 암호화 저장(이전 데모의 SecretCipher)이나 비밀 관리 서비스
-- 에디터 협업(Team Create), 실행 취소, 코드 에디터(Monaco)
+- 에디터 협업(Team Create), 블록 편집 실행 취소

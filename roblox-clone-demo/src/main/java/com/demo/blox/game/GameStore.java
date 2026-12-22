@@ -73,6 +73,15 @@ public class GameStore {
         }
     }
 
+    public synchronized void delete(long id) {
+        try {
+            Files.deleteIfExists(dir.resolve(id + ".json"));
+            cache.remove(id);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private void load() {
         if (!Files.isDirectory(dir)) return;
         try (Stream<Path> files = Files.list(dir)) {

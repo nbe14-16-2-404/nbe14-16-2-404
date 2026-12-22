@@ -55,6 +55,15 @@ public class SecretStore {
         }
     }
 
+    public synchronized void deleteAll(long gameId) {
+        try {
+            Files.deleteIfExists(dir.resolve(gameId + ".json"));
+            cache.remove(gameId);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private Map<String, String> load(long gameId) {
         return cache.computeIfAbsent(gameId, id -> {
             Path f = dir.resolve(id + ".json");

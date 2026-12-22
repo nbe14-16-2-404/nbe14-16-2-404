@@ -54,6 +54,15 @@ public class DataStoreService {
         return null;
     }
 
+    public synchronized void delete(String storeId) {
+        try {
+            Files.deleteIfExists(dir.resolve(storeId + ".json"));
+            stores.remove(storeId);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private Map<String, String> store(String storeId) {
         return stores.computeIfAbsent(storeId, id -> {
             Path f = dir.resolve(id + ".json");

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { SceneView } from './engine.js';
+import { mountCodeEditor, focusCode } from './code-editor.js';
 
 const $ = (id) => document.getElementById(id);
 const gameId = new URLSearchParams(location.search).get('game');
@@ -33,6 +34,7 @@ dimension = game.draft.dimension;
 $('title').value = game.title;
 $('description').value = game.description || '';
 $('script').value = game.draft.script || '';
+mountCodeEditor($('script')); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
 $('dimension').value = dimension;
 document.title = game.title + ' - 에디터';
 
@@ -234,7 +236,7 @@ $('dup').onclick = duplicate;
 $('del').onclick = remove;
 $('mode-move').onclick = () => setMode('translate');
 $('mode-scale').onclick = () => setMode('scale');
-$('tree-script').onclick = () => $('script').focus();
+$('tree-script').onclick = focusCode;
 
 $('dimension').onchange = (e) => {
   const next = e.target.value;
@@ -289,7 +291,7 @@ $('secret-form').onsubmit = async (e) => {
   setStatus('비밀키 저장됨 (새로 열리는 방부터 적용)', 'ok');
 };
 
-// 스크립트 편집기: Tab 은 들여쓰기
+// 기본 입력칸(Monaco 를 못 불러왔을 때): Tab 은 들여쓰기
 $('script').addEventListener('keydown', (e) => {
   if (e.key !== 'Tab') return;
   e.preventDefault();
@@ -340,7 +342,7 @@ async function save() {
   }
   const result = await r.json();
   dirty = false;
-  $('script-error').textContent = result.scriptError ? '문법 오류: ' + result.scriptError : '';
+  $('script-error').textContent = $('script-error').title = result.scriptError ? '문법 오류: ' + result.scriptError : '';
   setStatus(result.scriptError ? '저장됨 (스크립트 오류 있음)' : '저장됨', result.scriptError ? 'error' : 'ok');
   return result;
 }

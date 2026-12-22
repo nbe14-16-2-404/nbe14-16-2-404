@@ -28,11 +28,14 @@
   </section>
 
   <script type="module">
+    import { askNickname } from '/js/nickname.js';
+    import { confirmDelete } from '/js/confirm-delete.js';
+
     const $ = (id) => document.getElementById(id);
     const nick = () => sessionStorage.getItem('bloxName') || '(플레이할 때 정함)';
     $('nick').textContent = nick();
-    $('nick-change').onclick = () => {
-      const v = (prompt('닉네임', sessionStorage.getItem('bloxName') || '') || '').trim();
+    $('nick-change').onclick = async () => {
+      const v = await askNickname(sessionStorage.getItem('bloxName') || '');
       if (v) sessionStorage.setItem('bloxName', v);
       $('nick').textContent = nick();
     };
@@ -48,6 +51,21 @@
       const { id } = await r.json();
       location.href = `/editor.html?game=${id}`;
     };
+
+    // 발행 전 게임에만 붙는다 (서버도 발행한 게임은 거절한다)
+    function deleteButton(g) {
+      const button = document.createElement('button');
+      button.className = 'btn danger';
+      button.textContent = '삭제';
+      button.onclick = () => confirmDelete(g.title, async () => {
+        const r = await fetch(`/api/games/${g.id}`, { method: 'DELETE' });
+        if (r.status === 409) return '테스트 플레이 창을 닫은 뒤 다시 시도해 주세요.';
+        if (!r.ok && r.status !== 404) return '삭제하지 못했습니다.';
+        await load();
+        return null;
+      });
+      return button;
+    }
 
     async function load() {
       const games = await (await fetch('/api/games')).json();
@@ -69,6 +87,7 @@
         actions.className = 'actions';
         if (g.published) actions.innerHTML += `<a class="btn primary" href="/play.html?game=${g.id}">▶ 플레이</a>`;
         actions.innerHTML += `<a class="btn" href="/editor.html?game=${g.id}">편집</a>`;
+        if (!g.published) actions.appendChild(deleteButton(g));
         card.append(h, meta, p, actions);
         box.appendChild(card);
       }
