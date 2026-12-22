@@ -48,7 +48,8 @@ public class ApiV1AdmWalletController {
     public record CoinGrantReqBody(
             // long이 아니라 BigDecimal로 받는 이유: Jackson은 기본으로 소수를 정수 필드에 잘라 넣는다.
             // long이면 {"amount": 1.9}가 오류 없이 1코인 지급이 된다. 돈은 조용히 바뀌면 안 되므로 받은 그대로 검사한다.
-            // @Digits(fraction = 0): 소수 부분이 있으면 400-1 (1.0처럼 0만 있는 것은 정수로 본다)
+            // @Digits(fraction = 0): 소수점 아래 자릿수(scale)를 보므로 1.9는 물론 1.0도 400-1이다.
+            // 값이 정수여도 "1.0"처럼 소수점을 붙여 보내면 거절한다. 금액은 정수로만 보내야 한다는 규칙을 단순하게 지킨다.
             @NotNull @Min(1) @Max(MAX_GRANT_AMOUNT) @Digits(integer = 6, fraction = 0) BigDecimal amount,
             @NotBlank @Size(max = 100) String memo
     ) {

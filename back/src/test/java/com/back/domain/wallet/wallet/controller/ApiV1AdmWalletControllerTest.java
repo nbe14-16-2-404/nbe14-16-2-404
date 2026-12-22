@@ -160,6 +160,8 @@ class ApiV1AdmWalletControllerTest {
                 "{\"amount\": -100, \"memo\": \"음수로 회수\"}",
                 // 소수는 잘라서 1코인으로 지급하지 않고 거절한다.
                 "{\"amount\": 1.9, \"memo\": \"소수\"}",
+                // 값이 정수여도 소수점을 붙이면 거절한다 (@Digits는 값이 아니라 적힌 자릿수를 본다).
+                "{\"amount\": 1.0, \"memo\": \"소수점 붙은 정수\"}",
                 "{\"memo\": \"금액 없음\"}",
                 "{\"amount\": %d, \"memo\": \"한도 초과\"}".formatted(ApiV1AdmWalletController.MAX_GRANT_AMOUNT + 1),
                 "{\"amount\": 100, \"memo\": \"   \"}",
