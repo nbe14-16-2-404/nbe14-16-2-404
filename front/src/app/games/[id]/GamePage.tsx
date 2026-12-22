@@ -192,9 +192,10 @@ export default function GamePage() {
   const nextChars = game.nextChars ?? (game.nextChar ? [game.nextChar] : []);
 
   // 3D 장면의 말풍선에 띄울, 양쪽이 마지막으로 낸 단어
+  // findLast 대신 뒤집어서 찾는다. findLast가 없는 오래된 브라우저에서도 화면이 깨지지 않게 하기 위함
   const lastWordOf = (isBot: boolean) =>
-    turns.findLast((turn) => (turn.playerType === "BOT") === isBot)?.word
-      .name ?? null;
+    [...turns].reverse().find((turn) => (turn.playerType === "BOT") === isBot)
+      ?.word.name ?? null;
 
   // 이 기기에서 3D를 그릴 수 없으면 2D로 돌려놓는다. 대전은 2D 화면으로 계속할 수 있다.
   const handle3DUnavailable = () => {

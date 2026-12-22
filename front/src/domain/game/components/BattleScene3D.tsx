@@ -28,16 +28,26 @@ const SIDES: Record<
 
 // 아바타 중심 높이. 엔진의 캐릭터는 키가 4라서, 중심을 2에 두면 발이 땅(y=0)에 닿는다.
 const AVATAR_Y = 2;
-// 말풍선 높이. 머리 위 이름표보다 위에 띄운다.
-const BUBBLE_Y = 7.6;
+// 말풍선 아래쪽 끝 높이. 머리 위 이름표보다 위에 띄운다. 줄이 늘면 말풍선은 위로만 커진다.
+const BUBBLE_BOTTOM = 6.3;
+// 말풍선 한 줄에 넣는 글자 수. 넘으면 다음 줄로 넘긴다.
+// 6글자면 말풍선 폭이 최대 폭(BUBBLE_MAX_WIDTH)에 맞고 글자도 읽을 만한 크기로 보인다.
+const CHARS_PER_LINE = 6;
+// 두 말풍선 중심이 12 떨어져 있으므로, 폭이 12보다 작으면 양쪽 단어가 길어도 겹치지 않는다.
+const BUBBLE_MAX_WIDTH = 11;
 // 새 단어가 나오면 말풍선을 잠깐 키웠다가 줄인다(ms).
 const POP_MILLIS = 250;
 
 const bubbleId = (side: Side) => `bubble-${side}`;
 
-// 말풍선 가로 길이. 글자 수에 맞추되, 너무 짧거나 길지 않게 자른다. 글자 크기는 엔진이 칸에 맞춰 줄인다.
-const bubbleWidth = (word: string) =>
-  Math.min(14, Math.max(5, word.length * 1.6 + 2));
+// 단어를 한 줄에 CHARS_PER_LINE 글자씩 나눈다. 엔진은 "\n"을 줄바꿈으로 그린다.
+function toLines(word: string): string[] {
+  const chars = Array.from(word);
+  const lines: string[] = [];
+  for (let i = 0; i < chars.length; i += CHARS_PER_LINE)
+    lines.push(chars.slice(i, i + CHARS_PER_LINE).join(""));
+  return lines;
+}
 
 /** 말풍선을 단어로 바꾸거나, 단어가 없으면 지운다. */
 function applyBubble(view: SceneView, side: Side, word: string | null) {
@@ -46,21 +56,22 @@ function applyBubble(view: SceneView, side: Side, word: string | null) {
     return;
   }
 
+  const lines = toLines(word);
+  // 가로는 가장 긴 줄 글자 수에 맞추되 최대 폭을 넘지 않게, 세로는 줄 수에 맞춘다. 글자 크기는 엔진이 칸에 맞춰 줄인다.
+  const width = Math.min(
+    BUBBLE_MAX_WIDTH,
+    Math.max(5, Math.max(...lines.map((l) => l.length)) * 1.6 + 2),
+  );
+  const height = 1.2 + lines.length * 1.4;
+
   view.upsertPart({
     id: bubbleId(side),
-    position: [SIDES[side].x, BUBBLE_Y, 0],
-    size: [bubbleWidth(word), 2.6, 0.3],
+    position: [SIDES[side].x, BUBBLE_BOTTOM + height / 2, 0],
+    size: [width, height, 0.3],
     color: "#ffffff",
-    text: word,
+    text: lines.join("\n"),
   });
 }
-
-// three.js 객체를 지울 때 GPU 메모리를 돌려주기 위해 필요한 모양만 적는다.
-type Disposable = { dispose(): void; map?: { dispose(): void } | null };
-type SceneObject = {
-  geometry?: Disposable;
-  material?: Disposable | Disposable[];
-};
 
 /**
  * ③ 봇 대전 화면의 3D 장면. 사용자와 봇이 마주 서고, 마지막으로 낸 단어가 머리 위 말풍선으로 뜬다.
@@ -171,24 +182,9 @@ export default function BattleScene3D({
       viewRef.current = null;
       if (!view) return;
 
-      // 2D로 바꾸거나 화면을 떠날 때, 만든 3D 객체와 WebGL 화면을 모두 돌려준다.
+      // 2D로 바꾸거나 화면을 떠날 때, 크기 감시를 멈추고 만든 3D 객체와 WebGL 화면을 모두 돌려준다.
       // 그러지 않으면 3D/2D를 여러 번 바꿀 때 브라우저의 WebGL 한도에 걸린다.
-      view.clearParts();
-      view.scene.traverse((object: SceneObject) => {
-        object.geometry?.dispose();
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : object.material
-            ? [object.material]
-            : [];
-        for (const material of materials) {
-          material.map?.dispose();
-          material.dispose();
-        }
-      });
-      view.renderer.dispose();
-      view.renderer.forceContextLoss();
-      view.renderer.domElement.remove();
+      view.dispose();
     };
   }, []);
 
