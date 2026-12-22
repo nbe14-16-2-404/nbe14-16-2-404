@@ -5,6 +5,8 @@ import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
 import com.back.global.exception.ServiceException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -92,7 +94,7 @@ public class StdictDictionaryService implements DictionaryService {
         Optional<Word> cached = wordRepository.findFirstByNameOrderByIdAsc(name);
 
         if (cached.isPresent()) {
-            return cached.map(StdictDictionaryService::toEntry);
+            return cached.map(DictionaryEntry::from);
         }
 
         // 일치 검색. 품사 조건은 걸지 않고 받은 뒤에 거른다. (자세히 찾기 옵션 없이도 동작하는 가장 단순한 요청이다)
@@ -110,7 +112,7 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         // 동음이의어가 여러 건이어도 첫 번째 한 건만 저장한다. 끝말잇기에는 글자만 같으면 충분하다.
-        return Optional.of(toEntry(saveIfAbsent(List.of(found.get(0))).get(0)));
+        return Optional.of(DictionaryEntry.from(saveIfAbsent(List.of(found.get(0))).get(0)));
     }
 
     /**
@@ -166,7 +168,7 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         return wordRepository.findByFirstChar(firstCharText).stream()
-                .map(StdictDictionaryService::toEntry)
+                .map(DictionaryEntry::from)
                 .toList();
     }
 
@@ -276,9 +278,10 @@ public class StdictDictionaryService implements DictionaryService {
             return Optional.empty();
         }
 
-        // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다. 전문어가 아니면 cat이 없다.
-        // 주의: cat은 API 명세의 응답 필드 표에는 있지만, 명세의 예시(일반어)에는 없고 실제 응답으로 확인하지 못했다.
-        // 검색 응답에 cat이 아예 오지 않는다면 전문어를 걸러 내지 못하고, 범주와 글자 수로만 쉬운 단어를 가린다.
+        // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다.
+        // 주의: cat은 API 명세의 응답 필드 표에는 있지만 검색 응답에는 오지 않는다. (실제 서버에서 확인, WORD-73)
+        // sense에는 definition, link, type만 오고, 전문어("심근경색")와 인명도 type이 "일반어"다.
+        // 그래서 전문 분야는 늘 빈 문자열로 저장되고, 인명 따위는 뜻풀이로 가려낸다. (DictionaryEntry.isObscure)
         String category = sense.path("type").asString("");
         String specialty = sense.path("cat").asString("");
 
@@ -295,8 +298,32 @@ public class StdictDictionaryService implements DictionaryService {
 
     /**
      * 아직 DB에 없는 항목만 Word로 저장하고, 항목과 같은 순서로 Word를 돌려준다.
+     * 다른 요청이 같은 단어를 먼저 저장해 유니크 제약(dictionaryCode)에 걸리면, 다시 조회해서 한 번 더 저장한다.
      */
     private List<Word> saveIfAbsent(List<DictionaryEntry> entries) {
+        try {
+            return trySaveIfAbsent(entries);
+        } catch (DataIntegrityViolationException e) {
+            // 바깥 트랜잭션 안이면 다시 시도해도 소용없다. 그 트랜잭션은 이미 롤백 전용이라, 여기서 예외를 삼키면
+            // 나중에 커밋할 때 원인을 알 수 없는 UnexpectedRollbackException으로 바뀐다. 원래 예외를 그대로 올린다.
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                throw e;
+            }
+
+            // "조회했을 때는 없었는데 저장할 때는 있는" 경우다. 사전 조회를 트랜잭션 밖으로 뺀 뒤로(WORD-59),
+            // 같은 글자로 동시에 들어온 요청 둘이 각자 사전을 부르고 같은 단어를 저장하려 할 수 있다.
+            // saveAll은 자기 트랜잭션에서 돌아 통째로 롤백되었으므로, 다시 조회하면 상대가 저장한 단어가 보인다.
+            //
+            // 한 번만 다시 시도한다. 또 실패하면 경쟁이 아니라 다른 문제이므로 그대로 올린다.
+            log.info("다른 요청이 같은 단어를 먼저 저장해서 다시 조회합니다.");
+            return trySaveIfAbsent(entries);
+        }
+    }
+
+    /**
+     * saveIfAbsent의 한 번 시도. 이미 있는 단어는 조회하고, 없는 단어만 저장한다.
+     */
+    private List<Word> trySaveIfAbsent(List<DictionaryEntry> entries) {
         if (entries.isEmpty()) {
             return List.of();
         }
@@ -324,7 +351,7 @@ public class StdictDictionaryService implements DictionaryService {
 
         List<Word> newWords = entryByCode.values().stream()
                 .filter(entry -> !wordByCode.containsKey(entry.dictionaryCode()))
-                .map(entry -> new Word(entry.dictionaryCode(), entry.name(), entry.meaning(), entry.partOfSpeech(), entry.category(), entry.specialty()))
+                                .map(DictionaryEntry::toWord)
                 .toList();
 
         wordRepository.saveAll(newWords).forEach(word -> wordByCode.put(word.getDictionaryCode(), word));
@@ -349,10 +376,6 @@ public class StdictDictionaryService implements DictionaryService {
         }
 
         return List.of(node);
-    }
-
-    private static DictionaryEntry toEntry(Word word) {
-        return new DictionaryEntry(word.getDictionaryCode(), word.getName(), word.getMeaning(), word.getPartOfSpeech(), word.getCategory(), word.getSpecialty());
     }
 
     /**

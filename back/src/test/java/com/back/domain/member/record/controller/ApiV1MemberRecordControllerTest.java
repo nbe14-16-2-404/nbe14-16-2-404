@@ -90,6 +90,10 @@ public class ApiV1MemberRecordControllerTest {
                 // 목록에서는 대전마다 턴을 조회하지 않는다(N+1 방지). 턴은 대전 하나를 조회할 때만 담긴다.
                 .andExpect(jsonPath("$.data.content[0].turns").isEmpty())
                 .andExpect(jsonPath("$.data.content[0].nextChar").doesNotExist())
+                // nextChars는 null이 아니라 빈 목록이다. 화면이 null 검사 없이 길이만 보면 되게 하기 위해서다.
+                // isEmpty()만 쓰면 null도 통과한다(ObjectUtils.isEmpty). 배열인지 먼저 확인해 "null이 아니라 빈 목록" 계약을 지킨다.
+                .andExpect(jsonPath("$.data.content[0].nextChars").isArray())
+                .andExpect(jsonPath("$.data.content[0].nextChars").isEmpty())
                 .andExpect(jsonPath("$.data.pageable.pageNumber").value(1))
                 .andExpect(jsonPath("$.data.pageable.pageSize").value(20))
                 .andExpect(jsonPath("$.data.pageable.totalElements").value(3))
@@ -151,7 +155,7 @@ public class ApiV1MemberRecordControllerTest {
     }
 
     @Test
-    @DisplayName("내 대전 목록, page·pageSize가 범위를 벗어나면 400-1")
+    @DisplayName("내 대전 목록, page(1~1000)·pageSize(1~100)가 범위를 벗어나면 400-1")
     @WithUserDetails("user1")
     void t4() throws Exception {
         mvc
@@ -168,6 +172,22 @@ public class ApiV1MemberRecordControllerTest {
                 .perform(get("/api/v1/members/me/games?pageSize=101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // page × pageSize(건너뛸 개수)가 int 범위를 넘는 값. 상한이 없으면 500-1이 난다. (WORD-65)
+        mvc
+                .perform(get("/api/v1/members/me/games?page=21474838&pageSize=100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        mvc
+                .perform(get("/api/v1/members/me/games?page=1001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // 상한(1000)까지는 정상 응답이다. 데이터가 없는 쪽이라 빈 목록이 온다.
+        mvc
+                .perform(get("/api/v1/members/me/games?page=1000"))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -15,10 +15,13 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/vocabularies")
@@ -35,7 +38,8 @@ public class ApiV1VocabularyController {
     @Transactional(readOnly = true)
     @Operation(summary = "내 단어장 목록", description = "최근 저장 순. isMemorized·kw(단어 이름 포함 검색)는 선택.")
     public RsData<PageDto<VocabularyDto>> getItems(
-            @RequestParam(defaultValue = "1") @Min(1) int page,
+            // 상한이 없으면 큰 page에서 500이 난다. 이유와 값은 PageDto.MAX_PAGE 참고
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize,
             @RequestParam(required = false) Boolean isMemorized,
             @RequestParam(required = false) String kw
@@ -49,6 +53,22 @@ public class ApiV1VocabularyController {
                         vocabularyService.findPage(actor.getId(), isMemorized, kw, page, pageSize)
                                 .map(VocabularyDto::new)
                 )
+        );
+    }
+
+
+    @GetMapping("/saved-word-ids")
+    @Transactional(readOnly = true)
+    @Operation(summary = "저장한 단어 ID", description = "wordIds 중 내 단어장에 있는 단어의 ID. 한 번에 200개까지. 대전·결과 화면의 저장 버튼 초기 상태용.")
+    public RsData<List<Long>> getSavedWordIds(
+            @RequestParam(defaultValue = "") @Size(max = 200) List<Long> wordIds
+    ) {
+        Member actor = rq.getActor();
+
+        return new RsData<>(
+                "200-1",
+                "저장한 단어 ID 목록입니다.",
+                vocabularyService.findSavedWordIds(actor.getId(), wordIds)
         );
     }
 

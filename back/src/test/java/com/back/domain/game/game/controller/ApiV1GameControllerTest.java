@@ -420,7 +420,11 @@ public class ApiV1GameControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.turns").isArray())
                 .andExpect(jsonPath("$.data.turns").isEmpty())
-                .andExpect(jsonPath("$.data.nextChar").doesNotExist());
+                .andExpect(jsonPath("$.data.nextChar").doesNotExist())
+                // 첫 턴에는 이을 글자가 없으므로 빈 목록이다. (null이 아니라서 화면이 null 검사를 하지 않아도 된다)
+                // isEmpty()만 쓰면 null도 통과한다(ObjectUtils.isEmpty). 배열인지 먼저 확인해 "null이 아니라 빈 목록" 계약을 지킨다.
+                .andExpect(jsonPath("$.data.nextChars").isArray())
+                .andExpect(jsonPath("$.data.nextChars").isEmpty());
     }
 
     @Test
@@ -446,7 +450,10 @@ public class ApiV1GameControllerTest {
                 .andExpect(jsonPath("$.turns[1].turnNumber").value(2))
                 .andExpect(jsonPath("$.turns[1].playerType").value("BOT"))
                 .andExpect(jsonPath("$.turns[1].word.name").value("과자"))
-                .andExpect(jsonPath("$.nextChar").value("자"));
+                .andExpect(jsonPath("$.nextChar").value("자"))
+                // "자"는 두음법칙 대상이 아니라 원래 글자 하나뿐이다.
+                .andExpect(jsonPath("$.nextChars.length()").value(1))
+                .andExpect(jsonPath("$.nextChars[0]").value("자"));
     }
 
     @Test
@@ -531,5 +538,27 @@ public class ApiV1GameControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
+    }
+
+    @Test
+    @DisplayName("대전 조회 - 마지막 단어가 두음법칙 대상 글자로 끝나면 nextChars에 바뀐 글자도 담는다")
+    void t26() throws Exception {
+        Game game = gameService.startForGuest("guest-token-owner");
+        gameService.addTurn(game, word("910021", "노력"), PlayerType.BOT);
+
+        ResultActions resultActions = mvc
+                .perform(
+                        get("/api/v1/games/" + game.getId())
+                                .cookie(new Cookie("guestToken", "guest-token-owner"))
+                )
+                .andDo(print());
+
+        // 원래 글자가 항상 첫 번째다. 화면이 첫 글자를 강조할 수 있게 순서를 보장한다.
+        resultActions
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextChar").value("력"))
+                .andExpect(jsonPath("$.nextChars.length()").value(2))
+                .andExpect(jsonPath("$.nextChars[0]").value("력"))
+                .andExpect(jsonPath("$.nextChars[1]").value("역"));
     }
 }

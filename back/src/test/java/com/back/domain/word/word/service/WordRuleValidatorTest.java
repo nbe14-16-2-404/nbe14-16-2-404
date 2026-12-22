@@ -51,11 +51,20 @@ public class WordRuleValidatorTest {
     }
 
     /**
+     * 단어 제출과 같은 순서로 검사한다: 사전 없이 하는 규칙 검사 → 사전 조회.
+     * 실제 제출(GameTurnService.submit)에서는 두 단계 사이에 트랜잭션이 끊기지만, 규칙별 resultCode는 같다.
+     */
+    private DictionaryEntry validate(Game game, String name) {
+        wordRuleValidator.checkRules(game, name);
+        return wordRuleValidator.findNoun(name);
+    }
+
+    /**
      * 예외 타입만 보면 다섯 규칙이 구분되지 않으므로 resultCode까지 확인한다.
      * ServiceException의 메시지는 "resultCode : msg" 형식이다.
      */
     private void assertRejected(Game game, String name, String resultCode) {
-        assertThatThrownBy(() -> wordRuleValidator.validate(game, name))
+        assertThatThrownBy(() -> validate(game, name))
                 .isInstanceOf(ServiceException.class)
                 .hasMessageStartingWith(resultCode + " : ");
     }
@@ -65,7 +74,7 @@ public class WordRuleValidatorTest {
     void t1() {
         Game game = newGame();
 
-        DictionaryEntry entry = wordRuleValidator.validate(game, "사과");
+        DictionaryEntry entry = validate(game, "사과");
 
         assertThat(entry.name()).isEqualTo("사과");
         assertThat(entry.partOfSpeech()).isEqualTo("명사");
@@ -77,7 +86,7 @@ public class WordRuleValidatorTest {
         Game game = newGame();
         addTurn(game, "T-1", "사과", PlayerType.USER);
 
-        assertThat(wordRuleValidator.validate(game, "과자").name()).isEqualTo("과자");
+        assertThat(validate(game, "과자").name()).isEqualTo("과자");
     }
 
     @Test
@@ -159,7 +168,7 @@ public class WordRuleValidatorTest {
         Game game = newGame();
         addTurn(game, "T-1", "개나리", PlayerType.USER);
 
-        assertThat(wordRuleValidator.validate(game, "이름").name()).isEqualTo("이름");
+        assertThat(validate(game, "이름").name()).isEqualTo("이름");
         // 두음법칙 대상이 아닌 글자는 그대로 400-2다.
         assertRejected(game, "사과", "400-2");
     }
@@ -176,5 +185,29 @@ public class WordRuleValidatorTest {
         // 끝난 대전이면 다른 규칙보다 400-6이 먼저다.
         gameService.surrender(game);
         assertRejected(game, "가", "400-6");
+    }
+
+    @Test
+    @DisplayName("400-2 메시지: 두음법칙으로 허용되는 글자도 함께 알려 준다.")
+    void t12() {
+        Game game = newGame();
+        addTurn(game, "T-1", "노력", PlayerType.USER);
+
+        // 원래 글자만 알려 주면 "역"으로 이을 수 있다는 걸 사용자가 모른다. (WORD-71)
+        assertThatThrownBy(() -> validate(game, "사과"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessage("400-2 : '력' 또는 '역'(으)로 시작하는 단어를 입력해 주세요.");
+    }
+
+    @Test
+    @DisplayName("400-2 메시지: 두음법칙 대상이 아닌 글자는 그 글자만 알려 준다.")
+    void t13() {
+        Game game = newGame();
+        addTurn(game, "T-1", "학교", PlayerType.USER);
+
+        // "교"는 ㄱ으로 시작해 두음법칙 대상이 아니다. ("요"로 이을 수 없다)
+        assertThatThrownBy(() -> validate(game, "사과"))
+                .isInstanceOf(ServiceException.class)
+                .hasMessage("400-2 : '교'(으)로 시작하는 단어를 입력해 주세요.");
     }
 }

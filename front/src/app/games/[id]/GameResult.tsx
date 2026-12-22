@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import type { GameDto, GameTurnDto } from "@/domain/game/api";
 import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
+import useSavedWordIds from "@/domain/vocabulary/hooks/useSavedWordIds";
 
 type Props = {
   // 끝난 대전 (status가 FINISHED)
@@ -25,6 +26,11 @@ const END_REASON_TEXT: Record<string, string> = {
 // 유저 스토리 기준: 승패, 턴 수, 나온 단어 목록을 보여 주고(US-09), 게스트에게는 가입 안내를 보여 준다(US-10).
 export default function GameResult({ game, turns }: Props) {
   const isWin = game.result === "WIN";
+  // 이미 단어장에 있는 단어는 처음부터 "저장됨"으로 보여 준다. 게스트 대전은 저장 버튼이 없어 묻지 않는다.
+  const savedWordIds = useSavedWordIds(
+    turns.map((turn) => turn.word.id),
+    !game.guest,
+  );
 
   return (
     <div className="flex-grow flex flex-col max-w-md w-full mx-auto p-4 gap-4">
@@ -67,6 +73,7 @@ export default function GameResult({ game, turns }: Props) {
                   <SaveWordButton
                     wordId={turn.word.id}
                     wordName={turn.word.name}
+                    initialSaved={savedWordIds.has(turn.word.id)}
                   />
                 )}
               </li>

@@ -65,13 +65,25 @@ public class BotWordSelectorTest {
         gameService.addTurn(game, word, playerType);
     }
 
+    /**
+     * 단어 제출과 같은 순서로 봇 단어를 고른다: 마지막 단어의 끝 글자로 후보를 받고(fetchCandidates) → 그중에서 고른다.
+     * 턴이 없는 대전이면 후보를 받을 글자가 없으므로 아무 글자로 받는다. (selectOrFinish가 IllegalStateException을 내는지 보는 테스트용)
+     */
+    private Optional<DictionaryEntry> select(Game game) {
+        char lastChar = gameService.findLastTurn(game)
+                .map(turn -> turn.getWord().getLastChar().charAt(0))
+                .orElse('가');
+
+        return botWordSelector.selectOrFinish(game, botWordSelector.fetchCandidates(lastChar));
+    }
+
     @Test
     @DisplayName("마지막 단어의 끝 글자로 시작하는 단어를 고른다.")
     void t1() {
         Game game = newGame();
         addTurn(game, "T-1", "사과", PlayerType.USER);
 
-        Optional<DictionaryEntry> picked = botWordSelector.selectOrFinish(game);
+        Optional<DictionaryEntry> picked = select(game);
 
         // Fake 사전에서 "과"로 시작하는 단어는 "과자"뿐이라 무작위여도 결과가 하나다.
         assertThat(picked).map(DictionaryEntry::name).contains("과자");
@@ -88,7 +100,7 @@ public class BotWordSelectorTest {
         Game game = newGame();
         addTurn(game, "T-1", "구름", PlayerType.USER);
 
-        assertThat(botWordSelector.selectOrFinish(game)).isEmpty();
+        assertThat(select(game)).isEmpty();
         assertThat(game.isFinished()).isTrue();
         assertThat(game.getResult()).isEqualTo(GameResult.WIN);
         assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
@@ -100,7 +112,7 @@ public class BotWordSelectorTest {
         Game game = newGame();
         addTurn(game, "T-1", "개나리", PlayerType.USER);
 
-        Optional<DictionaryEntry> picked = botWordSelector.selectOrFinish(game);
+        Optional<DictionaryEntry> picked = select(game);
 
         // "리" 뒤에는 "리본"(그대로)과 "이름"(리 → 이)이 모두 올 수 있다. 무작위라 둘 중 하나면 통과다.
         assertThat(picked).isPresent();
@@ -120,7 +132,7 @@ public class BotWordSelectorTest {
         // 무작위로 고르므로 한 번만 불러서는 "리본"이 우연히 안 뽑힌 것과 구분되지 않는다.
         // 여러 번 불러도 "이름"만 나오는지 본다. (고르기만 하고 저장하지 않으므로 반복해도 상태가 같다)
         for (int i = 0; i < 20; i++) {
-            assertThat(botWordSelector.selectOrFinish(game)).map(DictionaryEntry::name).contains("이름");
+            assertThat(select(game)).map(DictionaryEntry::name).contains("이름");
         }
     }
 
@@ -132,7 +144,7 @@ public class BotWordSelectorTest {
         addTurn(game, "T-2", "박수", PlayerType.BOT);
         // "수"로 시작하는 단어는 "수박"뿐인데 이미 썼다.
 
-        assertThat(botWordSelector.selectOrFinish(game)).isEmpty();
+        assertThat(select(game)).isEmpty();
         assertThat(game.getResult()).isEqualTo(GameResult.WIN);
         assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
     }
@@ -143,7 +155,7 @@ public class BotWordSelectorTest {
         Game game = newGame();
         addTurn(game, "T-1", "사과", PlayerType.USER);
 
-        botWordSelector.selectOrFinish(game);
+        select(game);
 
         // 저장은 호출하는 쪽(단어 제출)의 책임이다. 여기서도 저장하면 턴이 두 번 쌓인다.
         assertThat(gameService.findTurns(game)).hasSize(1);
@@ -155,7 +167,7 @@ public class BotWordSelectorTest {
         Game game = newGame();
 
         // 사용자가 먼저 내는 규칙이라, 턴이 없는데 봇을 부른 것은 호출하는 코드의 실수다.
-        assertThatThrownBy(() -> botWordSelector.selectOrFinish(game))
+        assertThatThrownBy(() -> select(game))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(game.isFinished()).isFalse();
     }
@@ -174,7 +186,7 @@ public class BotWordSelectorTest {
         addTurn(game, "T-1", "사과", PlayerType.USER);
 
         // 낼 수 있는 후보가 하나도 없으므로 봇이 진다.
-        assertThat(botWordSelector.selectOrFinish(game)).isEmpty();
+        assertThat(select(game)).isEmpty();
         assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
     }
 
@@ -186,7 +198,7 @@ public class BotWordSelectorTest {
         gameService.surrender(game);
 
         // "과자"라는 후보가 있지만, 끝난 대전에서는 단어를 돌려주지 않는다.
-        assertThatThrownBy(() -> botWordSelector.selectOrFinish(game))
+        assertThatThrownBy(() -> select(game))
                 .isInstanceOf(IllegalStateException.class);
         // 기권으로 끝난 결과가 봇 때문에 바뀌지 않는다.
         assertThat(game.getEndReason()).isEqualTo(GameEndReason.SURRENDER);
@@ -205,7 +217,7 @@ public class BotWordSelectorTest {
         Set<String> pickedNames = new HashSet<>();
 
         for (int i = 0; i < 50; i++) {
-            pickedNames.add(botWordSelector.selectOrFinish(game).orElseThrow().name());
+            pickedNames.add(select(game).orElseThrow().name());
         }
 
         return pickedNames;
@@ -245,5 +257,77 @@ public class BotWordSelectorTest {
 
         // 50번을 골라 한쪽만 나올 확률은 2의 49제곱분의 1이라 사실상 없다.
         assertThat(pickedNames).containsExactlyInAnyOrder("과자", "과산화");
+    }
+
+    // 범주를 저장하기 전에 쌓인 단어. 범주를 몰라서 쉬운 단어로 치지는 않지만, 뜻풀이로 낯선 단어인지는 가릴 수 있다.
+    private static final DictionaryEntry PERSON_NAME = new DictionaryEntry("X-6", "과문", "신라의 승려(?~?).", "명사");
+    private static final DictionaryEntry OLD_WORD = new DictionaryEntry("X-7", "과질", "‘과실’의 옛말.", "명사");
+
+    @Test
+    @DisplayName("쉬움 난이도에서 쉬운 단어가 없으면 인명과 다른 단어를 가리키는 항목을 뺀 후보에서 고른다.")
+    void t15() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, HARD_WORDS[3], PERSON_NAME, OLD_WORD);
+
+        assertThat(pickedNames).containsExactly("과녁");
+    }
+
+    @Test
+    @DisplayName("쉬움 난이도에서 일반어이고 짧아도 뜻풀이가 인명이면 고르지 않는다.")
+    void t16() {
+        DictionaryEntry personNameAsGeneral = new DictionaryEntry("X-8", "과문", "신라의 승려(?~?).", "명사", "일반어", "");
+
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, EASY_WORD, personNameAsGeneral);
+
+        assertThat(pickedNames).containsExactly("과자");
+    }
+
+    @Test
+    @DisplayName("쉬움 난이도여도 낯선 단어밖에 없으면 그중에서 고른다. (봇이 지지 않는다)")
+    void t17() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, PERSON_NAME, OLD_WORD);
+
+        assertThat(pickedNames).isSubsetOf("과문", "과질").isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("어려움 난이도면 인명도 그대로 후보에 둔다.")
+    void t18() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.HARD, EASY_WORD, PERSON_NAME);
+
+        assertThat(pickedNames).containsExactlyInAnyOrder("과자", "과문");
+    }
+
+    @Test
+    @DisplayName("넘겨받은 후보에 이을 수 없는 단어나 이미 쓴 단어가 섞여 있으면 다시 걸러 낸다.")
+    void t13() {
+        Game game = newGame();
+        addTurn(game, "T-1", "수박", PlayerType.USER);
+        addTurn(game, "T-2", "박수", PlayerType.BOT);
+
+        // 마지막 단어가 "박수"라 "수"로 시작해야 한다. "박수"로 받은 후보("수박")는 이미 썼고, "기차"는 앞 글자가 맞지 않는다.
+        // 후보를 받은 뒤 다른 요청이 먼저 턴을 쌓은 상황과 같다. 거르지 않으면 규칙에 어긋난 단어를 낸다.
+        List<DictionaryEntry> staleCandidates = List.of(
+                new DictionaryEntry("X-1", "수박", "이미 쓴 단어.", "명사"),
+                new DictionaryEntry("X-2", "기차", "앞 글자가 다른 단어.", "명사")
+        );
+
+        assertThat(botWordSelector.selectOrFinish(game, staleCandidates)).isEmpty();
+        assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
+    }
+
+    @Test
+    @DisplayName("넘겨받은 후보로 이을 단어가 없어도, 그사이 DB에 저장된 단어가 있으면 대전을 끝내지 않고 그 단어를 고른다.")
+    void t14() {
+        Game game = newGame();
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+        // 후보를 받은 뒤 잠그기 전에, 다른 대전이나 단어 검색이 "과"로 시작하는 단어를 저장한 상황이다.
+        wordRepository.save(new Word("X-3", "과일", "사과, 배 따위의 먹을 수 있는 열매.", "명사"));
+
+        // 넘겨받은 후보는 비어 있다. (잠그기 전에 받은 낡은 목록)
+        Optional<DictionaryEntry> picked = botWordSelector.selectOrFinish(game, List.of());
+
+        // DB를 다시 보지 않으면 여기서 사용자 승리로 끝나 버린다.
+        assertThat(picked).map(DictionaryEntry::name).contains("과일");
+        assertThat(game.isFinished()).isFalse();
     }
 }

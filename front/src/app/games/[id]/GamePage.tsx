@@ -10,12 +10,14 @@ import {
   submitWord,
 } from "@/domain/game/api";
 import WordInputForm from "@/domain/game/components/WordInputForm";
+import { formatNextChars } from "@/domain/game/nextChars";
 import {
   GAME_ALREADY_FINISHED,
   type RejectReason,
   toRejectReason,
 } from "@/domain/game/rejectReason";
 import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
+import useSavedWordIds from "@/domain/vocabulary/hooks/useSavedWordIds";
 import client from "@/global/backend/client";
 
 import GameResult from "./GameResult";
@@ -155,6 +157,15 @@ export default function GamePage() {
     frozenSeconds ??
     (deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000)));
 
+  // 봇 단어 중 이미 단어장에 있는 것은 처음부터 "저장됨"으로 보여 준다.
+  // 훅이라 아래 조기 반환보다 먼저 부른다. 끝난 대전은 결과 화면(GameResult)이 따로 묻는다.
+  const savedWordIds = useSavedWordIds(
+    (game?.turns ?? [])
+      .filter((turn) => turn.playerType === "BOT")
+      .map((turn) => turn.word.id),
+    !!game && !game.guest && game.status !== "FINISHED",
+  );
+
   if (!game)
     return (
       <div className="flex-grow flex items-center justify-center">
@@ -170,8 +181,11 @@ export default function GamePage() {
   // 끝난 대전이면 결과 화면을 보여 준다. 끝난 대전의 주소로 들어오거나 새로고침한 경우도 여기서 같이 처리된다.
   if (isFinished) return <GameResult game={game} turns={turns} />;
 
-  // 다음에 이어야 할 글자는 서버가 준 값(game.nextChar, 첫 턴이면 null)을 쓴다. 화면에서 따로 계산하지 않는다.
-  const nextChar = game.nextChar;
+  // 다음에 이을 수 있는 글자는 서버가 준 값(game.nextChars, 첫 턴이면 빈 목록)을 쓴다.
+  // 두음법칙으로 바뀐 글자("력" → "역")도 서버가 담아 주므로 화면에서 따로 계산하지 않는다.
+  // 프론트(Vercel)와 백엔드는 따로 배포된다. 프론트가 먼저 배포되거나 백엔드만 롤백되면 응답에 nextChars가 없으므로,
+  // 그때는 예전 필드(nextChar) 한 글자로 대신 보여 줘서 화면이 깨지지 않게 한다.
+  const nextChars = game.nextChars ?? (game.nextChar ? [game.nextChar] : []);
 
   // 단어 입력 영역(WordInputForm)이 부른다. 받아들여지면 null, 거절되면 화면에 보여 줄 사유를 돌려준다.
   const submit = async (name: string): Promise<RejectReason | null> => {
@@ -308,11 +322,13 @@ export default function GamePage() {
       </div>
 
       <div className="rounded border p-3 text-center">
-        {nextChar ? (
+        {nextChars.length > 0 ? (
           <>
             <div className="text-sm text-gray-500">다음 단어는</div>
             <div>
-              <span className="text-2xl font-bold">&quot;{nextChar}&quot;</span>{" "}
+              <span className="text-2xl font-bold">
+                {formatNextChars(nextChars)}
+              </span>{" "}
               로 시작
             </div>
           </>
@@ -331,7 +347,11 @@ export default function GamePage() {
                   {turn.word.meaning}
                 </div>
               </div>
-              <SaveWordButton wordId={turn.word.id} wordName={turn.word.name} />
+              <SaveWordButton
+                wordId={turn.word.id}
+                wordName={turn.word.name}
+                initialSaved={savedWordIds.has(turn.word.id)}
+              />
             </div>
           ) : (
             <div key={turn.turnNumber} className="flex justify-end">
@@ -341,7 +361,7 @@ export default function GamePage() {
         )}
       </div>
 
-      <WordInputForm nextChar={nextChar} onSubmit={submit} />
+      <WordInputForm nextChars={nextChars} onSubmit={submit} />
     </div>
   );
 }

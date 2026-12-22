@@ -167,7 +167,8 @@ public class ApiV1GameTurnControllerTest {
 
         submitAsGuest(game.getId(), "기차")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.resultCode").value("400-2"));
+                .andExpect(jsonPath("$.resultCode").value("400-2"))
+                .andExpect(jsonPath("$.msg").value("'자'(으)로 시작하는 단어를 입력해 주세요."));
 
         assertThat(gameService.findTurns(game)).hasSize(2);
     }

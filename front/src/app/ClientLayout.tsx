@@ -43,7 +43,12 @@ export default function ClientLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { loginMember, isLogin, logout: _logout } = useAuthContext();
+  const {
+    loginMember,
+    isAuthChecked,
+    isLogin,
+    logout: _logout,
+  } = useAuthContext();
   const router = useRouter();
 
   const logout = () => {
@@ -57,7 +62,9 @@ export default function ClientLayout({
         <Link href="/" className="text-lg font-bold">
           어의없네
         </Link>
-        {!isLogin && (
+        {/* 로그인 확인 전에는 버튼을 숨긴다. 로그인한 사용자에게 "로그인" 버튼이 깜빡이지 않게 하되, 자리는 지켜서 머리말 높이가 변하지 않게 한다. */}
+        {!isAuthChecked && <div className="invisible">{loginLink}</div>}
+        {isAuthChecked && !isLogin && (
           <Suspense fallback={loginLink}>
             <GuestHeaderAction />
           </Suspense>

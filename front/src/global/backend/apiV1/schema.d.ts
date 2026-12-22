@@ -183,6 +183,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vocabularies/saved-word-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 저장한 단어 ID
+         * @description wordIds 중 내 단어장에 있는 단어의 ID. 한 번에 200개까지. 대전·결과 화면의 저장 버튼 초기 상태용.
+         */
+        get: operations["getSavedWordIds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rankings": {
         parameters: {
             query?: never;
@@ -428,6 +448,7 @@ export interface components {
             /** @enum {string} */
             difficulty: "EASY" | "HARD";
             nextChar: string;
+            nextChars: string[];
             turns: components["schemas"]["GameTurnDto"][];
             /** Format: int64 */
             remainingMillis: number;
@@ -491,6 +512,11 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoVocabularyDto"];
+        };
+        RsDataListLong: {
+            resultCode: string;
+            msg: string;
+            data: number[];
         };
         PageDtoRankingDto: {
             content: components["schemas"]["RankingDto"][];
@@ -913,6 +939,37 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoWordDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getSavedWordIds: {
+        parameters: {
+            query?: {
+                wordIds?: number[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListLong"];
                 };
             };
             /** @description Bad Request */

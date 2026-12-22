@@ -10,6 +10,9 @@ import java.util.Optional;
  * 구현을 바꿔 끼울 수 있게 인터페이스로 둔다.
  * 구현은 둘이다: 하드코딩한 단어로 동작하는 FakeDictionaryService, 표준국어대사전 Open API를 부르는 StdictDictionaryService.
  * 어느 쪽을 쓸지는 사전 API 키가 있는지에 따라 DictionaryConfig가 고른다.
+ * <p>
+ * 트랜잭션 밖에서 부른다. 실제 사전은 외부 HTTP라 최대 수십 초가 걸리는데, 트랜잭션 안에서 부르면 그동안 DB 연결과 잠금을 붙잡는다.
+ * 또 동시 요청과 같은 단어를 저장하다 충돌하면 다시 시도하는데, 이 재시도는 바깥 트랜잭션이 없을 때만 동작한다. (WORD-59)
  */
 public interface DictionaryService {
     /**

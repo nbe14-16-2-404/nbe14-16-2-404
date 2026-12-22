@@ -118,3 +118,14 @@ export function searchWords(
     }),
   );
 }
+
+// GET /api/v1/vocabularies/saved-word-ids (회원만). wordIds 중 내 단어장에 있는 단어의 ID. 한 번에 200개까지.
+export function getSavedWordIds(
+  wordIds: number[],
+): Promise<ApiResult<number[]>> {
+  return call(() =>
+    client.GET("/api/v1/vocabularies/saved-word-ids", {
+      params: { query: { wordIds } },
+    }),
+  );
+}

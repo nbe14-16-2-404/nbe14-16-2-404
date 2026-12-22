@@ -235,7 +235,7 @@ public class ApiV1VocabularyControllerTest {
     }
 
     @Test
-    @DisplayName("단어장 목록, page·pageSize가 범위를 벗어나면 400-1")
+    @DisplayName("단어장 목록, page(1~1000)·pageSize(1~100)가 범위를 벗어나면 400-1")
     @WithUserDetails("user1")
     void t10() throws Exception {
         mvc
@@ -252,6 +252,22 @@ public class ApiV1VocabularyControllerTest {
                 .perform(get("/api/v1/vocabularies?pageSize=101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // page × pageSize(건너뛸 개수)가 int 범위를 넘는 값. 상한이 없으면 500-1이 난다. (WORD-65)
+        mvc
+                .perform(get("/api/v1/vocabularies?page=21474838&pageSize=100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        mvc
+                .perform(get("/api/v1/vocabularies?page=1001"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        // 상한(1000)까지는 정상 응답이다. 데이터가 없는 쪽이라 빈 목록이 온다.
+        mvc
+                .perform(get("/api/v1/vocabularies?page=1000"))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -396,5 +412,72 @@ public class ApiV1VocabularyControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"))
                 .andExpect(jsonPath("$.msg").value(startsWith("isMemorized-TypeMismatch-")));
+    }
+
+    private ResultActions getSavedWordIds(String query) throws Exception {
+        return mvc
+                .perform(get("/api/v1/vocabularies/saved-word-ids" + query))
+                .andDo(print());
+    }
+
+    @Test
+    @DisplayName("저장한 단어 ID, 주어진 단어 중 내 단어장에 있는 것만 돌려준다")
+    @WithUserDetails("user1")
+    void t19() throws Exception {
+        saveSampleVocabularies();
+
+        getSavedWordIds("?wordIds=%d,%d,%d".formatted(apple.getId(), train.getId(), fruit.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[?(@ == %d)]".formatted(apple.getId())).exists())
+                .andExpect(jsonPath("$.data[?(@ == %d)]".formatted(fruit.getId())).exists());
+    }
+
+    @Test
+    @DisplayName("저장한 단어 ID, 다른 회원이 저장한 단어는 포함하지 않는다")
+    @WithUserDetails("user2")
+    void t20() throws Exception {
+        saveSampleVocabularies();
+
+        // user2는 사과만 저장했다. 과일·일기는 user1만 저장한 단어다.
+        getSavedWordIds("?wordIds=%d,%d,%d".formatted(apple.getId(), fruit.getId(), diary.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0]").value(apple.getId()));
+    }
+
+    @Test
+    @DisplayName("저장한 단어 ID, wordIds가 없거나 비어 있으면 빈 목록")
+    @WithUserDetails("user1")
+    void t21() throws Exception {
+        saveSampleVocabularies();
+
+        getSavedWordIds("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        getSavedWordIds("?wordIds=")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("저장한 단어 ID, 로그인하지 않으면 401")
+    void t22() throws Exception {
+        getSavedWordIds("?wordIds=%d".formatted(apple.getId()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
+    }
+
+    @Test
+    @DisplayName("저장한 단어 ID, 한 번에 200개를 넘게 물으면 400-1")
+    @WithUserDetails("user1")
+    void t23() throws Exception {
+        String wordIds = String.join(",", java.util.stream.LongStream.rangeClosed(1, 201).mapToObj(String::valueOf).toList());
+
+        getSavedWordIds("?wordIds=" + wordIds)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
     }
 }
