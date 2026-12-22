@@ -135,6 +135,23 @@ public class GameAppService {
         return gameApp;
     }
 
+    /** 운영자가 비공개를 푼다. */
+    @Transactional
+    public GameApp unhide(long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.unhide();
+        return gameApp;
+    }
+
+    /** 운영자가 비공개로 바꾼 게임. 최근에 바뀐 순 */
+    @Transactional(readOnly = true)
+    public Page<GameApp> findHiddenPage(int page, int pageSize) {
+        return gameAppRepository.findByStatus(
+                GameAppStatus.HIDDEN,
+                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "modifiedAt", "id"))
+        );
+    }
+
     /** 방 서버가 방을 열 때 쓰는 맵 + 스크립트. version 0은 초안(테스트 플레이)이다. */
     @Transactional(readOnly = true)
     public Place loadPlace(long id, int version) {

@@ -96,6 +96,16 @@ public class Friendship extends BaseEntity {
     }
 
     /**
+     * 이 관계에서 넘긴 회원의 상대를 돌려준다. 넘긴 회원이 이 관계의 회원이 아니면 IllegalArgumentException.
+     */
+    public Member getOtherMember(long memberId) {
+        if (memberLow.getId() == memberId) return memberHigh;
+        if (memberHigh.getId() == memberId) return memberLow;
+
+        throw new IllegalArgumentException("이 친구 관계의 회원이 아닙니다.");
+    }
+
+    /**
      * 요청을 수락해 친구가 된다. 이미 친구면 409-3.
      */
     public void accept() {
