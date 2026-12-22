@@ -70,11 +70,9 @@ public class GameAppService {
     @Transactional
     public GameApp create(Member owner, String title, String description, List<String> allowedHosts, Place place) {
         place.normalize();
-        GameApp gameApp = new GameApp(owner, title.strip(), description.strip(), place.dimension);
-        gameApp.modify(gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts));
-        gameAppRepository.save(gameApp);
+        GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
-                gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), List.of(),
+                gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
                 place.dimension, objectMapper.writeValueAsString(place.parts), place.script));
         return gameApp;
     }
