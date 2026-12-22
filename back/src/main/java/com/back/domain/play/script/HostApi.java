@@ -56,7 +56,7 @@ public final class HostApi {
         /** 단어장 저장 시작. 결과는 나중에 "vocabulary" 이벤트({id, error})로 온다. 성공이면 error가 없다. @return 바로 거절하면 이유, 아니면 null */
         String saveToVocabulary(int requestId, String playerId, String word);
 
-        /** 이 게임의 주인이 등록한 상품인지 */
+        /** 이 게임의 주인이 등록한 상품인지. 방 루프에서 자주 불리므로 DB를 읽지 말고, 방을 열 때 읽어 둔 목록으로 답한다 */
         boolean hasProduct(String code);
 
         /**
