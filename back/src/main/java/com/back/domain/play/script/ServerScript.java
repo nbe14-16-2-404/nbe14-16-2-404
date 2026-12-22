@@ -28,6 +28,7 @@ import org.springframework.core.io.ClassPathResource;
  * <ul>
  *   <li>Java 클래스, 파일, 네트워크, 스레드 접근: SandboxPolicy.CONSTRAINED 로 차단. 플랫폼 기능은 HostApi 로만.</li>
  *   <li>무한 루프: 호출마다 실행 문장 수 제한(statement limit). 넘으면 스크립트를 멈춘다 (방은 계속 돈다).</li>
+ *   <li>메모리 독차지: {@link ScriptMemoryGuard} 가 지켜보다가 많이 쓰는 스크립트를 멈춘다.</li>
  * </ul>
  *
  * <p>GraalJS Context 는 스레드 안전하지 않으므로 항상 방의 루프 스레드에서만 호출해야 한다.
@@ -47,6 +48,7 @@ public final class ServerScript implements AutoCloseable {
 
     private final Context context;
     private final HostApi.Target target;
+    private final ScriptMemoryGuard.Usage memory;
     private Value dispatcher;
     private boolean dead;
 
@@ -60,6 +62,7 @@ public final class ServerScript implements AutoCloseable {
                 .sandbox(SandboxPolicy.CONSTRAINED)
                 .resourceLimits(ResourceLimits.newBuilder().statementLimit(STATEMENT_LIMIT, null).build())
                 .build();
+        this.memory = ScriptMemoryGuard.register(this::closeContext);
         guard("스크립트 시작", () -> {
             dispatcher = context.eval(RUNTIME).execute(new HostApi(target), partsJson);
             context.eval(Source.newBuilder("js", code, "server.js").buildLiteral());
@@ -78,18 +81,33 @@ public final class ServerScript implements AutoCloseable {
 
     private void guard(String what, Runnable r) {
         if (dead) return;
-        context.resetLimits();
+        memory.begin();
         try {
+            context.resetLimits();
             r.run();
-        } catch (PolyglotException e) {
-            if (e.isResourceExhausted() || e.isCancelled()) {
-                dead = true;
-                target.log("error", "스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.");
-            } else {
-                target.log("error", what + " 중 오류: " + describe(e));
+        } catch (PolyglotException | IllegalStateException e) {
+            // 메모리 때문에 이벤트 사이에 닫혔으면 다음 이벤트에서 여기로 온다
+            boolean outOfMemory = memory.isExceeded()
+                    || e instanceof PolyglotException p && p.isResourceExhausted() && !p.isCancelled();
+            if (outOfMemory) {
+                die("스크립트가 메모리를 너무 많이 써서 멈췄습니다. 큰 배열이나 문자열, 계속 쌓이는 데이터가 있는지 확인하세요.");
+            } else if (e instanceof PolyglotException p && !p.isResourceExhausted() && !p.isCancelled()) {
+                target.log("error", what + " 중 오류: " + describe(p));
                 // 시작 중 오류면 핸들러가 반쯤만 등록됐을 수 있지만, 데모에서는 등록된 것까지는 그대로 돌린다
+            } else {
+                die("스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.");
             }
+        } finally {
+            memory.end();
         }
+    }
+
+    /** 방이 닫힐 때까지 기다리지 않고 바로 닫아, 스크립트가 쌓아 둔 메모리를 돌려받는다. */
+    private void die(String reason) {
+        dead = true;
+        dispatcher = null;
+        close();
+        target.log("error", reason);
     }
 
     private static String describe(PolyglotException e) {
@@ -113,6 +131,11 @@ public final class ServerScript implements AutoCloseable {
 
     @Override
     public void close() {
+        memory.unregister();
+        closeContext();
+    }
+
+    private void closeContext() {
         try {
             context.close(true);
         } catch (RuntimeException ignored) {
