@@ -31,7 +31,7 @@ export default function Page() {
     <article className="flex flex-col gap-6 p-4">
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-bold">개인정보처리방침</h1>
-        <p className="text-sm text-gray-500">시행일: 2026년 12월 21일</p>
+        <p className="text-sm text-gray-500">시행일: 2026년 12월 22일</p>
       </div>
 
       <p className="text-sm leading-relaxed text-gray-700">
