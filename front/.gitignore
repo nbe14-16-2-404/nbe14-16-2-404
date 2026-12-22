@@ -20,6 +20,9 @@
 # production
 /build
 
+# scripts/copy-studio-libs.mjs 가 만드는 폴더
+/public/studio/lib/
+
 # misc
 .DS_Store
 *.pem
