@@ -4,14 +4,18 @@ import com.back.domain.play.datastore.DataStore;
 import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.entity.GameApp;
+import com.back.domain.play.game.event.GameHiddenEvent;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.secret.GameSecretService;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +33,11 @@ import java.util.Map;
 @Component
 public class RoomManager {
 
+    static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("운영자가 이 게임을 비공개로 바꿨습니다");
+
     private final Map<String, Room> rooms = new HashMap<>();
+    /** 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다 */
+    private int hideCount;
     private final GameAppService gameAppService;
     private final GameSecretService gameSecretService;
     private final DataStoreService dataStoreService;
@@ -51,6 +59,18 @@ public class RoomManager {
      * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나, 비공개 처리된 게임
      */
     public Room join(long gameAppId, WebSocketSession session, String name) {
+        while (true) {
+            Room room = tryJoin(gameAppId, session, name);
+            if (room != null) return room;
+        }
+    }
+
+    /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
+    private Room tryJoin(long gameAppId, WebSocketSession session, String name) {
+        int hideCountBefore;
+        synchronized (this) {
+            hideCountBefore = hideCount;
+        }
         // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
         GameApp gameApp = gameAppService.findPublished(gameAppId);
         int version = gameApp.getPublishedVersion();
@@ -69,6 +89,10 @@ public class RoomManager {
         DataStore store = dataStoreService.open(gameAppId, DataStoreScope.LIVE);
 
         synchronized (this) {
+            if (hideCount != hideCountBefore) {
+                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                return null;
+            }
             // 준비하는 사이 다른 사람이 같은 방을 먼저 열었으면 그 방에 들어가고, 받아 온 저장소는 돌려준다.
             Room existing = rooms.get(key);
             if (existing != null && !existing.closed) {
@@ -114,7 +138,26 @@ public class RoomManager {
         return room;
     }
 
-    /** 방의 마지막 사람이 나가 방이 닫힐 때 방 루프에서 불린다. */
+    /**
+     * 운영자가 비공개로 바꾼 게임의 방을 모두 닫는다. 비공개가 DB에 커밋된 뒤에 불리므로 그 뒤의 입장은 거절된다.
+     * 비공개 요청을 처리하는 스레드에서 불리므로, 방이 닫힐 때까지 기다리지 않는다.
+     */
+    @TransactionalEventListener
+    public void closeRooms(GameHiddenEvent event) {
+        String prefix = event.gameAppId() + ":v";
+        List<Room> targets = new ArrayList<>();
+        synchronized (this) {
+            hideCount++;
+            rooms.values().removeIf(room -> {
+                if (!room.key.startsWith(prefix)) return false;
+                room.closed = true; // 이제 아무도 들어오지 못한다
+                return targets.add(room);
+            });
+        }
+        targets.forEach(room -> room.shutdown(GAME_HIDDEN));
+    }
+
+    /** 방이 닫힐 때 방 루프에서 불린다. */
     private void onClosed(Room room, long gameAppId) {
         synchronized (this) {
             rooms.remove(room.key, room);

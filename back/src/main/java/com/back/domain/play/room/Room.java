@@ -6,6 +6,7 @@ import com.back.domain.play.game.place.Place;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.script.HostApi;
 import com.back.domain.play.script.ServerScript;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -21,6 +23,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
@@ -60,6 +63,8 @@ public class Room implements HostApi.Target {
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_PENDING_FETCHES = 10;
     static final int CHAT_MIN_INTERVAL_MS = 300;
+    /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
+    static final int SHUTDOWN_GRACE_SECONDS = 3;
 
     final String key;
     private final String title;
@@ -82,8 +87,10 @@ public class Room implements HostApi.Target {
     private final Set<String> dirtyParts = new LinkedHashSet<>();
     private final Set<String> removedParts = new LinkedHashSet<>();
     private final String scriptCode;
+    /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
+    private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
-    private ServerScript script;
+    private volatile ServerScript script; // shutdown 이 다른 스레드에서 읽는다
     private boolean statsDirty;
     private int playerSeq;
     private int partSeq;
@@ -124,6 +131,7 @@ public class Room implements HostApi.Target {
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
 
     void enqueueJoin(WebSocketSession session, String name) {
+        sessions.put(session.getId(), session);
         loop.execute(() -> {
             synchronized (managerLock) {
                 pendingJoins--;
@@ -133,6 +141,7 @@ public class Room implements HostApi.Target {
     }
 
     void enqueueLeave(String sessionId) {
+        sessions.remove(sessionId);
         loop.execute(() -> leave(sessionId));
     }
 
@@ -554,6 +563,44 @@ public class Room implements HostApi.Target {
             if (!players.isEmpty() || pendingJoins > 0 || closed) return;
             closed = true;
         }
+        dispose();
+    }
+
+    /**
+     * 사람이 있어도 방을 닫는다. RoomManager 가 closed 를 true 로 바꾼 뒤에 부른다.
+     * 스크립트가 loop 를 붙잡고 있을 수 있으므로, 연결은 loop 를 기다리지 않고 바로 끊는다.
+     */
+    void shutdown(CloseStatus reason) {
+        loop.execute(() -> {
+            for (String sessionId : List.copyOf(playerBySession.keySet())) leave(sessionId); // 스크립트가 onLeave 에서 저장할 기회를 준다
+            dispose();
+        });
+        for (WebSocketSession session : sessions.values()) {
+            // 받는 쪽이 느리면 오래 걸릴 수 있어서 하나씩 따로 끊는다
+            Thread.startVirtualThread(() -> {
+                try {
+                    session.close(reason);
+                } catch (IOException | RuntimeException e) {
+                    log.debug("연결을 끊지 못했습니다: room={}", key, e);
+                }
+            });
+        }
+        Thread.ofPlatform().daemon().name("room-shutdown-" + key).start(() -> {
+            try {
+                if (loop.awaitTermination(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS)) return;
+                // 스크립트가 붙잡고 있으면 밖에서 멈춘다. 멈출 수 없는 계산이면 close 도 끝나지 않으므로 따로 부른다
+                ServerScript s = script;
+                if (s != null) Thread.ofPlatform().daemon().name("script-stop").start(s::close);
+                if (!loop.awaitTermination(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS)) {
+                    log.error("방을 닫았지만 스크립트가 멈추지 않습니다. 서버를 다시 시작해야 합니다: room={}", key);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private void dispose() {
         onClosed.run();
         if (script != null) script.close();
         loop.shutdown();
