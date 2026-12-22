@@ -1,5 +1,6 @@
 package com.back.domain.friend.friendship.service;
 
+import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.friend.friendship.entity.Friendship;
 import com.back.domain.friend.friendship.repository.FriendshipRepository;
 import com.back.domain.member.member.entity.Member;
@@ -7,12 +8,17 @@ import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
@@ -20,6 +26,8 @@ import java.util.Optional;
 public class FriendshipService {
     private final FriendshipRepository friendshipRepository;
     private final MemberRepository memberRepository;
+    // 방 서버가 구현한 빈을 등록하기 전에도 친구 기능이 뜨도록, 없을 수 있는 빈으로 받는다.
+    private final ObjectProvider<PlayingGameFinder> playingGameFinderProvider;
 
     /**
      * 친구 요청을 보낸다.
@@ -72,6 +80,28 @@ public class FriendshipService {
                 Math.min(memberId, otherMemberId),
                 Math.max(memberId, otherMemberId)
         );
+    }
+
+    /**
+     * 회원의 친구(수락된 관계만) 목록. 친구 닉네임 순.
+     *
+     * @param page 1부터 센다.
+     */
+    @Transactional(readOnly = true)
+    public Page<Friendship> findFriends(long memberId, int page, int pageSize) {
+        return friendshipRepository.findFriends(memberId, PageRequest.of(page - 1, pageSize));
+    }
+
+    /**
+     * 넘긴 회원 중 지금 방에 들어가 있는 회원의 플레이 중인 게임을 찾는다. (회원 ID → 게임)
+     * 방 서버가 {@link PlayingGameFinder}를 아직 등록하지 않았으면 빈 맵을 돌려준다.
+     */
+    public Map<Long, PlayingGameDto> findPlayingGames(Collection<Long> memberIds) {
+        PlayingGameFinder finder = playingGameFinderProvider.getIfAvailable();
+
+        if (finder == null || memberIds.isEmpty()) return Map.of();
+
+        return finder.findByMemberIds(memberIds);
     }
 
     /**
