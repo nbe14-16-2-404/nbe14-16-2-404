@@ -82,6 +82,12 @@ public class GameApp extends BaseEntity {
         this.dimension = version.getDimension();
     }
 
+    /** 비공개를 푼다. 발행한 적이 있으면 마지막 공개 버전이 다시 보이고, 없으면 발행 전으로 돌아간다. */
+    public void unhide() {
+        if (status != GameAppStatus.HIDDEN) return;
+        this.status = publishedVersion > 0 ? GameAppStatus.PUBLISHED : GameAppStatus.DRAFT;
+    }
+
     public void hide() {
         this.status = GameAppStatus.HIDDEN;
     }
