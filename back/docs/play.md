@@ -46,6 +46,25 @@
 | `datastore_entry`: 게임+키 유일 | 게임+`scope`+키 유일 | 테스트 플레이가 실제 기록을 덮지 않게 나눴다 (데모도 나눠 뒀음) |
 | — | `GET /api/v1/game-apps/mine` | 발행 전 게임을 다시 찾아 편집하려면 필요하다 |
 
+## 에디터 화면
+
+에디터는 React가 아니라 정적 파일입니다. `front/public/studio/`에 있고, 주소는 `/studio/editor.html?game=게임번호`입니다.
+내 게임 목록과 새 게임 만들기(`/studio`)는 Next.js 화면입니다. (`front/src/app/studio/page.tsx`)
+
+| 순서 | 파일 (`front/public/studio/`) | 볼 것 |
+|---|---|---|
+| 1 | `editor.html` | 화면 틀. Three.js는 CDN에서 받는다 |
+| 2 | `api.js` | 백엔드 호출. 응답(`RsData`)을 벗겨 `data` 또는 `error`로 돌려준다 |
+| 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
+| 4 | `engine.js` | 블록을 그리는 부분. 플레이 화면도 함께 쓸 예정이다 |
+| 5 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
+
+**로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
+
+**주인 확인은 서버가 한다.** 에디터는 초안을 불러올 때 401-1(로그인 필요)이나 403-3(주인 아님)을 받으면 안내만 보여 줍니다.
+
+`runtime.js`의 스크립트 API를 바꾸면 `script-api.d.ts`도 함께 바꿔야 합니다.
+
 ## 방 서버(Room)를 붙일 때
 
 방 서버는 아직 없습니다. 데모의 `RoomManager`/`Room`이 쓰던 것은 이렇게 바뀝니다.
@@ -60,7 +79,7 @@
 
 ## 아직 안 한 것
 
-- 방 서버, 에디터·플레이 화면 (1/4~1/7)
+- 방 서버, 플레이 화면 (1/4~1/7). 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
 - `HttpGateway`의 DNS 리바인딩 보강 (1/12~1/17)
 - `market`, `korean` 스크립트 API (1/12~1/17). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
 - 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)
