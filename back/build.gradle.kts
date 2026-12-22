@@ -24,6 +24,8 @@ dependencies {
 	// GraalJS: 회원이 쓴 서버 스크립트(server.js)를 샌드박스에서 실행
 	implementation("org.graalvm.polyglot:polyglot:$graalVersion")
 	implementation("org.graalvm.polyglot:js-community:$graalVersion")
+	// 스크립트의 외부 호출. DNS 조회를 직접 끼워 넣어, 검사한 IP로만 연결한다 (JDK HttpClient는 안 됨)
+	implementation("org.apache.httpcomponents.client5:httpclient5")
 	implementation("org.springframework.boot:spring-boot-h2console")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
