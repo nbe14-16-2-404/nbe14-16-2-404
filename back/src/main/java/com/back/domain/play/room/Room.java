@@ -79,6 +79,11 @@ public class Room implements HostApi.Target {
     private final PlayVocabularyService vocabularyService;
     private int pendingFetches;
     private int pendingSaves;
+    /**
+     * 플레이어 번호 → 회원 번호. 게스트는 넣지 않는다. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
+     * 지금은 누구인지 몰라 비어 있고, 입장권(WORD-88)이 생기면 들어올 때 채운다
+     */
+    private final Map<String, Long> memberIds = new HashMap<>();
 
     private final Map<String, Part> parts = new LinkedHashMap<>();
     private final Map<String, PlayerState> players = new LinkedHashMap<>();
@@ -513,8 +518,7 @@ public class Room implements HostApi.Target {
     public String saveToVocabulary(int requestId, String playerId, String word) {
         if (pendingSaves >= MAX_PENDING_SAVES) return "동시에 저장할 수 있는 단어 수(" + MAX_PENDING_SAVES + ")를 넘었습니다";
         pendingSaves++;
-        PlayerState p = players.get(playerId);
-        vocabularyService.save(grant.gameId(), p == null ? null : p.memberId, word, error -> {
+        vocabularyService.save(grant.gameId(), memberIds.get(playerId), word, error -> {
             try {
                 loop.execute(() -> {
                     pendingSaves--;
@@ -614,8 +618,6 @@ public class Room implements HostApi.Target {
 
     static final class PlayerState {
         String id;
-        /** 회원 번호. 게스트면 null. 지금은 누구인지 몰라 항상 null 이고, 입장권(WORD-88)이 생기면 채운다 */
-        Long memberId;
         String name;
         String color;
         WebSocketSession session;

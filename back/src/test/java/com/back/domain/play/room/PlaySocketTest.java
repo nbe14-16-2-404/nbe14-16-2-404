@@ -5,6 +5,10 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
+import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.repository.WordRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
@@ -29,6 +34,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -58,6 +65,12 @@ class PlaySocketTest {
     /** 저장소를 연 횟수와 돌려준 횟수를 세려고 진짜 빈을 감싼다 (동작은 그대로) */
     @MockitoSpyBean
     DataStoreService dataStoreService;
+    @Autowired
+    VocabularyService vocabularyService;
+    @Autowired
+    VocabularyRepository vocabularyRepository;
+    @Autowired
+    WordRepository wordRepository;
     @Autowired
     ObjectMapper mapper;
     @Autowired
@@ -222,6 +235,57 @@ class PlaySocketTest {
 
         assertThat(connect("/ws/play?game=" + id).next("msg").path("text").asString())
                 .isEqualTo((1000 - Room.MAX_PENDING_SAVES) + " / 로그인한 플레이어만 단어장에 저장할 수 있습니다");
+    }
+
+    @Test
+    @DisplayName("회원이 나갈 때 스크립트가 단어장에 저장할 수 있다. 마지막 사람이 나가 방이 닫혀도 이미 부른 저장은 끝까지 된다")
+    void t29() throws Exception {
+        Member member = memberService.findByUsername("user2").get();
+        Set<Long> wordIdsBefore = wordRepository.findAll().stream().map(Word::getId).collect(Collectors.toSet());
+        Place place = Place.template("3d");
+        place.script = """
+                players.onLeave(async (p) => {
+                  if (players.all().length > 1) { // 나가는 사람도 아직 들어 있다. 남은 사람이 있으면 하나씩 기다려도 된다
+                    await p.saveToVocabulary('사과');
+                    await p.saveToVocabulary('과자');
+                  } else {
+                    for (const word of ['거미', '미소']) p.saveToVocabulary(word);
+                  }
+                });
+                """;
+        long id = gameAppService.create(owner, "단어장 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        try {
+            Client a = connect("/ws/play?game=" + id);
+            a.next("init");
+            Client b = connect("/ws/play?game=" + id);
+            b.next("init");
+            asMember(id, member, "u1", "u2");
+
+            a.session.close();
+            waitUntil(() -> savedWords(member).equals(Set.of("사과", "과자")));
+            b.session.close();
+            waitUntil(() -> savedWords(member).equals(Set.of("사과", "과자", "거미", "미소")));
+        } finally {
+            vocabularyRepository.deleteAll(vocabularyService.findPage(member.getId(), null, null, 1, 100).getContent());
+            wordRepository.deleteAll(wordRepository.findAll().stream().filter(w -> !wordIdsBefore.contains(w.getId())).toList());
+        }
+    }
+
+    /** 아직 회원으로 들어오는 방법이 없어, 방에 회원 번호를 직접 넣는다 */
+    @SuppressWarnings("unchecked")
+    void asMember(long gameId, Member member, String... playerIds) throws Exception {
+        Room room = ((Map<String, Room>) ReflectionTestUtils.getField(roomManager, "rooms")).values().stream()
+                .filter(r -> r.key.startsWith(gameId + ":v")).findFirst().orElseThrow();
+        ExecutorService loop = (ExecutorService) ReflectionTestUtils.getField(room, "loop");
+        Map<String, Long> memberIds = (Map<String, Long>) ReflectionTestUtils.getField(room, "memberIds");
+        loop.submit(() -> List.of(playerIds).forEach(playerId -> memberIds.put(playerId, member.getId()))).get(5, TimeUnit.SECONDS);
+    }
+
+    Set<String> savedWords(Member member) {
+        return vocabularyService.findPage(member.getId(), null, null, 1, 100).getContent().stream()
+                .map(v -> v.getWord().getName()).collect(Collectors.toSet());
     }
 
     @Test
