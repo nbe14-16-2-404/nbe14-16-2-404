@@ -149,7 +149,8 @@ public class RoomManager {
         synchronized (this) {
             hideCount++;
             rooms.values().removeIf(room -> {
-                if (!room.key.startsWith(prefix)) return false;
+                // 이미 스스로 닫히는 중인 방은 두면 된다. 여기서 또 닫으면 저장소를 두 번 돌려준다
+                if (!room.key.startsWith(prefix) || room.closed) return false;
                 room.closed = true; // 이제 아무도 들어오지 못한다
                 return targets.add(room);
             });

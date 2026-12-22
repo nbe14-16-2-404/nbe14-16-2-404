@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
@@ -352,6 +353,30 @@ class PlaySocketTest {
         assertThat(a.closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
         assertThat(roomManager.roomCount()).isZero();
         assertThat(calls("close", gameId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("마지막 사람이 나가 닫히는 중인 방은, 그 순간 비공개로 바뀌어도 두 번 닫지 않는다")
+    void t16() throws Exception {
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        @SuppressWarnings("unchecked")
+        Room room = ((Map<String, Room>) ReflectionTestUtils.getField(roomManager, "rooms")).get(gameId + ":v1");
+        synchronized (roomManager) {
+            room.closed = true; // 방이 닫기로 정했지만 아직 목록에서 빠지기 전인 짧은 순간을 만든다
+        }
+
+        gameAppService.hide(gameId);
+
+        a.messages.clear();
+        a.next("tick"); // 이미 닫히는 중인 방은 건드리지 않는다
+        assertThat(calls("close", gameId)).isZero();
+
+        synchronized (roomManager) {
+            room.closed = false;
+        }
+        a.session.close(); // 원래 하던 대로 스스로 닫힌다
+        waitUntil(() -> calls("close", gameId) == 1);
     }
 
     Set<String> savedKeys(long id) {

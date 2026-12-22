@@ -572,8 +572,11 @@ public class Room implements HostApi.Target {
      */
     void shutdown(CloseStatus reason) {
         loop.execute(() -> {
-            for (String sessionId : List.copyOf(playerBySession.keySet())) leave(sessionId); // 스크립트가 onLeave 에서 저장할 기회를 준다
-            dispose();
+            try {
+                for (String sessionId : List.copyOf(playerBySession.keySet())) leave(sessionId); // 스크립트가 onLeave 에서 저장할 기회를 준다
+            } finally {
+                dispose(); // 예외가 나도 저장소와 스레드를 돌려준다
+            }
         });
         for (WebSocketSession session : sessions.values()) {
             // 받는 쪽이 느리면 오래 걸릴 수 있어서 하나씩 따로 끊는다
