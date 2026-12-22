@@ -23,6 +23,7 @@ public final class DataStore {
 
     private Map<String, String> dirty = new HashMap<>();
     private boolean flushScheduled;
+    private boolean writing;
     /** 저장 순서가 뒤바뀌지 않게, DB 저장은 한 번에 하나만 한다. */
     private final Object writeLock = new Object();
 
@@ -61,15 +62,26 @@ public final class DataStore {
                 if (dirty.isEmpty()) return;
                 batch = dirty;
                 dirty = new HashMap<>();
+                writing = true;
             }
             try {
                 writer.accept(batch);
+                finishWriting(Map.of());
             } catch (RuntimeException e) {
-                synchronized (this) {
-                    batch.forEach(dirty::putIfAbsent); // 그사이 새로 바뀐 값이 있으면 새 값을 지킨다
-                }
+                finishWriting(batch);
                 throw e;
             }
         }
+    }
+
+    /** @param failed 저장하지 못해 다시 써야 하는 값 */
+    private synchronized void finishWriting(Map<String, String> failed) {
+        failed.forEach(dirty::putIfAbsent); // 그사이 새로 바뀐 값이 있으면 새 값을 지킨다
+        writing = false;
+    }
+
+    /** 모든 변경이 DB에 들어갔는지. 저장하는 중이면 false */
+    synchronized boolean isSaved() {
+        return dirty.isEmpty() && !writing;
     }
 }
