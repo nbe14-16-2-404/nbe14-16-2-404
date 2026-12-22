@@ -2,10 +2,12 @@ package com.back.domain.play.script;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.back.standard.util.DueumRule;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -167,6 +169,50 @@ class ServerScriptTest {
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"바나나\"}");
             assertThat(r.calls).last().asString().startsWith("message u1 ").contains("(으)로 시작해야 해요");
         }
+    }
+
+    /** 스크립트에서 식 하나를 계산해 JSON 으로 돌려받는다. 오류면 "TypeError: ..." */
+    private static String eval(String expression) {
+        Recorder r = new Recorder();
+        String code = "try { print(JSON.stringify(" + expression + ")); } catch (e) { print(String(e)); }";
+        try (ServerScript s = new ServerScript(code, PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        return r.calls.getLast().replaceFirst("^log info ", "");
+    }
+
+    @Test
+    void korean_두음법칙은_v1과_같다() {
+        assertThat(eval("korean.allowedFirstChars('력')")).isEqualTo("[\"력\",\"역\"]");
+        assertThat(eval("korean.allowedFirstChars('사과')")).isEqualTo("[\"과\"]");
+        assertThat(eval("korean.canFollow('력', '역')")).isEqualTo("true");
+        assertThat(eval("korean.canFollow('노력', '역사')")).isEqualTo("true");
+        assertThat(eval("korean.canFollow('역', '력')")).isEqualTo("false"); // 반대 방향은 안 된다
+        assertThat(eval("korean.canFollow('사과', '바나나')")).isEqualTo("false");
+
+        // 두음법칙이 걸리는 글자는 모두 ㄴ·ㄹ로 시작한다. 받침 없는 글자를 전부 v1 결과와 견준다
+        for (char start : new char[]{'나', '라'}) {
+            for (int jung = 0; jung < 21; jung++) {
+                char last = (char) (start + jung * 28);
+                String expected = DueumRule.allowedFirstChars(last).stream()
+                        .map(c -> "\"" + c + "\"").collect(Collectors.joining(",", "[", "]"));
+                assertThat(eval("korean.allowedFirstChars('" + last + "')")).isEqualTo(expected);
+            }
+        }
+    }
+
+    @Test
+    void korean_초성() {
+        assertThat(eval("korean.chosung('사과')")).isEqualTo("\"ㅅㄱ\"");
+        assertThat(eval("korean.chosung('떡볶이 2인분')")).isEqualTo("\"ㄸㅂㅇ 2ㅇㅂ\"");
+    }
+
+    @Test
+    void korean_잘못된_값은_이유를_알려_준다() {
+        assertThat(eval("korean.chosung(undefined)")).startsWith("TypeError: 단어 은(는) 빈 문자열이 아닌");
+        assertThat(eval("korean.canFollow('사과', '')")).startsWith("TypeError: ");
+        assertThat(eval("korean.chosung('가'.repeat(101))")).isEqualTo("TypeError: 단어 은(는) 100자까지입니다");
+        assertThat(eval("korean.allowedFirstChars('사과🍎')")).isEqualTo("[\"🍎\"]");
     }
 
     @Test
