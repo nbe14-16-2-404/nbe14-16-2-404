@@ -9,6 +9,8 @@ export type HudState = {
   /** phase가 failed일 때 보여 줄 이유 */
   failure: string;
   title: string;
+  /** 운영자가 만든 공식 게임인지 */
+  official: boolean;
   dimension: "2d" | "3d";
   myId: string;
   rows: StatRow[];
@@ -22,7 +24,7 @@ export type HudState = {
 
 export type HudAction =
   | { t: "start" }
-  | { t: "title"; title: string }
+  | { t: "game"; title: string; official: boolean }
   | { t: "fail"; reason: string }
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
@@ -32,6 +34,7 @@ export const initialHud: HudState = {
   phase: "connecting",
   failure: "",
   title: "",
+  official: false,
   dimension: "3d",
   myId: "",
   rows: [],
@@ -48,8 +51,8 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
   switch (action.t) {
     case "start":
       return initialHud;
-    case "title":
-      return { ...state, title: action.title };
+    case "game":
+      return { ...state, title: action.title, official: action.official };
     case "fail":
       return { ...state, phase: "failed", failure: action.reason };
     case "removeToast":

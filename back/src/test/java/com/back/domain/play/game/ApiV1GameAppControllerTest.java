@@ -68,6 +68,21 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("공식 게임: 운영자가 만든 게임만 목록과 상세에서 official이 true다")
+    void official() throws Exception {
+        var admin = memberService.findByUsername("admin").get();
+        long officialId = gameAppService.create(admin, "공식 끝말잇기", "", Place.template("3d")).getId();
+        gameAppService.publish(admin, officialId);
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+
+        mvc.perform(get(URL + "/" + officialId)).andExpect(jsonPath("$.data.official").value(true));
+        mvc.perform(get(URL + "/" + gameId)).andExpect(jsonPath("$.data.official").value(false));
+        mvc.perform(get(URL))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].official".formatted(officialId)).value(true))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].official".formatted(gameId)).value(false));
+    }
+
+    @Test
     @DisplayName("만들기: 바닥판과 스폰이 있는 초안으로 시작하고 공개 목록에는 없다")
     @WithUserDetails("user2")
     void create() throws Exception {

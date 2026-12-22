@@ -51,6 +51,8 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 운영 DB에는 샘플 게임이 없으므로 DB의 게임을 원본으로 삼지 않습니다. 비밀키는 복사하지 않습니다.
 템플릿을 추가하려면 `{이름}.json`을 넣고 `GameSampleService.TEMPLATES`에 이름을 적습니다. 화면 목록은 `GET /api/v1/game-apps/templates`를 읽어 저절로 늘어납니다.
 
+**공식 게임은 운영자가 만든 게임이다.** 따로 저장하지 않고 게임 주인의 역할로 판단합니다(`GameApp.isOfficial`). 응답의 `official`로 알려 줍니다.
+
 **단어장 저장 실패는 예외가 아니라 결과로 알린다.** `await player.saveToVocabulary(단어)`는 `{ ok, reason }`을 돌려줍니다. 게스트는 흔한데, 예외로 알리면 그 뒤의 점수 올리기 같은 코드까지 멈춥니다. 이미 단어장에 있는 단어는 성공입니다.
 사전 조회와 DB 저장은 다른 스레드에서 하고(`vocabulary/PlayVocabularyService`), 게임당 분당 60회로 제한합니다.
 
@@ -98,7 +100,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | 5 | `domain/play/hudState.ts`, `components/PlayHud.tsx` | 순위표, 채팅, 알림, 스크립트 콘솔 |
 
 **웹소켓은 백엔드에 직접 연결한다.** Vercel의 rewrites는 웹소켓을 넘겨 주지 않습니다. 쿠키가 실리지 않으므로 `POST /api/v1/ws-tickets`로 받은 입장권을 `/ws/play?ticket=...`에 붙입니다. 다시 연결할 때는 새로 받습니다.
-기획서에는 주소만 있어서, 요청 `{ gameId, draft }`와 응답 `{ ticket }`은 화면에서 임시로 정했습니다. 다르게 만들면 `domain/play/api.ts`의 `issuePlayTicket`만 고치면 됩니다.
+요청의 `gameAppId`는 API 명세서를 따랐습니다. 테스트 플레이 여부(`draft`)와 응답(`ticket`)의 이름은 명세에 없어 화면에서 임시로 정했습니다. 다르게 만들면 `domain/play/api.ts`의 `issuePlayTicket`만 고치면 됩니다.
 
 **떠날 때 반드시 지운다.** 브라우저는 3D 화면(WebGL)을 몇 개까지만 열어 줍니다. `stop()`이 연결, 장면, 키보드 이벤트를 한 번에 정리합니다.
 

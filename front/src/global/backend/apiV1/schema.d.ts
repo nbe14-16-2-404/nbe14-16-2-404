@@ -599,6 +599,7 @@ export interface components {
             /** Format: int64 */
             ownerId: number;
             ownerName: string;
+            official: boolean;
             title: string;
             description: string;
             dimension: string;

@@ -12,14 +12,15 @@ export function getPublicGame(gameId: number) {
 }
 
 // POST /api/v1/ws-tickets — 웹소켓 입장권(30초, 1회용). 연결할 때마다 새로 받는다.
-// 이 API는 아직 없다. 주소는 기획서를 따랐고, 요청({ gameId, draft })과 응답({ ticket }) 모양은 여기서 임시로 정했다.
+// 이 API는 아직 없다. 주소와 gameAppId는 API 명세서를 따랐고, 테스트 플레이 여부(draft)와 응답({ ticket })의 이름은 명세에 없어 임시로 정했다.
+// 방은 고르지 않는다. 방 ID나 방 코드를 보내지 않으면 서버가 빈자리가 있는 방에 넣어 준다.
 // API가 생기면 schema.d.ts를 다시 만들고 fetch 대신 client.POST를 쓴다.
-export function issuePlayTicket(gameId: number, draft: boolean) {
+export function issuePlayTicket(gameAppId: number, draft: boolean) {
   return call<{ ticket: string }>(async () => {
     const res = await fetch("/api/v1/ws-tickets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ gameId, draft }),
+      body: JSON.stringify({ gameAppId, draft }),
     });
     const body = await res.json();
     return res.ok ? { data: body } : { error: body };

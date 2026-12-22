@@ -52,7 +52,8 @@ export default function PlayPage() {
         const game = await getPublicGame(gameId);
         if (ignore) return;
         if (!game.ok) return dispatch({ t: "fail", reason: game.msg });
-        dispatch({ t: "title", title: game.data.title });
+        const { title, official } = game.data;
+        dispatch({ t: "game", title, official });
       }
 
       const issued = await issuePlayTicket(gameId, draft);
@@ -100,6 +101,11 @@ export default function PlayPage() {
           </Link>
         )}
         <h1 className="font-bold text-white drop-shadow">{hud.title}</h1>
+        {hud.official && (
+          <span className="rounded-full bg-sky-200 px-2 text-xs text-sky-900">
+            공식
+          </span>
+        )}
         {draft && (
           <span className="rounded-full bg-amber-200 px-2 text-xs text-amber-900">
             테스트 플레이
