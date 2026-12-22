@@ -49,7 +49,7 @@ public final class ServerScript implements AutoCloseable {
 
     private final Context context;
     private final HostApi.Target target;
-    private final ScriptMemoryGuard.Usage memory;
+    final ScriptMemoryGuard.Usage memory; // 테스트에서도 쓴다
     private Value dispatcher;
     private boolean dead;
 
@@ -87,7 +87,7 @@ public final class ServerScript implements AutoCloseable {
             context.resetLimits();
             r.run();
         } catch (PolyglotException | IllegalStateException e) {
-            // 메모리 때문에 이벤트 사이에 닫혔으면 다음 이벤트에서 여기로 온다
+            // 메모리나 시간 때문에 이벤트 사이에 닫혔으면 다음 이벤트에서 여기로 온다
             boolean outOfMemory = memory.isMemoryExceeded()
                     || e instanceof PolyglotException p && p.isResourceExhausted() && !p.isCancelled();
             if (outOfMemory) {
@@ -95,6 +95,8 @@ public final class ServerScript implements AutoCloseable {
             } else if (e instanceof PolyglotException p && !p.isResourceExhausted() && !p.isCancelled()) {
                 target.log("error", what + " 중 오류: " + describe(p));
                 // 시작 중 오류면 핸들러가 반쯤만 등록됐을 수 있지만, 데모에서는 등록된 것까지는 그대로 돌린다
+            } else if (e instanceof IllegalStateException && !memory.isTimeExceeded()) {
+                die("스크립트가 예기치 않게 멈췄습니다."); // 다른 이유로 이미 닫혀 있었음
             } else {
                 die("스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.");
             }

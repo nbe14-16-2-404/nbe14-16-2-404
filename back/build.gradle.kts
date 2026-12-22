@@ -52,4 +52,6 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	// 테스트가 띄운 스프링 서버들이 힙에 남는다. 기본 512MB면 거의 차서, 메모리 감시(ScriptMemoryGuard)가 정상 스크립트를 멈춘다
+	maxHeapSize = "1g"
 }
