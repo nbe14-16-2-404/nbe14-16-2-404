@@ -115,7 +115,7 @@ export default function Page() {
           <li>Vercel: 화면(웹 페이지) 제공</li>
           <li>Render: 서버 운영</li>
           <li>
-            Supabase: 데이터베이스. 데이터는 일본(도쿄) 지역에 저장됩니다.
+            Supabase: 데이터베이스. 데이터는 싱가포르 지역에 저장됩니다.
           </li>
         </ul>
       </Section>
