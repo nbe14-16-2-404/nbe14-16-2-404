@@ -145,9 +145,10 @@ public final class ServerScript implements AutoCloseable {
         try {
             context.close(true);
             engine.close();
-            dispatcher = null; // 들고 있으면 스크립트가 쌓아 둔 메모리를 돌려받지 못한다
         } catch (RuntimeException ignored) {
             // 이미 닫힌 경우
+        } finally {
+            dispatcher = null; // 들고 있으면 스크립트가 쌓아 둔 메모리를 돌려받지 못한다
         }
     }
 

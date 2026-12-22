@@ -32,6 +32,9 @@
   // Uint8Array 같은 타입 배열의 길이는 실제 메모리만큼이라 메모리 제한이 막는다. 바꿔치기만 못 하게 고정한다
   const typedArray = getPrototypeOf(Uint8Array.prototype);
   Object.defineProperty(typedArray, 'length', { configurable: false });
+  const checkTotal = (length) => {
+    if (typeof length !== 'number' || length > MAX_ARRAY) throw new RangeError('배열은 ' + MAX_ARRAY + '칸까지만 다룰 수 있습니다');
+  };
   const checkLength = (target) => {
     if (target === null || (typeof target !== 'object' && typeof target !== 'function')) return;
     let owner = target;
@@ -39,12 +42,12 @@
     while (owner && !(d = getOwnPropertyDescriptor(owner, 'length'))) owner = getPrototypeOf(owner);
     if (!d || owner === typedArray) return;
     // getter 는 읽을 때마다 다른 길이를 줄 수 있어서 거절한다
-    if (typeof d.value !== 'number' || d.value > MAX_ARRAY) {
-      throw new RangeError('배열은 ' + MAX_ARRAY + '칸까지만 다룰 수 있습니다');
-    }
+    checkTotal(d.value);
   };
   const replace = (owner, name, value) =>
     Object.defineProperty(owner, name, { value, writable: true, configurable: true, enumerable: false });
+  const { flat, map, push } = Array.prototype;
+  const native = { flat, map, push };
   for (const name of Object.getOwnPropertyNames(Array.prototype)) {
     // push, pop, at 등은 길이만큼 돌지 않는다
     if (['constructor', 'length', 'push', 'pop', 'at', 'keys', 'values', 'entries'].includes(name)) continue;
@@ -55,25 +58,39 @@
       return apply(original, this, arguments);
     } }[name]);
   }
-  // flat, flatMap 은 안쪽 배열의 길이만큼도 돈다. 도는 중에 멈출 수 있게(실행 문장 수에 잡히게) 여기서 다시 만든다.
-  const push = Array.prototype.push;
-  const flatten = (out, source, depth) => {
+  // flat, flatMap 은 안쪽 배열의 길이만큼도 돈다. 안쪽 배열이 있을 때만 여기서 직접 돌아 도는 중에 멈출 수 있게 한다.
+  // 원소마다 도는 코드는 실행 문장 수와 메모리를 쓰므로, 안쪽 배열이 없거나 크면 내장 함수에 맡긴다.
+  const flatten = (source, depth) => {
     checkLength(source);
-    for (let i = 0; i < source.length; i++) {
-      if (!(i in source)) continue;
-      const v = source[i];
-      if (depth >= 1 && isArray(v)) flatten(out, v, depth - 1);
-      else apply(push, out, [v]);
-    }
+    const compact = apply(native.flat, source, [0]); // 빈칸만 빼고, 안쪽 배열은 풀지 않는다
+    checkLength(compact);
+    if (!(depth >= 1)) return compact;
+    // 첫 안쪽 배열을 찾는다. some(isArray) 은 원소마다 메모리를 200바이트쯤 써서, 몸통 없는 반복문으로 문장 수도 아낀다
+    const length = compact.length;
+    let i = 0;
+    for (let v; i < length && (typeof (v = compact[i]) !== 'object' || !isArray(v)); i++);
+    if (i >= length) return compact;
+    const out = [];
+    append(out, compact, depth);
     return out;
   };
-  replace(Array.prototype, 'flat', { flat(depth = 1) { return flatten([], this, Number(depth) || 0); } }.flat);
+  const append = (out, items, depth) => {
+    const length = items.length; // 도는 중에 길이가 바뀌어도 처음 길이까지만 돈다
+    for (let i = 0; i < length; i++) {
+      const v = items[i];
+      if (depth >= 1 && isArray(v)) {
+        if (v.length > 8) {
+          const flat = flatten(v, depth - 1);
+          checkTotal(out.length + flat.length);
+          apply(native.push, out, flat);
+        } else append(out, v, depth - 1);
+      } else if (v !== undefined || i in items) out[out.length] = v;
+    }
+  };
+  replace(Array.prototype, 'flat', { flat(depth = 1) { return flatten(this, Number(depth)); } }.flat);
   replace(Array.prototype, 'flatMap', { flatMap(fn, thisArg) {
-    if (typeof fn !== 'function') throw new TypeError('flatMap 에는 함수를 넣어야 합니다');
     checkLength(this);
-    const mapped = [];
-    for (let i = 0; i < this.length; i++) if (i in this) apply(push, mapped, [apply(fn, thisArg, [this[i], i, this])]);
-    return flatten([], mapped, 1);
+    return flatten(apply(native.map, this, [fn, thisArg]), 1);
   } }.flatMap);
   const arrayFrom = Array.from;
   replace(Array, 'from', { from(source) { checkLength(source); return apply(arrayFrom, this, arguments); } }.from);

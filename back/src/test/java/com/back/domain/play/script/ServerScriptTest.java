@@ -150,6 +150,37 @@ class ServerScriptTest {
         }
     }
 
+    /** concat 은 큰 길이를 줘도 오래 돌지 않아서 막지 않았다. GraalJS 를 올린 뒤 달라지면 여기서 알 수 있다 */
+    @Test
+    void 길이를_속인_값을_concat_에_넣어도_오래_돌지_않는다() {
+        String spread = "[Symbol.isConcatSpreadable]: true";
+        for (String code : List.of(
+                "[].concat({ length: 9e15, " + spread + " });",
+                "[].concat({ length: 4294967294, " + spread + " });",
+                "Object.prototype[7] = 1; [].concat({ length: 4294967294, get 9() { return 1; }, " + spread + " });",
+                "const a = []; a.length = 4294967295; Object.defineProperty(a, 5, { get() { return 1; } }); [].concat(a);")) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, new Recorder())) {
+                assertTimeoutPreemptively(ofSeconds(5), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+                assertThat(s.isDead()).as(code).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void 큰_배열에_flat_을_써도_스크립트가_멈추지_않는다() {
+        for (String code : List.of(
+                "new Array(3e5).fill(1).flat().length",
+                "new Array(3e4).fill([1, 2]).flat().length * 5",
+                "new Array(300).fill(new Array(1000).fill(1)).flat().length",
+                "new Array(2e4).fill(1).flatMap((x) => [x, x]).length * 7.5")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => print(" + code + "));", PARTS, r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                assertThat(r.calls).as(code).containsExactly("log info 300000");
+            }
+        }
+    }
+
     @Test
     void 길이를_막아도_보통_배열_코드는_그대로_동작한다() {
         Recorder r = new Recorder();
@@ -157,6 +188,7 @@ class ServerScriptTest {
                 print([3, 1, 2].sort().map((x) => x * 2), [1, [2]].flat(), [1, 2].concat([3]).join('-'), String([1, 2]));
                 print(Array.from('가나'), Array.from({ length: 3 }, (_, i) => i), Array.from(new Uint8Array(2)), Array.from(new Map([[1, 2]])));
                 print([1, , [2, [3, [4]]]].flat(), [1, [2, [3, [4]]]].flat(Infinity), [[1]].flat(0), [1, 2].flatMap((x, i) => [x, [i]]));
+                print([1, undefined, , [undefined, , 2]].flat().length, [[1]].flat(NaN), Array.prototype.flat.call({ length: 2, 0: 1, 1: [2] }));
                 print(typeof Proxy);
                 (function () { print(Array.prototype.slice.call(arguments), Array.prototype.slice.call('abc')); })(1, 2);
                 """, PARTS, r)) {
@@ -166,6 +198,7 @@ class ServerScriptTest {
                 "log info [2,4,6] [1,2] 1-2-3 1,2",
                 "log info [\"가\",\"나\"] [0,1,2] [0,0] [[1,2]]",
                 "log info [1,2,[3,[4]]] [1,2,3,4] [[1]] [1,[0],2,[1]]",
+                "log info 4 [[1]] [1,2]",
                 "log info undefined",
                 "log info [1,2] [\"a\",\"b\",\"c\"]");
     }
@@ -201,7 +234,13 @@ class ServerScriptTest {
             for (int i = 0; i < 60; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 약 90MB
             long before = usedHeapAfterGc();
             s.memory.exceed(ScriptMemoryGuard.Reason.MEMORY).join();
-            assertThat(before - usedHeapAfterGc()).isGreaterThan(50L << 20);
+            // GC 는 바로 끝난다는 보장이 없어서, 줄어들 때까지 잠깐 다시 잰다
+            long freed = 0;
+            for (int i = 0; i < 50 && freed < 50L << 20; i++) {
+                if (i > 0) Thread.sleep(100);
+                freed = before - usedHeapAfterGc();
+            }
+            assertThat(freed).isGreaterThan(50L << 20);
         }
     }
 
