@@ -13,9 +13,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -50,6 +53,7 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -59,6 +63,7 @@ import static org.mockito.Mockito.mockingDetails;
 // @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
 class PlaySocketTest {
     @Value("${local.server.port}")
     int port;
@@ -448,6 +453,59 @@ class PlaySocketTest {
             good.abort();
             frozen.abort();
         }
+    }
+
+    @Test
+    @DisplayName("방이 닫힌 뒤 도착한 메시지는 예외 없이 버린다")
+    void t24() throws Exception {
+        connect("/ws/play?game=" + gameId + "&name=하준").next("init");
+        @SuppressWarnings("unchecked")
+        Room room = ((Map<String, Room>) ReflectionTestUtils.getField(roomManager, "rooms")).values().iterator().next();
+        ExecutorService loop = (ExecutorService) ReflectionTestUtils.getField(room, "loop");
+
+        gameAppService.hide(gameId);
+        waitUntil(loop::isShutdown);
+
+        assertThatCode(() -> room.enqueueMessage("아무나", "{}")).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("반쪽짜리 이모지 글자를 채팅이나 스크립트가 보내도 방이 멈추지 않고, 온전한 이모지는 그대로 간다")
+    void t25() throws Exception {
+        long id = publishScript("players.onChat(() => broadcast('가\\ud800나🍎'));");
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+        Client b = connect("/ws/play?game=" + id + "&name=민재");
+        a.next("init");
+        b.next("init");
+
+        Thread.sleep(400);
+        a.session.sendMessage(new TextMessage("{\"t\":\"chat\",\"text\":\"x\\ud800y🍎\"}"));
+
+        for (Client c : List.of(a, b)) {
+            assertThat(c.next("chat").path("text").asString()).isEqualTo("x y🍎");
+            assertThat(c.next("msg").path("text").asString()).isEqualTo("가\uFFFD나🍎");
+            c.next("tick");
+        }
+    }
+
+    @Test
+    @DisplayName("나갈 때 하는 일이 모두 합쳐 3초를 넘으면 스크립트를 멈추고 로그를 남긴다. 그 전에 저장한 값은 남는다")
+    void t26(CapturedOutput output) throws Exception {
+        // 한 명에 0.9초. 스크립트의 2초 제한에는 걸리지 않는다
+        long id = publishScript("""
+                players.onLeave((p) => {
+                  const start = Date.now();
+                  while (Date.now() - start < 900) /^(a+)+\\1b$/.test('a'.repeat(16));
+                  datastore.set('나감:' + p.name, 1);
+                });""");
+        for (int i = 0; i < 5; i++) connect("/ws/play?game=" + id + "&name=p" + i).next("init");
+
+        gameAppService.hide(id);
+
+        waitUntil(() -> calls("close", id) == calls("open", id));
+        waitUntil(() -> !savedKeys(id).isEmpty());
+        assertThat(savedKeys(id)).hasSizeLessThan(5);
+        assertThat(output).contains("초 안에 끝나지 않아 스크립트를 멈춥니다");
     }
 
     Set<String> savedKeys(long id) {

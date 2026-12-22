@@ -68,12 +68,13 @@ class OutboxTest {
     }
 
     @Test
-    @DisplayName("보내다 실패하면 남은 메시지를 버린다")
+    @DisplayName("보내다 실패하면 남은 메시지를 버리고 연결을 끊는다")
     void stopsAfterFailure() throws Exception {
         doThrow(new IOException("끊김")).when(session).sendMessage(any());
         for (int i = 0; i < 10; i++) outbox.send(new TextMessage("a"));
 
         verify(session, after(200).times(1)).sendMessage(any());
+        verify(session).close(CloseStatus.SESSION_NOT_RELIABLE);
     }
 
     void blockSending() throws Exception {

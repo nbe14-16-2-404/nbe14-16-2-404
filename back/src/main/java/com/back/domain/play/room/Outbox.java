@@ -63,10 +63,11 @@ final class Outbox {
             try {
                 session.sendMessage(message);
             } catch (Exception e) {
-                // 끊긴 연결. 퇴장 처리는 웹소켓 close 이벤트가 한다
+                // 연결은 살아 있는데 전송만 실패했을 수도 있다. 그대로 두면 화면이 멈춘 채 남으므로 끊는다
                 synchronized (this) {
                     discard();
                 }
+                disconnect();
                 return;
             }
             synchronized (this) {

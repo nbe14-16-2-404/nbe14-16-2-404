@@ -21,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
@@ -64,6 +65,8 @@ public class Room implements HostApi.Target {
     static final int CHAT_MIN_INTERVAL_MS = 300;
     /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
     static final int SHUTDOWN_GRACE_SECONDS = 3;
+    /** 짝이 없는 서로게이트. 짝이 맞는 이모지는 한 글자로 읽혀 걸리지 않는다 */
+    private static final Pattern LONE_SURROGATE = Pattern.compile("\\p{Cs}");
 
     final String key;
     private final String title;
@@ -143,7 +146,11 @@ public class Room implements HostApi.Target {
     }
 
     void enqueueMessage(String sessionId, String payload) {
-        loop.execute(() -> onMessage(sessionId, payload));
+        try {
+            loop.execute(() -> onMessage(sessionId, payload));
+        } catch (RejectedExecutionException e) {
+            // 방이 닫힌 뒤 연결이 끊기기 전에 온 메시지. 버린다
+        }
     }
 
     private void join(WebSocketSession raw, String name) {
@@ -219,7 +226,7 @@ public class Room implements HostApi.Target {
 
     /** 채팅: 모두에게 보여주고, 스크립트의 players.onChat 에도 알린다 (끝말잇기는 이걸로 단어를 받는다) */
     private void onChat(PlayerState p, String raw) {
-        String text = raw.replaceAll("\\p{Cntrl}", " ").strip();
+        String text = raw.replaceAll("[\\p{Cntrl}\\p{Cs}]", " ").strip();
         if (text.isEmpty()) return;
         text = clip(text, 100);
         long t = now();
@@ -547,7 +554,7 @@ public class Room implements HostApi.Target {
     }
 
     private void send(PlayerState p, ObjectNode msg) {
-        p.outbox.send(new TextMessage(msg.toString()));
+        p.outbox.send(toText(msg));
     }
 
     private void broadcast(ObjectNode msg) {
@@ -555,8 +562,13 @@ public class Room implements HostApi.Target {
     }
 
     private void broadcastExcept(String exceptId, ObjectNode msg) {
-        TextMessage text = new TextMessage(msg.toString()); // 사람마다 다시 만들지 않고 하나를 함께 쓴다
+        TextMessage text = toText(msg); // 사람마다 다시 만들지 않고 하나를 함께 쓴다
         for (PlayerState p : players.values()) if (!p.id.equals(exceptId)) p.outbox.send(text);
+    }
+
+    /** 반쪽짜리 이모지 글자가 있으면 전송이 실패해 받는 사람이 모두 끊기므로 다른 글자로 바꾼다. */
+    private static TextMessage toText(ObjectNode msg) {
+        return new TextMessage(LONE_SURROGATE.matcher(msg.toString()).replaceAll("\uFFFD"));
     }
 
     private void closeIfEmpty() {
@@ -592,6 +604,8 @@ public class Room implements HostApi.Target {
         Thread.ofPlatform().daemon().name("room-shutdown-" + key).start(() -> {
             try {
                 if (loop.awaitTermination(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS)) return;
+                log.warn("방을 닫는데 {}초 안에 끝나지 않아 스크립트를 멈춥니다. 나가면서 저장할 값이 빠질 수 있습니다: room={}",
+                        SHUTDOWN_GRACE_SECONDS, key);
                 // 스크립트가 붙잡고 있으면 밖에서 멈춘다. 멈출 수 없는 계산이면 close 도 끝나지 않으므로 따로 부른다
                 ServerScript s = script;
                 if (s != null) Thread.ofPlatform().daemon().name("script-stop").start(s::close);
