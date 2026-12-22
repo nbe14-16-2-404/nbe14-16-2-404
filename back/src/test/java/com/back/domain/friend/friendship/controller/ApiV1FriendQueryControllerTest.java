@@ -220,11 +220,15 @@ public class ApiV1FriendQueryControllerTest {
     @WithUserDetails("user1")
     void t9() throws Exception {
         Member member = memberService.join("fsearch1", "1234", "WordBuddy");
+        // 닉네임 순으로는 WordBuddy보다 앞이다.
+        Member longer = memberService.join("fsearch2", "1234", "AWordBuddy");
 
+        // 대소문자만 다른 똑같은 닉네임도 맨 앞에 나온다.
         search("  wordbuddy ")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.content.length()").value(1))
-                .andExpect(jsonPath("$.data.content[0].memberId").value(member.getId()));
+                .andExpect(jsonPath("$.data.content.length()").value(2))
+                .andExpect(jsonPath("$.data.content[0].memberId").value(member.getId()))
+                .andExpect(jsonPath("$.data.content[1].memberId").value(longer.getId()));
     }
 
     @Test
