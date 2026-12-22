@@ -90,6 +90,10 @@ public class ApiV1MemberRecordControllerTest {
                 // 목록에서는 대전마다 턴을 조회하지 않는다(N+1 방지). 턴은 대전 하나를 조회할 때만 담긴다.
                 .andExpect(jsonPath("$.data.content[0].turns").isEmpty())
                 .andExpect(jsonPath("$.data.content[0].nextChar").doesNotExist())
+                // nextChars는 null이 아니라 빈 목록이다. 화면이 null 검사 없이 길이만 보면 되게 하기 위해서다.
+                // isEmpty()만 쓰면 null도 통과한다(ObjectUtils.isEmpty). 배열인지 먼저 확인해 "null이 아니라 빈 목록" 계약을 지킨다.
+                .andExpect(jsonPath("$.data.content[0].nextChars").isArray())
+                .andExpect(jsonPath("$.data.content[0].nextChars").isEmpty())
                 .andExpect(jsonPath("$.data.pageable.pageNumber").value(1))
                 .andExpect(jsonPath("$.data.pageable.pageSize").value(20))
                 .andExpect(jsonPath("$.data.pageable.totalElements").value(3))

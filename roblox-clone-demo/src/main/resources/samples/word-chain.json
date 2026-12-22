@@ -1,0 +1,188 @@
+{
+  "title": "끝말잇기 아레나",
+  "description": "채팅으로 하는 끝말잇기. 차례인 사람 발판이 초록색, 시간 안에 못 이으면 발판이 사라져 용암으로! 혼자면 봇과 대결. 게임 설정에 STDICT_KEY 를 넣으면 표준국어대사전으로 단어를 검사합니다.",
+  "allowedHosts": [
+    "kdict.korean.go.kr"
+  ],
+  "scriptFile": "word-chain.server.js",
+  "place": {
+    "dimension": "3d",
+    "parts": [
+      {
+        "id": "lobby",
+        "name": "Lobby",
+        "position": [
+          0,
+          -0.5,
+          24
+        ],
+        "size": [
+          24,
+          1,
+          12
+        ],
+        "color": "#5b8c3a"
+      },
+      {
+        "id": "spawn",
+        "name": "SpawnLocation",
+        "kind": "Spawn",
+        "position": [
+          0,
+          0.25,
+          26
+        ],
+        "size": [
+          6,
+          0.5,
+          4
+        ],
+        "color": "#dfe6e9"
+      },
+      {
+        "id": "sign",
+        "name": "Sign",
+        "position": [
+          0,
+          3,
+          18.5
+        ],
+        "size": [
+          10,
+          3,
+          0.5
+        ],
+        "color": "#0984e3",
+        "text": "끝말잇기 아레나\n채팅에 !시작"
+      },
+      {
+        "id": "lava",
+        "name": "Lava",
+        "position": [
+          0,
+          -6,
+          0
+        ],
+        "size": [
+          70,
+          1,
+          70
+        ],
+        "color": "#e74c3c"
+      },
+      {
+        "id": "board",
+        "name": "Board",
+        "position": [
+          0,
+          7,
+          -2
+        ],
+        "size": [
+          16,
+          7,
+          1
+        ],
+        "color": "#2d3436",
+        "text": "끝말잇기\n채팅에 !시작 을 입력하세요"
+      },
+      {
+        "id": "pad1",
+        "name": "Pad",
+        "position": [
+          -10.64,
+          0,
+          3.54
+        ],
+        "size": [
+          4,
+          1.5,
+          4
+        ],
+        "color": "#636e72",
+        "text": ""
+      },
+      {
+        "id": "pad2",
+        "name": "Pad",
+        "position": [
+          -7.31,
+          0,
+          7.52
+        ],
+        "size": [
+          4,
+          1.5,
+          4
+        ],
+        "color": "#636e72",
+        "text": ""
+      },
+      {
+        "id": "pad3",
+        "name": "Pad",
+        "position": [
+          -2.6,
+          0,
+          9.72
+        ],
+        "size": [
+          4,
+          1.5,
+          4
+        ],
+        "color": "#636e72",
+        "text": ""
+      },
+      {
+        "id": "pad4",
+        "name": "Pad",
+        "position": [
+          2.6,
+          0,
+          9.72
+        ],
+        "size": [
+          4,
+          1.5,
+          4
+        ],
+        "color": "#636e72",
+        "text": ""
+      },
+      {
+        "id": "pad5",
+        "name": "Pad",
+        "position": [
+          7.31,
+          0,
+          7.52
+        ],
+        "size": [
+          4,
+          1.5,
+          4
+        ],
+        "color": "#636e72",
+        "text": ""
+      },
+      {
+        "id": "pad6",
+        "name": "Pad",
+        "position": [
+          10.64,
+          0,
+          3.54
+        ],
+        "size": [
+          4,
+          1.5,
+          4
+        ],
+        "color": "#636e72",
+        "text": ""
+      }
+    ],
+    "script": ""
+  }
+}

@@ -10,6 +10,7 @@ import {
   submitWord,
 } from "@/domain/game/api";
 import WordInputForm from "@/domain/game/components/WordInputForm";
+import { formatNextChars } from "@/domain/game/nextChars";
 import {
   GAME_ALREADY_FINISHED,
   type RejectReason,
@@ -180,8 +181,11 @@ export default function GamePage() {
   // 끝난 대전이면 결과 화면을 보여 준다. 끝난 대전의 주소로 들어오거나 새로고침한 경우도 여기서 같이 처리된다.
   if (isFinished) return <GameResult game={game} turns={turns} />;
 
-  // 다음에 이어야 할 글자는 서버가 준 값(game.nextChar, 첫 턴이면 null)을 쓴다. 화면에서 따로 계산하지 않는다.
-  const nextChar = game.nextChar;
+  // 다음에 이을 수 있는 글자는 서버가 준 값(game.nextChars, 첫 턴이면 빈 목록)을 쓴다.
+  // 두음법칙으로 바뀐 글자("력" → "역")도 서버가 담아 주므로 화면에서 따로 계산하지 않는다.
+  // 프론트(Vercel)와 백엔드는 따로 배포된다. 프론트가 먼저 배포되거나 백엔드만 롤백되면 응답에 nextChars가 없으므로,
+  // 그때는 예전 필드(nextChar) 한 글자로 대신 보여 줘서 화면이 깨지지 않게 한다.
+  const nextChars = game.nextChars ?? (game.nextChar ? [game.nextChar] : []);
 
   // 단어 입력 영역(WordInputForm)이 부른다. 받아들여지면 null, 거절되면 화면에 보여 줄 사유를 돌려준다.
   const submit = async (name: string): Promise<RejectReason | null> => {
@@ -318,11 +322,13 @@ export default function GamePage() {
       </div>
 
       <div className="rounded border p-3 text-center">
-        {nextChar ? (
+        {nextChars.length > 0 ? (
           <>
             <div className="text-sm text-gray-500">다음 단어는</div>
             <div>
-              <span className="text-2xl font-bold">&quot;{nextChar}&quot;</span>{" "}
+              <span className="text-2xl font-bold">
+                {formatNextChars(nextChars)}
+              </span>{" "}
               로 시작
             </div>
           </>
@@ -355,7 +361,7 @@ export default function GamePage() {
         )}
       </div>
 
-      <WordInputForm nextChar={nextChar} onSubmit={submit} />
+      <WordInputForm nextChars={nextChars} onSubmit={submit} />
     </div>
   );
 }

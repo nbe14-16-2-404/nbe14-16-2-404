@@ -1,0 +1,286 @@
+// 회원 스크립트보다 먼저 실행되는 "플랫폼 런타임".
+//
+// 하는 일
+//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, broadcast, print)를 전역에 만든다.
+//  2. Java 쪽 host(HostApi)는 이 함수의 클로저 안에만 두어서 회원 코드가 직접 못 만지게 한다.
+//  3. 마지막에 dispatch(type, json) 함수를 돌려준다. Java(Room)는 게임 중 일이 생기면 이 함수를 부른다.
+//
+// 로블록스와 비교
+//  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
+//  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
+//  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
+//  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
+//  - datastore.get / set           ≈ DataStoreService:GetDataStore():GetAsync / SetAsync
+//  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
+//  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
+//  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
+//  - await http.fetch(url, opts)   ≈ HttpService:RequestAsync (게임 설정에서 허용한 도메인만)
+(function (host, partsJson) {
+  'use strict';
+  const parse = JSON.parse, toJson = JSON.stringify;
+
+  // GraalJS 전용 내장 함수 중 필요 없는 것 제거 (파일 IO 는 샌드박스 정책으로 이미 막혀 있음)
+  delete globalThis.load;
+  delete globalThis.loadWithNewGlobal;
+
+  const describe = (e) => {
+    if (e instanceof Error) {
+      const m = /server\.js:(\d+)/.exec(String(e.stack || ''));
+      return e.name + ': ' + e.message + (m ? ' (server.js:' + m[1] + ')' : '');
+    }
+    return String(e);
+  };
+  // 핸들러 하나가 터져도 나머지 게임은 계속 돌게 한다. async 핸들러(Promise)의 오류도 잡는다.
+  const safeCall = (fn, ...args) => {
+    try {
+      const r = fn(...args);
+      if (r && typeof r.then === 'function') r.then(undefined, (e) => host.log('error', describe(e)));
+    } catch (e) { host.log('error', describe(e)); }
+  };
+
+  // ---------- 블록(Part) ----------
+  const partData = new Map();     // id -> 서버와 같은 내용의 일반 객체 (읽기용 사본)
+  const partObjs = new Map();     // id -> Part 래퍼 (회원이 받는 객체)
+  const touchHandlers = new Map(); // id -> [fn]
+
+  const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && isFinite(x));
+  const SETTERS = {
+    name: (v) => { if (typeof v !== 'string' || !v) throw new TypeError('name 은 빈 문자열이 아닌 문자열이어야 합니다'); return v.slice(0, 50); },
+    position: (v) => { if (!isVec(v)) throw new TypeError('position 은 [x, y, z] 숫자 배열이어야 합니다'); return v.slice(); },
+    size: (v) => { if (!isVec(v) || v.some((x) => x < 0.1)) throw new TypeError('size 는 0.1 이상인 [x, y, z] 숫자 배열이어야 합니다'); return v.slice(); },
+    color: (v) => { if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new TypeError("color 는 '#rrggbb' 형식이어야 합니다"); return v; },
+    transparency: (v) => { if (typeof v !== 'number' || !(v >= 0 && v <= 1)) throw new TypeError('transparency 는 0~1 숫자여야 합니다'); return v; },
+    canCollide: (v) => { if (typeof v !== 'boolean') throw new TypeError('canCollide 는 true/false 여야 합니다'); return v; },
+    text: (v) => { if (typeof v !== 'string') throw new TypeError('text 는 문자열이어야 합니다'); return v.slice(0, 80); },
+  };
+
+  class Part {
+    constructor(id) { this.id = id; Object.freeze(this); }
+    get alive() { return partData.has(this.id); }
+    get kind() { return data(this).kind; }
+    onTouched(fn) {
+      if (typeof fn !== 'function') throw new TypeError('onTouched 에는 함수를 넘겨야 합니다');
+      data(this);
+      if (!touchHandlers.has(this.id)) touchHandlers.set(this.id, []);
+      touchHandlers.get(this.id).push(fn);
+    }
+    destroy() {
+      if (!partData.has(this.id)) return;
+      partData.delete(this.id);
+      partObjs.delete(this.id);
+      touchHandlers.delete(this.id);
+      host.destroyPart(this.id);
+    }
+    toString() { return 'Part(' + (partData.get(this.id) || {}).name + ')'; }
+  }
+  const data = (part) => {
+    const d = partData.get(part.id);
+    if (!d) throw new Error('이미 삭제된 블록입니다: ' + part.id);
+    return d;
+  };
+  for (const key of Object.keys(SETTERS)) {
+    Object.defineProperty(Part.prototype, key, {
+      get() { const v = data(this)[key]; return Array.isArray(v) ? v.slice() : v; },
+      set(v) {
+        const d = data(this);
+        const clean = SETTERS[key](v);
+        d[key] = clean;
+        host.setPart(this.id, key, toJson(clean));
+      },
+    });
+  }
+  const wrapPart = (id) => {
+    if (!partObjs.has(id)) partObjs.set(id, new Part(id));
+    return partObjs.get(id);
+  };
+  for (const p of parse(partsJson)) partData.set(p.id, p);
+
+  const workspace = Object.freeze({
+    /** 이름이 같은 첫 블록. 없으면 null */
+    find(name) {
+      for (const [id, d] of partData) if (d.name === name) return wrapPart(id);
+      return null;
+    },
+    /** 이름이 같은 모든 블록 */
+    findAll(name) {
+      const out = [];
+      for (const [id, d] of partData) if (d.name === name) out.push(wrapPart(id));
+      return out;
+    },
+    parts() { return [...partData.keys()].map(wrapPart); },
+    /** 새 블록 만들기. 예: workspace.create({ name: 'Coin', position: [0, 3, 0], size: [1, 1, 1], color: '#ffd32a' }) */
+    create(props) {
+      const init = {};
+      for (const key of Object.keys(props || {})) {
+        if (!SETTERS[key]) throw new TypeError('알 수 없는 속성입니다: ' + key);
+        init[key] = SETTERS[key](props[key]);
+      }
+      const created = parse(host.createPart(toJson(init)));
+      partData.set(created.id, created);
+      return wrapPart(created.id);
+    },
+  });
+
+  // ---------- 플레이어 ----------
+  const playerObjs = new Map(); // id -> Player
+  const playerStats = new Map(); // id -> { 이름: 값 }
+  const joinHandlers = [], leaveHandlers = [], chatHandlers = [];
+
+  class Player {
+    constructor(id, name) { this.id = id; this.name = name; Object.freeze(this); }
+    get online() { return playerObjs.has(this.id); }
+    /** 현재 위치 [x, y, z] (캐릭터 중심) */
+    get position() { return parse(host.playerPosition(this.id)); }
+    /** 스폰 지점으로 되돌린다 */
+    respawn() { host.respawn(this.id); }
+    /** 원하는 위치로 순간이동 [x, y, z] (캐릭터 중심 기준) */
+    teleport(position) {
+      if (!isVec(position)) throw new TypeError('position 은 [x, y, z] 숫자 배열이어야 합니다');
+      host.teleportPlayer(this.id, toJson(position));
+    }
+    /** 이 플레이어 화면에만 메시지 */
+    message(text) { host.message(this.id, String(text)); }
+    /** 순위표(리더보드)에 보이는 값 */
+    setStat(name, value) {
+      if (typeof value !== 'number' && typeof value !== 'string') throw new TypeError('stat 값은 숫자나 문자열이어야 합니다');
+      playerStats.get(this.id)[name] = value;
+      host.setStat(this.id, String(name), toJson(value));
+    }
+    getStat(name) { return (playerStats.get(this.id) || {})[name]; }
+    toString() { return 'Player(' + this.name + ')'; }
+  }
+
+  const players = Object.freeze({
+    onJoin(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); joinHandlers.push(fn); },
+    onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
+    /** 플레이어가 채팅을 치면 (player, text) */
+    onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
+    all() { return [...playerObjs.values()]; },
+  });
+
+  // ---------- 타이머 ----------
+  const timers = new Map(); // id -> { fn, repeat }
+  let nextTimer = 1;
+  const schedule = (sec, fn, repeat) => {
+    if (typeof sec !== 'number' || !(sec >= 0)) throw new TypeError('시간(초)은 0 이상 숫자여야 합니다');
+    if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다');
+    if (timers.size >= 500) throw new Error('타이머는 동시에 500개까지입니다');
+    const id = nextTimer++;
+    timers.set(id, { fn, repeat });
+    host.setTimer(id, Math.max(repeat ? 50 : 0, sec * 1000), repeat);
+    return function cancel() { if (timers.delete(id)) host.clearTimer(id); };
+  };
+
+  // ---------- 저장소 ----------
+  const datastore = Object.freeze({
+    get(key) {
+      const v = host.storeGet(String(key));
+      return v === null || v === undefined ? undefined : parse(v);
+    },
+    set(key, value) {
+      const json = toJson(value);
+      if (json === undefined) throw new TypeError('JSON 으로 바꿀 수 있는 값만 저장할 수 있습니다');
+      const err = host.storeSet(String(key), json);
+      if (err) throw new Error(err);
+    },
+  });
+
+  // ---------- 외부 HTTP ----------
+  // 실제 요청은 Java(HttpGateway)가 다른 스레드에서 보내고, 응답은 나중에 'fetch' 이벤트로 돌아온다.
+  // 그동안 게임은 계속 돈다. 회원은 await 만 쓰면 된다.
+  const pendingFetches = new Map(); // id -> { resolve, reject }
+  let nextFetch = 1;
+  const http = Object.freeze({
+    fetch(url, options) {
+      return new Promise((resolve, reject) => {
+        const id = nextFetch++;
+        const err = host.fetch(id, String(url), toJson(options === undefined ? {} : options));
+        if (err) { reject(new Error(err)); return; }
+        pendingFetches.set(id, { resolve, reject });
+      });
+    },
+    /** 비밀키 자리표시자. 실제 값은 스크립트에 절대 들어오지 않고, 플랫폼이 요청 직전에 채운다 */
+    secret(name) {
+      if (!host.hasSecret(String(name))) throw new Error('게임 설정에 등록되지 않은 비밀키입니다: ' + name);
+      return '{{secret:' + name + '}}';
+    },
+    hasSecret(name) { return host.hasSecret(String(name)); },
+  });
+
+  // ---------- 전역에 공개 ----------
+  const api = {
+    workspace,
+    players,
+    datastore,
+    http,
+    after: (sec, fn) => schedule(sec, fn, false),
+    every: (sec, fn) => schedule(sec, fn, true),
+    broadcast: (text) => host.broadcast(String(text)),
+    print: (...args) => host.log('info', args.map((a) => (typeof a === 'object' ? toJson(a) : String(a))).join(' ')),
+  };
+  for (const [name, value] of Object.entries(api)) {
+    Object.defineProperty(globalThis, name, { value, writable: false, configurable: false });
+  }
+  globalThis.console = Object.freeze({ log: api.print, warn: api.print, error: api.print });
+
+  // ---------- Java(Room) -> 스크립트 이벤트 ----------
+  return function dispatch(type, json) {
+    const e = parse(json);
+    switch (type) {
+      case 'join': {
+        const p = new Player(e.id, e.name);
+        playerObjs.set(e.id, p);
+        playerStats.set(e.id, {});
+        for (const fn of joinHandlers.slice()) safeCall(fn, p);
+        break;
+      }
+      case 'leave': {
+        const p = playerObjs.get(e.id);
+        if (!p) break;
+        for (const fn of leaveHandlers.slice()) safeCall(fn, p);
+        playerObjs.delete(e.id);
+        playerStats.delete(e.id);
+        break;
+      }
+      case 'touch': {
+        const p = playerObjs.get(e.playerId);
+        const fns = touchHandlers.get(e.partId);
+        if (!p || !fns) break;
+        const part = wrapPart(e.partId);
+        for (const fn of fns.slice()) {
+          if (!partData.has(e.partId)) break; // 앞 핸들러가 블록을 지웠으면 멈춤
+          safeCall(fn, p, part);
+        }
+        break;
+      }
+      case 'chat': {
+        const p = playerObjs.get(e.playerId);
+        if (!p) break;
+        for (const fn of chatHandlers.slice()) safeCall(fn, p, e.text);
+        break;
+      }
+      case 'fetch': {
+        const f = pendingFetches.get(e.id);
+        if (!f) break;
+        pendingFetches.delete(e.id);
+        if (e.error) { f.reject(new Error(e.error)); break; }
+        const r = parse(e.response);
+        f.resolve(Object.freeze({
+          status: r.status,
+          ok: r.status >= 200 && r.status < 300,
+          headers: Object.freeze(r.headers),
+          text: r.text,
+          json() { return parse(r.text); },
+        }));
+        break;
+      }
+      case 'timer': {
+        const t = timers.get(e.id);
+        if (!t) break;
+        if (!t.repeat) timers.delete(e.id);
+        safeCall(t.fn);
+        break;
+      }
+    }
+  };
+})

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 
+import { formatNextChars } from "@/domain/game/nextChars";
 import {
   EMPTY_WORD_REASON,
   type RejectReason,
@@ -9,8 +10,8 @@ import {
 } from "@/domain/game/rejectReason";
 
 type Props = {
-  // 다음에 이어야 할 글자. 첫 턴이면 null. 입력창 안내 문구에 쓴다.
-  nextChar: string | null;
+  // 다음 단어가 시작할 수 있는 글자들 (두음법칙 글자 포함). 첫 턴이면 빈 목록. 입력창 안내 문구에 쓴다.
+  nextChars: string[];
   // 단어를 낸다. 거절되면 사유를, 받아들여지면 null을 돌려준다.
   // API 호출과 대전 상태 갱신은 대전 화면이 하고, 이 컴포넌트는 입력과 거절 사유 표시만 맡는다.
   onSubmit: (name: string) => Promise<RejectReason | null>;
@@ -20,7 +21,7 @@ type Props = {
  * ③ 봇 대전 화면의 단어 입력 영역: 입력창, 제출 버튼, 거절 사유.
  * 대전 화면(GamePage)과 파일을 나눠, 화면 담당자와 입력 영역 담당자가 같은 파일을 동시에 고치지 않게 한다.
  */
-export default function WordInputForm({ nextChar, onSubmit }: Props) {
+export default function WordInputForm({ nextChars, onSubmit }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reason, setReason] = useState<RejectReason | null>(null);
@@ -85,7 +86,9 @@ export default function WordInputForm({ nextChar, onSubmit }: Props) {
           type="text"
           aria-label="단어 입력"
           placeholder={
-            nextChar ? `"${nextChar}"(으)로 시작하는 단어` : "단어 입력"
+            nextChars.length > 0
+              ? `${formatNextChars(nextChars)}(으)로 시작하는 단어`
+              : "단어 입력"
           }
           // 서버는 길이 상한을 두지 않지만, 30자가 넘는 명사는 사전에 없으므로 여기서 끊는다.
           maxLength={30}

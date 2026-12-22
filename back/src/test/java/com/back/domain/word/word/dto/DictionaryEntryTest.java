@@ -66,4 +66,74 @@ public class DictionaryEntryTest {
         // 돌아온 값이 달라져서 여기서 깨진다. (필드마다 assert를 쓰면 새 필드의 검사를 빠뜨리기 쉽다)
         assertThat(DictionaryEntry.from(entry.toWord())).isEqualTo(entry);
     }
+
+    private static DictionaryEntry generalWord(String name, String meaning) {
+        return new DictionaryEntry("X-1", name, meaning, "명사", "일반어", "");
+    }
+
+    @Test
+    @DisplayName("isObscure - 뜻풀이에 생몰년이 있으면 인명으로 보아 낯선 단어로 친다")
+    void t5() {
+        assertThat(generalWord("이이", "조선 중기의 문신ㆍ학자(1536~1584). 자는 숙헌.").isObscure()).isTrue();
+        // 태어난 해나 죽은 해를 모르는 사람, 기원전 사람, 살아 있는 사람
+        assertThat(generalWord("과문", "신라의 승려(?~?).").isObscure()).isTrue();
+        assertThat(generalWord("과하", "고대 그리스의 철학자(B.C.384~B.C.322).").isObscure()).isTrue();
+        assertThat(generalWord("과로", "미국의 가수(1946~ ).").isObscure()).isTrue();
+        // 연도 뒤에 물음표가 붙은 추정 연도
+        assertThat(generalWord("과민", "조선 중기의 화가(1564?~1615).").isObscure()).isTrue();
+        assertThat(generalWord("과민", "조선 중기의 화가(1538~1593?).").isObscure()).isTrue();
+        assertThat(generalWord("과민", "고대의 종교가(B.C.4?~A.D.30).").isObscure()).isTrue();
+    }
+
+    @Test
+    @DisplayName("isObscure - 다른 단어를 가리키기만 하는 뜻풀이(방언, 북한어, 옛말, 잘못, →)면 낯선 단어로 친다")
+    void t6() {
+        assertThat(generalWord("가새", "‘가위’의 방언(경상, 전라).").isObscure()).isTrue();
+        assertThat(generalWord("과줄", "‘과자’의 북한어.").isObscure()).isTrue();
+        assertThat(generalWord("과질", "‘과실’의 옛말.").isObscure()).isTrue();
+        assertThat(generalWord("설겆이", "‘설거지’의 잘못.").isObscure()).isTrue();
+        assertThat(generalWord("설겆이", "→ 설거지.").isObscure()).isTrue();
+    }
+
+    @Test
+    @DisplayName("isObscure - 평범한 뜻풀이는 낯선 단어로 치지 않는다")
+    void t7() {
+        assertThat(generalWord("나무", "줄기나 가지가 목질로 된 여러해살이 식물.").isObscure()).isFalse();
+        // 괄호나 작은따옴표가 있어도 생몰년이나 가리키는 말이 아니면 걸리지 않는다.
+        assertThat(generalWord("과자", "밀가루나 쌀가루 따위에 설탕, 우유(牛乳) 따위를 섞어 굽거나 튀긴 음식.").isObscure()).isFalse();
+        assertThat(generalWord("과인", "임금이 자기를 낮추어 ‘나’의 뜻으로 이르던 말.").isObscure()).isFalse();
+        // 준말과 높임말은 쉬운 단어가 많아서 거르지 않는다.
+        assertThat(generalWord("맘", "‘마음’의 준말.").isObscure()).isFalse();
+        // 뜻풀이가 없는 항목은 판단할 근거가 없으므로 낯선 단어로 치지 않는다.
+        assertThat(generalWord("나무", null).isObscure()).isFalse();
+    }
+
+    @Test
+    @DisplayName("isEasy - 일반어이고 짧아도 낯선 단어면 쉬운 단어로 치지 않는다")
+    void t8() {
+        assertThat(generalWord("나무", "줄기나 가지가 목질로 된 여러해살이 식물.").isEasy()).isTrue();
+        // 검색 응답에 전문 분야(인명)가 오지 않아도 뜻풀이로 걸러진다.
+        assertThat(generalWord("이이", "조선 중기의 문신ㆍ학자(1536~1584).").isEasy()).isFalse();
+        assertThat(generalWord("설겆이", "→ 설거지.").isEasy()).isFalse();
+    }
+
+    @Test
+    @DisplayName("isObscure - 괄호 안의 범위가 연도가 아니면 인명으로 보지 않는다")
+    void t9() {
+        assertThat(generalWord("과기", "정해진 기간(1~10일)을 넘김.").isObscure()).isFalse();
+        assertThat(generalWord("과실", "한 가지에 여러 개(3~4개)씩 달리는 열매.").isObscure()).isFalse();
+        // 앞이 세 자리 수여도 뒤에 단위가 붙으면 연도가 아니다.
+        assertThat(generalWord("과반", "여러 사람(100~200명)이 모인 무리.").isObscure()).isFalse();
+        // 기원전에 태어나 기원후에 죽은 사람
+        assertThat(generalWord("과두", "고대 로마의 황제(B.C.63~A.D.14).").isObscure()).isTrue();
+    }
+
+    @Test
+    @DisplayName("isObscure - 알려진 한계: 인명이 아니어도 연도 기간이 있으면 낯선 단어로 친다")
+    void t10() {
+        // 생몰년과 모양이 같아서 구분하지 못한다. 정규식을 바꿔 이 동작이 달라지면 여기서 알아챈다.
+        assertThat(generalWord("과란", "두 나라 사이에 벌어진 전쟁(1950~1953).").isObscure()).isTrue();
+        // 기원후 두 자리 연도의 생몰년은 놓친다.
+        assertThat(generalWord("과로", "고대 로마의 황제(37~68).").isObscure()).isFalse();
+    }
 }

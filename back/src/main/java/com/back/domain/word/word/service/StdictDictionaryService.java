@@ -278,9 +278,10 @@ public class StdictDictionaryService implements DictionaryService {
             return Optional.empty();
         }
 
-        // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다. 전문어가 아니면 cat이 없다.
-        // 주의: cat은 API 명세의 응답 필드 표에는 있지만, 명세의 예시(일반어)에는 없고 실제 응답으로 확인하지 못했다.
-        // 검색 응답에 cat이 아예 오지 않는다면 전문어를 걸러 내지 못하고, 범주와 글자 수로만 쉬운 단어를 가린다.
+        // 범주(type)와 전문 분야(cat)는 쉬움 난이도의 봇이 쉬운 단어를 가려내는 데 쓴다.
+        // 주의: cat은 API 명세의 응답 필드 표에는 있지만 검색 응답에는 오지 않는다. (실제 서버에서 확인, WORD-73)
+        // sense에는 definition, link, type만 오고, 전문어("심근경색")와 인명도 type이 "일반어"다.
+        // 그래서 전문 분야는 늘 빈 문자열로 저장되고, 인명 따위는 뜻풀이로 가려낸다. (DictionaryEntry.isObscure)
         String category = sense.path("type").asString("");
         String specialty = sense.path("cat").asString("");
 

@@ -1,0 +1,116 @@
+// 회원 스크립트(server.js)에서 쓰는 API 설명. 코드 편집기의 자동완성과 오류 표시에만 쓴다.
+// 실제 구현은 resources/script/runtime.js. 그쪽 API 를 바꾸면 여기도 함께 바꿔야 한다.
+
+/** [x, y, z] */
+type Vec3 = number[];
+
+interface PartProps {
+  name?: string;
+  /** 블록 중심 [x, y, z] */
+  position?: Vec3;
+  /** 가로·높이·깊이 [x, y, z]. 0.1 이상 */
+  size?: Vec3;
+  /** '#rrggbb' */
+  color?: string;
+  /** 0 = 불투명, 1 = 안 보임 */
+  transparency?: number;
+  /** false 면 통과할 수 있다 (닿음 이벤트는 그대로 발생) */
+  canCollide?: boolean;
+  /** 블록 앞뒷면에 쓰는 글자. 80자까지, \n 으로 줄바꿈 */
+  text?: string;
+}
+
+/** 맵에 놓인 블록 */
+interface Part extends Required<PartProps> {
+  readonly id: string;
+  readonly kind: 'Part' | 'Spawn';
+  /** 아직 삭제되지 않았으면 true */
+  readonly alive: boolean;
+  /** 플레이어가 이 블록에 닿으면 실행 */
+  onTouched(fn: (player: Player, part: Part) => any): void;
+  /** 블록을 없앤다 */
+  destroy(): void;
+}
+
+/** 게임에 들어온 플레이어 */
+interface Player {
+  readonly id: string;
+  readonly name: string;
+  readonly online: boolean;
+  /** 현재 위치 [x, y, z] */
+  readonly position: Vec3;
+  /** 스폰 지점으로 되돌린다 */
+  respawn(): void;
+  /** 원하는 위치로 순간이동 */
+  teleport(position: Vec3): void;
+  /** 이 플레이어 화면에만 메시지를 보여 준다 */
+  message(text: any): void;
+  /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */
+  setStat(name: string, value: number | string): void;
+  getStat(name: string): any;
+}
+
+interface HttpOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  query?: Record<string, any>;
+  headers?: Record<string, string>;
+  /** 객체를 넣으면 JSON 으로 보낸다 */
+  body?: any;
+}
+
+interface HttpResponse {
+  /** HTTP 상태 코드. 예: 200 */
+  readonly status: number;
+  /** 상태 코드가 200~299 면 true */
+  readonly ok: boolean;
+  readonly headers: Record<string, string>;
+  readonly text: string;
+  json(): any;
+}
+
+/** 맵의 블록을 찾고 만든다 */
+declare const workspace: {
+  /** 이름이 같은 첫 블록. 없으면 null */
+  find(name: string): Part;
+  /** 이름이 같은 모든 블록 */
+  findAll(name: string): Part[];
+  /** 맵의 모든 블록 */
+  parts(): Part[];
+  /** 새 블록을 만든다 */
+  create(props: PartProps): Part;
+};
+
+/** 플레이어 입장·퇴장·채팅 */
+declare const players: {
+  onJoin(fn: (player: Player) => any): void;
+  onLeave(fn: (player: Player) => any): void;
+  onChat(fn: (player: Player, text: string) => any): void;
+  /** 지금 게임에 있는 모든 플레이어 */
+  all(): Player[];
+};
+
+/** 게임별 저장소. 서버를 껐다 켜도 남는다 */
+declare const datastore: {
+  /** 저장한 값. 없으면 undefined */
+  get(key: string): any;
+  set(key: string, value: any): void;
+};
+
+/** 외부 API 호출. 게임 설정의 허용 도메인만 부를 수 있다 */
+declare const http: {
+  /** 예: const res = await http.fetch('https://...', { query: { q: '사과' } }) */
+  fetch(url: string, options?: HttpOptions): Promise<HttpResponse>;
+  /** 비밀키 자리표시자. 실제 값은 플랫폼이 요청 직전에 채운다 */
+  secret(name: string): string;
+  hasSecret(name: string): boolean;
+};
+
+/** 몇 초 뒤에 한 번 실행. 돌려받은 함수를 부르면 취소된다 */
+declare function after(seconds: number, fn: () => any): () => void;
+/** 몇 초마다 반복 실행. 돌려받은 함수를 부르면 취소된다 */
+declare function every(seconds: number, fn: () => any): () => void;
+/** 모든 플레이어에게 메시지 */
+declare function broadcast(text: any): void;
+/** 테스트 플레이 콘솔에 출력 */
+declare function print(...args: any[]): void;
+declare const console: { log(...args: any[]): void; warn(...args: any[]): void; error(...args: any[]): void };

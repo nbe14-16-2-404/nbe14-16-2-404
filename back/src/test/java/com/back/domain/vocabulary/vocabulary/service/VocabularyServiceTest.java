@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
@@ -84,5 +85,33 @@ public class VocabularyServiceTest {
 
         assertThat(e).isNotNull();
         assertThat(e.getRsData().resultCode()).isEqualTo("409-2");
+    }
+
+    // WORD-70 회귀 방지: 검색어가 없으면 쿼리에 null이 아니라 빈 문자열이 가야 한다.
+    // CI는 H2라 PostgreSQL 오류(500)를 직접 재현할 수 없다. 대신 H2에서 null이 쿼리까지 가면 0건이 나오는 점을 이용해 막는다.
+    // (Repository의 default 메서드는 스파이가 아닌 원래 프록시에서 안쪽 쿼리를 불러, Mockito verify로는 확인할 수 없다)
+    @Test
+    @DisplayName("단어장 목록, 검색어가 null·빈 문자열·공백이면 전체를 돌려준다")
+    void t4() {
+        Member user1 = memberService.findByUsername("user1").get();
+        vocabularyService.add(user1, wordRepository.save(new Word("TEST-사과", "사과", "사과나무의 열매.", "명사")).getId());
+        vocabularyService.add(user1, wordRepository.save(new Word("TEST-과일", "과일", "먹을 수 있는 열매.", "명사")).getId());
+
+        for (String kw : java.util.Arrays.asList(null, "", "   ")) {
+            assertThat(vocabularyService.findPage(user1.getId(), null, kw, 1, 20).getTotalElements())
+                    .as("kw=[%s]", kw)
+                    .isEqualTo(2);
+        }
+
+    }
+
+    @Test
+    @DisplayName("단어장 목록, Repository를 kw=null로 직접 불러도 null이 쿼리까지 가지 않는다")
+    void t5() {
+        Member user1 = memberService.findByUsername("user1").get();
+        vocabularyService.add(user1, wordRepository.save(new Word("TEST-사과", "사과", "사과나무의 열매.", "명사")).getId());
+
+        assertThat(vocabularyRepository.findPage(user1.getId(), null, null, PageRequest.of(0, 20)).getTotalElements())
+                .isEqualTo(1);
     }
 }
