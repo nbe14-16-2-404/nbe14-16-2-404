@@ -4,6 +4,7 @@ import com.back.domain.word.word.dto.DictionaryEntry;
 import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
 import com.back.global.exception.ServiceException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.RequestMatcher;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
@@ -67,6 +69,16 @@ public class StdictDictionaryServiceTest {
         server = MockRestServiceServer.bindTo(builder).build();
         restClient = builder.build();
         dictionaryService = new StdictDictionaryService(restClient, API_KEY, wordRepository, objectMapper);
+    }
+
+    /**
+     * 트랜잭션 없이 도는 테스트(병렬 조회)가 저장한 단어를 지운다.
+     * 그 테스트들은 롤백되지 않아서, 지우지 않으면 다른 테스트에 단어가 남는다.
+     * 트랜잭션 안에서 도는 테스트에서는 이 삭제도 함께 롤백되므로 영향이 없다.
+     */
+    @AfterEach
+    void deleteWordsSavedWithoutTransaction() {
+        wordRepository.deleteAll(wordRepository.findByDictionaryCodeIn(List.of("990001", "990002", "990003", "990004")));
     }
 
     /**
@@ -558,6 +570,8 @@ public class StdictDictionaryServiceTest {
 
     @Test
     @DisplayName("findNounsStartingWithAny - 글자가 둘이면 글자마다 실행기에 맡기고, 결과는 글자 순서대로 이어 붙인다")
+    // 트랜잭션 안에서는 동시에 찾지 않으므로(차례로 찾음), 이 테스트는 실제 단어 제출처럼 트랜잭션 밖에서 돌린다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void t23() {
         // 실제 동시 실행 대신, 실행기에 몇 번 맡겼는지 센 뒤 같은 스레드에서 실행한다.
         // 다른 스레드에서 저장하면 테스트 트랜잭션 밖이라 롤백되지 않고 다른 테스트에 단어가 남는다.
@@ -594,6 +608,7 @@ public class StdictDictionaryServiceTest {
 
     @Test
     @DisplayName("findNounsStartingWithAny - 한 글자라도 사전 API가 실패하면 감싼 예외가 아니라 503-1을 그대로 던진다")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED) // 동시에 찾는 경로(join)를 타게 트랜잭션 밖에서 돌린다
     void t25() {
         server.expect(ExpectedCount.once(), method(HttpMethod.GET)).andRespond(withServerError());
         server.expect(ExpectedCount.manyTimes(), method(HttpMethod.GET))
@@ -607,6 +622,7 @@ public class StdictDictionaryServiceTest {
 
     @Test
     @DisplayName("실행기가 닫혀 있으면(서버 종료 중) 글자별 검색은 부른 스레드에서 하고, 무작위 쪽은 건너뛴다")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED) // 동시에 찾는 경로(실행기에 맡기기)를 타게 트랜잭션 밖에서 돌린다
     void t26() {
         Executor closed = task -> {
             throw new RejectedExecutionException("닫힌 실행기");
@@ -624,6 +640,24 @@ public class StdictDictionaryServiceTest {
 
         // 무작위 쪽: 없어도 되는 작업이라 요청을 실패시키지 않고 첫 쪽만 돌려준다. (무작위 쪽 요청이 나가면 verify가 실패한다)
         assertThat(closing.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).containsExactly("늑대");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWithAny - 트랜잭션 안에서 불리면 실행기에 맡기지 않고 차례로 찾는다")
+    void t27() {
+        // 이 클래스의 테스트는 기본으로 트랜잭션 안에서 돈다. (클래스의 @Transactional)
+        AtomicInteger submitted = new AtomicInteger();
+        StdictDictionaryService parallel = new StdictDictionaryService(restClient, API_KEY, wordRepository, objectMapper, task -> {
+            submitted.incrementAndGet();
+            task.run();
+        });
+        expectRyeokAndYeokFirstPages();
+
+        assertThat(parallel.findNounsStartingWithAny(List.of('력', '역'))).extracting(DictionaryEntry::name)
+                .containsExactly("력사", "역사");
+        // 다른 스레드에 맡기면 부른 쪽 트랜잭션 밖에서 저장돼, 부른 쪽이 롤백돼도 단어가 남는다.
+        assertThat(submitted).hasValue(0);
         server.verify();
     }
 }

@@ -233,15 +233,17 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
      * 여러 글자로 시작하는 명사를 한꺼번에 찾는다. 글자가 둘 이상이면 글자마다 다른 스레드에서 동시에 찾는다.
      * 두음법칙으로 시작 글자가 둘이 되는 경우(예: "력"·"역") 첫 쪽 검색 두 번(각 약 1초)을 차례로 기다리지 않으려는 것이다. (WORD-72)
      * <p>
-     * 트랜잭션 밖에서 불러야 한다. 다른 스레드는 부른 쪽의 트랜잭션에 참여하지 않아, 아직 커밋하지 않은 데이터를 보지 못한다.
-     * (단어 제출은 사전 조회를 트랜잭션 밖에서 한다. WORD-59)
+     * 트랜잭션 안에서 불리면 동시에 하지 않고 차례로 찾는다. 다른 스레드는 부른 쪽의 트랜잭션에 참여하지 않아,
+     * 아직 커밋하지 않은 데이터를 보지 못하고 부른 쪽이 롤백돼도 다른 스레드가 저장한 단어는 남기 때문이다.
+     * (단어 제출은 사전 조회를 트랜잭션 밖에서 하므로 동시에 찾는다. WORD-59)
      *
      * @throws ServiceException 어느 한 글자라도 사전 API에 연결할 수 없으면 503-1
      */
     @Override
     public List<DictionaryEntry> findNounsStartingWithAny(List<Character> firstChars) {
         // 한 글자면 스레드를 옮길 이유가 없다. 대부분의 글자가 여기에 해당한다.
-        if (firstChars.size() <= 1) {
+        // 트랜잭션 안이면 차례로 찾는다. "트랜잭션 밖에서 불러야 한다"를 주석이 아니라 코드로 지키려는 것이다. (PR #90 리뷰)
+        if (firstChars.size() <= 1 || TransactionSynchronizationManager.isActualTransactionActive()) {
             return DictionaryService.super.findNounsStartingWithAny(firstChars);
         }
 
@@ -250,6 +252,9 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
                 .map(firstChar -> supplyInBackground(firstChar))
                 .toList();
 
+        // 한 글자가 실패해도 다른 글자의 작업은 멈추지 않고 끝까지 돌아 저장까지 한다. 일부러 그대로 둔다.
+        // 사전 장애 때 하루 한도를 한 번 더 쓸 수 있지만(차례로 부를 때는 앞 글자가 실패하면 뒤 글자를 부르지 않았다),
+        // 이미 출발한 HTTP 요청은 취소해도 멈추지 않고, 성공한 글자의 단어는 다음 요청의 후보로 쓰인다.
         try {
             // join은 그 글자의 결과가 올 때까지 기다린다. 둘 다 이미 달리고 있어서 걸리는 시간은 더 느린 하나만큼이다.
             return futures.stream()
