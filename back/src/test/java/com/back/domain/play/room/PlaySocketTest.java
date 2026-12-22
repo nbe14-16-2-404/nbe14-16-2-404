@@ -1,0 +1,312 @@
+package com.back.domain.play.room;
+
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.datastore.DataStoreService;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppService;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mockingDetails;
+
+// 실제 서버를 띄우고 웹소켓으로 접속한다. 방은 다른 스레드에서 돌고 DB도 커밋돼야 하므로
+// @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class PlaySocketTest {
+    @Value("${local.server.port}")
+    int port;
+
+    @Autowired
+    GameAppService gameAppService;
+    @Autowired
+    MemberService memberService;
+    @Autowired
+    RoomManager roomManager;
+    /** 저장소를 연 횟수와 돌려준 횟수를 세려고 진짜 빈을 감싼다 (동작은 그대로) */
+    @MockitoSpyBean
+    DataStoreService dataStoreService;
+    @Autowired
+    ObjectMapper mapper;
+    @Autowired
+    EntityManager entityManager;
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    Member owner;
+    /** 테스트마다 새로 만드는, 발행까지 끝난 게임 */
+    long gameId;
+    final List<Long> createdGameIds = new ArrayList<>();
+    // t9에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
+    final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
+
+    @BeforeEach
+    void setUp() {
+        owner = memberService.findByUsername("user1").get();
+        gameId = createGame(true);
+    }
+
+    @AfterEach
+    void tearDown() {
+        for (WebSocketSession s : sessions) {
+            try {
+                s.close();
+            } catch (Exception ignored) {
+            }
+        }
+        // 방이 모두 닫히고 저장소를 돌려준 뒤에 지워야 남은 저장이 지운 게임에 다시 쓰이지 않는다
+        waitUntil(() -> roomManager.roomCount() == 0);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (Long id : createdGameIds) {
+                entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("발행된 게임에 접속하면 방에 들어가 init 메시지로 게임 정보와 맵을 받는다")
+    void t1() throws Exception {
+        Client client = connect("/ws/play?game=" + gameId + "&name=하준");
+
+        JsonNode init = client.next("init");
+        assertThat(init.path("title").asString()).isEqualTo("방 테스트");
+        assertThat(init.path("draft").asBoolean()).isFalse();
+        assertThat(init.path("parts").size()).isEqualTo(2); // 템플릿 맵: 바닥판 + 스폰 지점
+        assertThat(init.path("players").size()).isEqualTo(1);
+        assertThat(init.path("players").get(0).path("name").asString()).isEqualTo("하준");
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("서버 스크립트가 실행된다: 템플릿 스크립트가 들어온 사람에게 인사 메시지를 보낸다")
+    void t2() throws Exception {
+        Client client = connect("/ws/play?game=" + gameId + "&name=하준");
+
+        JsonNode msg = client.next("msg");
+        assertThat(msg.path("text").asString()).isEqualTo("어서 오세요, 하준님!");
+    }
+
+    @Test
+    @DisplayName("같은 게임에 두 명이 들어오면 같은 방에서 서로를 보고, 모두 나가면 방이 닫힌다")
+    void t3() throws Exception {
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        JsonNode initB = b.next("init");
+
+        assertThat(initB.path("players").size()).isEqualTo(2);
+        assertThat(a.next("join").path("player").path("name").asString()).isEqualTo("민재");
+        assertThat(roomManager.roomCount()).isEqualTo(1);
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(2);
+
+        a.session.close();
+        b.session.close();
+        waitUntil(() -> roomManager.roomCount() == 0);
+        assertThat(roomManager.playerCount(gameId)).isZero();
+    }
+
+    @Test
+    @DisplayName("다시 발행하면 다음 입장부터 새 버전 방이 열리고, 옛 버전 방은 그대로 남는다")
+    void t4() throws Exception {
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+
+        gameAppService.publish(owner, gameId);
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        JsonNode initB = b.next("init");
+
+        assertThat(initB.path("players").size()).isEqualTo(1); // 하준은 옛 버전 방에 있다
+        assertThat(roomManager.roomCount()).isEqualTo(2);
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("발행 전 게임이나 없는 게임에 접속하면 연결이 닫힌다")
+    void t5() throws Exception {
+        long draftOnly = createGame(false);
+
+        assertThat(connect("/ws/play?game=" + draftOnly).closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+        assertThat(connect("/ws/play?game=999999").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+        assertThat(roomManager.roomCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("테스트 플레이(초안) 방은 주인 확인이 생기기 전(WORD-88)까지 열지 않는다")
+    void t6() throws Exception {
+        assertThat(connect("/ws/play?game=" + gameId + "&draft=1").closed()).isEqualTo(PlaySocketHandler.DRAFT_NOT_SUPPORTED);
+    }
+
+    @Test
+    @DisplayName("game 파라미터가 없으면 연결이 닫힌다")
+    void t7() throws Exception {
+        assertThat(connect("/ws/play").closed().getCode()).isEqualTo(CloseStatus.BAD_DATA.getCode());
+    }
+
+    @Test
+    @DisplayName("이름의 제어 문자와 꺾쇠는 지우고 16자로 자르며, 비어 있으면 임시 이름을 준다")
+    void t8() {
+        assertThat(PlaySocketHandler.cleanName("<b>하준</b>")).isEqualTo("b하준/b");
+        assertThat(PlaySocketHandler.cleanName("가".repeat(20))).hasSize(16);
+        assertThat(PlaySocketHandler.cleanName("  ")).startsWith("Player");
+        assertThat(PlaySocketHandler.cleanName(null)).startsWith("Player");
+        assertThat(PlaySocketHandler.cleanName("%zz")).isEqualTo("%zz"); // 잘못된 인코딩은 서버 오류가 아니라 그대로 쓴다
+    }
+
+    @Test
+    @DisplayName("스크립트의 단어장 저장 결과가 방으로 돌아온다: 게스트는 저장할 수 없다")
+    void t12() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin(async (p) => {
+                  const res = await p.saveToVocabulary('사과');
+                  p.message('저장 ' + res.ok + ' / ' + res.reason);
+                });
+                """;
+        long id = gameAppService.create(owner, "단어장 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(connect("/ws/play?game=" + id).next("msg").path("text").asString())
+                .isEqualTo("저장 false / 로그인한 플레이어만 단어장에 저장할 수 있습니다");
+    }
+
+    @Test
+    @DisplayName("여러 명이 동시에 들어왔다 모두 나가면, 저장소를 연 횟수만큼 돌려준다 (열린 저장소가 남지 않는다)")
+    void t9() throws Exception {
+        List<CompletableFuture<Client>> joins = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            int n = i;
+            joins.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return connect("/ws/play?game=" + gameId + "&name=p" + n);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }));
+        }
+        for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
+
+        assertThat(roomManager.roomCount()).isEqualTo(1);
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(5);
+
+        for (CompletableFuture<Client> join : joins) join.get().session.close();
+        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> calls("close") == calls("open"));
+        assertThat(calls("open")).isPositive();
+    }
+
+    @Test
+    @DisplayName("다시 발행해 옛 버전 방이 닫혀도, 새 버전 방이 쓰는 저장소는 계속 열려 있다")
+    void t10() throws Exception {
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        gameAppService.publish(owner, gameId);
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+
+        a.session.close();
+        waitUntil(() -> roomManager.roomCount() == 1);
+        waitUntil(() -> calls("close") == 1);
+        assertThat(calls("open")).isEqualTo(2);
+
+        b.session.close();
+        waitUntil(() -> calls("close") == 2);
+    }
+
+    /** 이 테스트의 게임에 대해 DataStoreService의 open/close가 불린 횟수 */
+    long calls(String method) {
+        return mockingDetails(dataStoreService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals(method))
+                .filter(i -> Long.valueOf(gameId).equals(i.getArguments()[0]))
+                .count();
+    }
+
+    long createGame(boolean publish) {
+        long id = gameAppService.create(owner, "방 테스트", "", Place.template("3d")).getId();
+        createdGameIds.add(id);
+        if (publish) gameAppService.publish(owner, id);
+        return id;
+    }
+
+    Client connect(String path) throws Exception {
+        Client client = new Client();
+        client.session = new StandardWebSocketClient()
+                .execute(client, "ws://localhost:" + port + path)
+                .get(5, TimeUnit.SECONDS);
+        sessions.add(client.session);
+        return client;
+    }
+
+    static void waitUntil(BooleanSupplier condition) {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!condition.getAsBoolean()) {
+            if (System.currentTimeMillis() > deadline) throw new AssertionError("5초 안에 조건이 맞지 않았습니다");
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /** 받은 메시지를 쌓아 두고, 원하는 종류(t)가 올 때까지 기다려 꺼내는 테스트용 접속 */
+    class Client extends TextWebSocketHandler {
+        WebSocketSession session;
+        final BlockingQueue<JsonNode> messages = new LinkedBlockingQueue<>();
+        final CompletableFuture<CloseStatus> closeStatus = new CompletableFuture<>();
+
+        @Override
+        protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+            messages.add(mapper.readTree(message.getPayload()));
+        }
+
+        @Override
+        public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+            closeStatus.complete(status);
+        }
+
+        /** 방은 초당 20번 상태를 보내므로, 다른 종류는 건너뛰고 원하는 종류만 기다린다. */
+        JsonNode next(String type) throws InterruptedException {
+            long deadline = System.currentTimeMillis() + 5000;
+            while (System.currentTimeMillis() < deadline) {
+                JsonNode m = messages.poll(100, TimeUnit.MILLISECONDS);
+                if (m != null && type.equals(m.path("t").asString())) return m;
+            }
+            throw new AssertionError("5초 안에 '" + type + "' 메시지가 오지 않았습니다");
+        }
+
+        CloseStatus closed() throws Exception {
+            return closeStatus.get(5, TimeUnit.SECONDS);
+        }
+    }
+}

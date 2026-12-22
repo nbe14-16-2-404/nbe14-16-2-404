@@ -7,8 +7,8 @@
     <script type="importmap">
       {
         "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+          "three": "./lib/three/three.module.js",
+          "three/addons/": "./lib/three/addons/"
         }
       }
     </script>
@@ -145,7 +145,13 @@
             pattern="[A-Z][A-Z0-9_]{0,39}"
             required
           />
-          <input name="secretValue" type="password" placeholder="값" required />
+          <input
+            name="secretValue"
+            type="password"
+            autocomplete="new-password"
+            placeholder="값"
+            required
+          />
           <button class="btn small">저장</button>
         </form>
       </div>
@@ -211,7 +217,16 @@ print(...)  // 테스트 플레이 콘솔에 출력</pre>
       </div>
     </section>
 
+    <script>
+      // editor.js 나 그 안에서 불러오는 파일을 하나라도 못 받으면 editor.js 는 한 줄도 실행되지 않는다. 그때 빈 화면 대신 안내한다
+      function showLoadError() {
+        document.getElementById("blocked-msg").textContent =
+          "에디터를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.";
+        document.getElementById("blocked-login").hidden = true;
+        document.getElementById("blocked").hidden = false;
+      }
+    </script>
     <script type="module" src="./editor-layout.js"></script>
-    <script type="module" src="./editor.js"></script>
+    <script type="module" src="./editor.js" onerror="showLoadError()"></script>
   </body>
 </html>
