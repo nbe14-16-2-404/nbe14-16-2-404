@@ -2,6 +2,8 @@ package com.back.domain.play.script;
 
 import com.back.standard.util.Chosung;
 import com.back.standard.util.DueumRule;
+import java.util.HashMap;
+import java.util.Map;
 import org.graalvm.polyglot.HostAccess;
 
 /**
@@ -61,12 +63,20 @@ public final class HostApi {
          * 플레이어 화면에 플랫폼의 구매 확인 창을 띄운다. 여기서 코인을 빼면 안 된다. 결제는 사용자가 창에서 직접 눌러야 한다.
          * 구매가 끝나면 "purchase" 이벤트({playerId, code})를 보낸다. 이미 가진 상품은 "join" 이벤트의 owned(코드 배열)로 알려준다.
          *
+         * runtime.js 의 검사는 스크립트가 내장 기능을 바꿔 피할 수 있다. 방에 있는 플레이어인지, 등록된 상품인지,
+         * 이미 가졌는지를 구현하는 쪽에서도 확인해야 한다.
+         *
          * @return 창을 띄웠으면 null, 아니면 이유 (예: 게스트)
          */
         String promptPurchase(String playerId, String code);
     }
 
+    /** 닿을 때마다 부르는 스크립트가 구매 창으로 화면을 도배하지 못하게 한다 */
+    private static final long PROMPT_GAP_NANOS = 3_000_000_000L;
+
     private final Target target;
+    /** 플레이어 번호 → 마지막으로 구매 창을 띄운 시각 */
+    private final Map<String, Long> lastPromptAt = new HashMap<>();
 
     public HostApi(Target target) {
         this.target = target;
@@ -164,7 +174,12 @@ public final class HostApi {
 
     @HostAccess.Export
     public String promptPurchase(String playerId, String code) {
-        return target.promptPurchase(playerId, code);
+        long now = System.nanoTime();
+        Long last = lastPromptAt.get(playerId);
+        if (last != null && now - last < PROMPT_GAP_NANOS) return "구매 창을 너무 자주 띄웠습니다";
+        String error = target.promptPurchase(playerId, code);
+        if (error == null) lastPromptAt.put(playerId, now);
+        return error;
     }
 
     // ---------- 한국어 ----------

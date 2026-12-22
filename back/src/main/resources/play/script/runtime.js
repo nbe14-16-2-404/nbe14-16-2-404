@@ -253,8 +253,7 @@
 
   // ---------- 상품 판매 ----------
   // 스크립트는 "확인 창을 띄워 달라"고만 할 수 있다. 사용자 몰래 코인을 쓰지 못하게, 결제하는 API 는 아예 만들지 않는다.
-  const PROMPT_GAP_MS = 3000; // 닿을 때마다 부르는 스크립트가 창으로 화면을 도배하지 못하게
-  const lastPrompt = new Map(); // 플레이어 id -> 마지막으로 창을 띄운 시각
+  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 HostApi 에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
   const market = Object.freeze({
     /** 구매 확인 창을 띄운다. { ok, reason } 을 돌려준다. ok 는 "창을 띄웠다"는 뜻이지 "샀다"가 아니다 */
     prompt(player, code) {
@@ -263,11 +262,8 @@
       const fail = (reason) => Object.freeze({ ok: false, reason });
       if (!player.online) return fail('이미 나간 플레이어입니다');
       if (player.owns(code)) return fail('이미 가진 상품입니다');
-      const now = Date.now();
-      if (now - (lastPrompt.get(player.id) || 0) < PROMPT_GAP_MS) return fail('구매 창을 너무 자주 띄웠습니다');
       const err = host.promptPurchase(player.id, code);
       if (err) return fail(err);
-      lastPrompt.set(player.id, now);
       return Object.freeze({ ok: true });
     },
   });
@@ -383,7 +379,6 @@
         playerObjs.delete(e.id);
         playerStats.delete(e.id);
         playerOwned.delete(e.id);
-        lastPrompt.delete(e.id);
         break;
       }
       case 'touch': {

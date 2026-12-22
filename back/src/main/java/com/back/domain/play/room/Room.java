@@ -533,7 +533,7 @@ public class Room implements HostApi.Target {
         return null;
     }
 
-    /** 상품(WORD-113)이 아직 없다. false 면 스크립트가 "준비 중"으로 안내한다. */
+    /** 상품(WORD-113)이 아직 없어 모두 false 다. 그래서 market.prompt 는 "등록되지 않은 상품"이라고 알린다. */
     @Override
     public boolean hasProduct(String code) {
         return false;
