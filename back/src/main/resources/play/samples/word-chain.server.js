@@ -9,7 +9,8 @@
 //  - every / after    : 차례 시간 재기, 봇 차례
 //  - datastore        : 누적 승수 저장
 //
-// 사전 키가 없으면 단어 검사 없이(한글 2글자 이상이면 통과) 진행하고, 봇은 아래 내장 단어 목록을 쓴다.
+// 표준국어대사전으로 단어를 검사하려면 에디터 오른쪽 "비밀키"에 STDICT_KEY 라는 이름으로 사전 API 키를 저장한다.
+// 키가 없으면 단어 검사 없이(한글 2글자 이상이면 통과) 진행하고, 봇은 아래 내장 단어 목록을 쓴다.
 
 const TURN_SEC = 15;
 const DICT_URL = 'https://kdict.korean.go.kr/standard/api/search.do';
