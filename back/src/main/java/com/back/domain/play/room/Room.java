@@ -6,6 +6,7 @@ import com.back.domain.play.game.place.Place;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.script.HostApi;
 import com.back.domain.play.script.ServerScript;
+import com.back.domain.play.vocabulary.PlayVocabularyService;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -59,6 +60,8 @@ public class Room implements HostApi.Target {
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_PENDING_FETCHES = 10;
+    /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
+    static final int MAX_PENDING_SAVES = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
 
     final String key;
@@ -73,7 +76,14 @@ public class Room implements HostApi.Target {
     private final ScheduledExecutorService loop;
     private final HttpGateway gateway;
     private final HttpGateway.Grant grant;
+    private final PlayVocabularyService vocabularyService;
     private int pendingFetches;
+    private int pendingSaves;
+    /**
+     * 플레이어 번호 → 회원 번호. 게스트는 넣지 않는다. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
+     * 지금은 누구인지 몰라 비어 있고, 입장권(WORD-88)이 생기면 들어올 때 채운다
+     */
+    private final Map<String, Long> memberIds = new HashMap<>();
 
     private final Map<String, Part> parts = new LinkedHashMap<>();
     private final Map<String, PlayerState> players = new LinkedHashMap<>();
@@ -97,7 +107,8 @@ public class Room implements HostApi.Target {
     int seats;
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
-         ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant) {
+         ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
+         PlayVocabularyService vocabularyService) {
         this.key = key;
         this.title = title;
         this.draft = draft;
@@ -109,6 +120,7 @@ public class Room implements HostApi.Target {
         this.scriptCode = place.script;
         this.gateway = gateway;
         this.grant = grant;
+        this.vocabularyService = vocabularyService;
         for (Part p : place.parts) parts.put(p.id, p.copy());
         this.loop = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "room-" + key);
@@ -493,6 +505,26 @@ public class Room implements HostApi.Target {
                     if (result.error() != null) e.put("error", result.error());
                     else e.put("response", result.responseJson());
                     dispatch("fetch", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+        return null;
+    }
+
+    /** 사전 조회와 DB 저장은 다른 스레드에서 하고, 결과만 방 루프에 넣는다. (fetch 와 같은 방식) */
+    @Override
+    public String saveToVocabulary(int requestId, String playerId, String word) {
+        if (pendingSaves >= MAX_PENDING_SAVES) return "동시에 저장할 수 있는 단어 수(" + MAX_PENDING_SAVES + ")를 넘었습니다";
+        pendingSaves++;
+        vocabularyService.save(grant.gameId(), memberIds.get(playerId), word, error -> {
+            try {
+                loop.execute(() -> {
+                    pendingSaves--;
+                    ObjectNode e = mapper.createObjectNode().put("id", requestId);
+                    if (error != null) e.put("error", error);
+                    dispatch("vocabulary", e);
                 });
             } catch (RejectedExecutionException ignored) {
                 // 그 사이 방이 닫힘

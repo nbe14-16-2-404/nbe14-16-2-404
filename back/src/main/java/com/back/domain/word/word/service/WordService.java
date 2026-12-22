@@ -12,6 +12,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
+
 /**
  * Word 엔티티를 찾고 저장하는 서비스.
  * 사전 조회(DictionaryService)는 "사전에 있는가"만 답하고, 그 결과를 DB의 Word로 바꾸는 일은 여기서 한다.
@@ -71,6 +73,29 @@ public class WordService {
         }
 
         return wordRepository.search(kw, pageable);
+    }
+
+    /**
+     * 단어가 사전에 있는 명사면 DB의 Word로 돌려준다. (DB에 없으면 저장한다)
+     * 사전 조회가 외부 HTTP 호출이라 트랜잭션 밖에서 부른다. 사전 장애면 503-1.
+     *
+     * @param name 찾을 단어. 앞뒤 공백을 지운 값을 넘긴다.
+     */
+    public Optional<Word> findNoun(String name) {
+        // 끝말잇기 단어가 될 수 없는 입력은 사전 호출을 아끼려고 먼저 거른다. (search와 같은 기준)
+        if (!canBeNoun(name)) return Optional.empty();
+
+        return dictionaryService.findNoun(name).map(this::findOrCreate);
+    }
+
+    /** 끝말잇기 단어가 될 수 있는 모양인지(두 글자 이상의 한글). 아니면 사전을 부를 필요도 없다. */
+    public static boolean canBeNoun(String name) {
+        return name.length() >= WordRuleValidator.MIN_LENGTH && WordRuleValidator.isHangulSyllables(name);
+    }
+
+    /** DB에 이미 저장된 단어를 찾는다. 사전 API는 부르지 않는다. */
+    public Optional<Word> findSaved(String name) {
+        return wordRepository.findFirstByNameOrderByIdAsc(name);
     }
 
     /**

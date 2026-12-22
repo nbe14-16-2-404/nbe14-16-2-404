@@ -8,6 +8,7 @@ import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.secret.GameSecretService;
+import com.back.domain.play.vocabulary.PlayVocabularyService;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.ObjectMapper;
@@ -40,14 +41,16 @@ public class RoomManager {
     private final DataStoreService dataStoreService;
     private final HttpGateway gateway;
     private final ObjectMapper mapper;
+    private final PlayVocabularyService vocabularyService;
 
     public RoomManager(GameAppService gameAppService, GameSecretService gameSecretService, DataStoreService dataStoreService,
-                       HttpGateway gateway, ObjectMapper mapper) {
+                       HttpGateway gateway, ObjectMapper mapper, PlayVocabularyService vocabularyService) {
         this.gameAppService = gameAppService;
         this.gameSecretService = gameSecretService;
         this.dataStoreService = dataStoreService;
         this.gateway = gateway;
         this.mapper = mapper;
+        this.vocabularyService = vocabularyService;
     }
 
     /**
@@ -87,7 +90,7 @@ public class RoomManager {
             Room room;
             try {
                 room = new Room(key, gameApp.getTitle(), false, place, this,
-                        () -> onClosed(holder[0], gameAppId), mapper, store, gateway, grant);
+                        () -> onClosed(holder[0], gameAppId), mapper, store, gateway, grant, vocabularyService);
             } catch (RuntimeException e) {
                 // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
                 dataStoreService.close(gameAppId, DataStoreScope.LIVE);
