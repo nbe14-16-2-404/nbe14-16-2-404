@@ -23,12 +23,15 @@ import java.util.Map;
 /**
  * 게임 서버(방)를 필요할 때 만들고, 아무도 없으면 닫는다. 로블록스의 서버 배정을 아주 단순하게 줄인 것.
  * <p>
- * 방 키는 "{게임 id}:v{발행 버전}"이다. 같은 버전을 플레이하는 사람은 모두 같은 방에 들어간다.
- * 새로 발행하면 다음 입장부터 새 방이 열리고, 옛 버전 방은 마지막 사람이 나가면 닫힌다.
+ * 한 게임 버전에 방을 여러 개 둔다. 방 키는 "{게임 id}:v{발행 버전}:{방 번호}"이다.
+ * 들어올 때 같은 버전에서 빈자리가 있는 방 중 가장 많이 찬 방에 넣고, 빈자리가 없으면 새 방을 연다.
+ * 방 인원은 게임의 maxPlayers(기본 12명)까지다. 방마다 맵·플레이어·스크립트는 따로이고,
+ * 게임 저장소(DataStore)는 같은 게임의 방끼리 함께 쓴다.
+ * <p>
+ * 새로 발행하면 다음 입장부터 새 버전 방에 들어가고, 옛 버전 방은 마지막 사람이 나가면 닫힌다.
  * <p>
  * 지금은 발행된 게임만 연다. 테스트 플레이(초안) 방은 들어오는 사람이 게임 주인인지 확인해야 해서,
- * 로그인 확인이 생기는 WORD-88(웹소켓 입장권)에서 연다.
- * 게임당 방 여러 개(WORD-104)와 인원·방 수 상한(WORD-105)도 아직 없다.
+ * 로그인 확인이 생기는 WORD-88(웹소켓 입장권)에서 연다. 전체 방 수 상한(WORD-105)도 아직 없다.
  */
 @Component
 public class RoomManager {
@@ -38,6 +41,8 @@ public class RoomManager {
     private final Map<String, Room> rooms = new HashMap<>();
     /** 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다 */
     private int hideCount;
+    /** 방 번호. 락 안에서만 올린다. 서버가 켜져 있는 동안 같은 번호를 다시 쓰지 않는다 */
+    private long roomSeq;
     private final GameAppService gameAppService;
     private final GameSecretService gameSecretService;
     private final DataStoreService dataStoreService;
@@ -54,7 +59,7 @@ public class RoomManager {
     }
 
     /**
-     * 발행된 게임의 방에 들어간다. 그 버전의 방이 없으면 새로 연다.
+     * 발행된 게임의 방에 들어간다. 그 버전에 빈자리가 있는 방이 없으면 새로 연다.
      *
      * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나, 비공개 처리된 게임
      */
@@ -74,11 +79,12 @@ public class RoomManager {
         // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
         GameApp gameApp = gameAppService.findPublished(gameAppId);
         int version = gameApp.getPublishedVersion();
-        String key = gameAppId + ":v" + version;
+        String keyPrefix = gameAppId + ":v" + version + ":";
+        int maxPlayers = gameApp.getMaxPlayers();
 
         synchronized (this) {
-            Room room = rooms.get(key);
-            if (room != null && !room.closed) return enter(room, session, name);
+            Room room = findVacantRoom(keyPrefix, maxPlayers);
+            if (room != null) return enter(room, session, name);
         }
 
         // 방을 새로 연다. 맵·비밀키·저장소도 DB를 읽으므로 락 밖에서 준비한다.
@@ -93,13 +99,14 @@ public class RoomManager {
                 dataStoreService.close(gameAppId, DataStoreScope.LIVE);
                 return null;
             }
-            // 준비하는 사이 다른 사람이 같은 방을 먼저 열었으면 그 방에 들어가고, 받아 온 저장소는 돌려준다.
-            Room existing = rooms.get(key);
-            if (existing != null && !existing.closed) {
+            // 준비하는 사이 다른 사람이 연 방에 빈자리가 생겼으면 그 방에 들어가고, 받아 온 저장소는 돌려준다.
+            Room existing = findVacantRoom(keyPrefix, maxPlayers);
+            if (existing != null) {
                 dataStoreService.close(gameAppId, DataStoreScope.LIVE);
                 return enter(existing, session, name);
             }
 
+            String key = keyPrefix + (++roomSeq);
             Room[] holder = new Room[1];
             Room room;
             try {
@@ -116,14 +123,29 @@ public class RoomManager {
         }
     }
 
-    /** 목록 화면의 "플레이 중인 인원"용. 대략적인 값이면 충분하다. */
+    /** 목록 화면의 "플레이 중인 인원"용. 들어오는 중인 사람도 센다. 그 게임의 모든 버전, 모든 방을 더한다. */
     public synchronized int playerCount(long gameAppId) {
         String prefix = gameAppId + ":v";
         int count = 0;
         for (Map.Entry<String, Room> e : rooms.entrySet()) {
-            if (e.getKey().startsWith(prefix)) count += e.getValue().playerCount();
+            if (e.getKey().startsWith(prefix)) count += e.getValue().seats;
         }
         return count;
+    }
+
+    /** 그 게임의 방 수. 테스트에서 방이 몇 개 열렸는지 본다. */
+    public synchronized int roomCount(long gameAppId) {
+        String prefix = gameAppId + ":v";
+        return (int) rooms.keySet().stream().filter(key -> key.startsWith(prefix)).count();
+    }
+
+    /** 그 게임의 방마다 인원(들어오는 중인 사람 포함). 테스트에서 어느 방도 상한을 넘지 않는지 본다. */
+    synchronized List<Integer> seatsByRoom(long gameAppId) {
+        String prefix = gameAppId + ":v";
+        return rooms.entrySet().stream()
+                .filter(e -> e.getKey().startsWith(prefix))
+                .map(e -> e.getValue().seats)
+                .toList();
     }
 
     /** 지금 열려 있는 방 수. 테스트와 상한(WORD-105)에서 쓴다. */
@@ -131,9 +153,28 @@ public class RoomManager {
         return rooms.size();
     }
 
-    /** 락 안에서만 부른다. pendingJoins 를 먼저 올려야, 입장 처리 전에 방이 빈 줄 알고 닫히지 않는다. */
+    /**
+     * 락 안에서만 부른다. 같은 버전의 방 중 빈자리가 있는 방을 고른다. 없으면 null
+     * <p>
+     * 가장 많이 찬 방을 고른다. 사람이 한 방에 모여야 같이 놀 수 있고, 반쯤 빈 방이 여러 개 생기지 않는다.
+     */
+    private Room findVacantRoom(String keyPrefix, int maxPlayers) {
+        Room best = null;
+        for (Map.Entry<String, Room> e : rooms.entrySet()) {
+            Room room = e.getValue();
+            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.seats >= maxPlayers) continue;
+            if (best == null || room.seats > best.seats) best = room;
+        }
+        return best;
+    }
+
+    /**
+     * 락 안에서만 부른다. pendingJoins 를 먼저 올려야, 입장 처리 전에 방이 빈 줄 알고 닫히지 않는다.
+     * 자리(seats)도 여기서 바로 잡아야, 동시에 여러 명이 와도 방 인원 상한을 넘지 않는다.
+     */
     private Room enter(Room room, WebSocketSession session, String name) {
         room.pendingJoins++;
+        room.seats++;
         room.enqueueJoin(session, name);
         return room;
     }

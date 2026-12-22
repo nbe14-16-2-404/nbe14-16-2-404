@@ -100,6 +100,8 @@ public class Room implements HostApi.Target {
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
     int pendingJoins;
     boolean closed;
+    /** 이 방의 자리 수. 들어오는 중인 사람(pendingJoins)과 들어온 사람을 함께 센다. RoomManager 의 락 안에서만 읽고 쓴다 */
+    int seats;
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
          ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant) {
@@ -122,10 +124,6 @@ public class Room implements HostApi.Target {
         });
         loop.execute(() -> script = new ServerScript(scriptCode, mapper.writeValueAsString(parts.values()), this));
         loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
-    }
-
-    int playerCount() {
-        return players.size(); // 대략적인 값이면 충분 (목록 화면 표시용)
     }
 
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
@@ -151,6 +149,10 @@ public class Room implements HostApi.Target {
 
     private void join(WebSocketSession raw, String name) {
         if (!raw.isOpen()) {
+            // 들어오기 전에 연결이 끊겼으면 잡아 둔 자리를 돌려준다
+            synchronized (managerLock) {
+                seats--;
+            }
             closeIfEmpty();
             return;
         }
@@ -189,6 +191,9 @@ public class Room implements HostApi.Target {
         String id = playerBySession.remove(sessionId);
         PlayerState p = id == null ? null : players.remove(id);
         if (p != null) {
+            synchronized (managerLock) {
+                seats--;
+            }
             broadcast(mapper.createObjectNode().put("t", "leave").put("id", p.id));
             statsDirty = true;
             dispatch("leave", mapper.createObjectNode().put("id", p.id));
