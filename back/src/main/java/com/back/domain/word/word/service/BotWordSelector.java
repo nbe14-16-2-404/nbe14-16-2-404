@@ -108,11 +108,19 @@ public class BotWordSelector {
         }
 
         // 쉬움 난이도면 쉬운 단어 중에서만 고른다.
-        // 쉬운 단어가 없으면 후보 전체에서 고른다. 이을 단어가 있는데도 봇이 지는 것은 난이도와 상관없이 막는다.
+        // 쉬운 단어가 없으면 낯선 단어(인명, 방언·옛말 따위를 가리키는 항목)만 뺀 후보에서 고른다. (WORD-73)
+        // 범주를 모르는 단어뿐인 글자에서는 쉬운 단어가 하나도 없는데, 그때 인명까지 섞여 나오는 것을 막는다.
+        // 그것도 없으면 후보 전체에서 고른다. 이을 단어가 있는데도 봇이 지는 것은 난이도와 상관없이 막는다.
         if (game.getDifficulty() == GameDifficulty.EASY) {
             List<DictionaryEntry> easyCandidates = candidates.stream()
                     .filter(DictionaryEntry::isEasy)
                     .toList();
+
+            if (easyCandidates.isEmpty()) {
+                easyCandidates = candidates.stream()
+                        .filter(entry -> !entry.isObscure())
+                        .toList();
+            }
 
             if (!easyCandidates.isEmpty()) {
                 candidates = easyCandidates;

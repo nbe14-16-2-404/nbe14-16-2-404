@@ -259,6 +259,44 @@ public class BotWordSelectorTest {
         assertThat(pickedNames).containsExactlyInAnyOrder("과자", "과산화");
     }
 
+    // 범주를 저장하기 전에 쌓인 단어. 범주를 몰라서 쉬운 단어로 치지는 않지만, 뜻풀이로 낯선 단어인지는 가릴 수 있다.
+    private static final DictionaryEntry PERSON_NAME = new DictionaryEntry("X-6", "과문", "신라의 승려(?~?).", "명사");
+    private static final DictionaryEntry OLD_WORD = new DictionaryEntry("X-7", "과질", "‘과실’의 옛말.", "명사");
+
+    @Test
+    @DisplayName("쉬움 난이도에서 쉬운 단어가 없으면 인명과 다른 단어를 가리키는 항목을 뺀 후보에서 고른다.")
+    void t15() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, HARD_WORDS[3], PERSON_NAME, OLD_WORD);
+
+        assertThat(pickedNames).containsExactly("과녁");
+    }
+
+    @Test
+    @DisplayName("쉬움 난이도에서 일반어이고 짧아도 뜻풀이가 인명이면 고르지 않는다.")
+    void t16() {
+        DictionaryEntry personNameAsGeneral = new DictionaryEntry("X-8", "과문", "신라의 승려(?~?).", "명사", "일반어", "");
+
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, EASY_WORD, personNameAsGeneral);
+
+        assertThat(pickedNames).containsExactly("과자");
+    }
+
+    @Test
+    @DisplayName("쉬움 난이도여도 낯선 단어밖에 없으면 그중에서 고른다. (봇이 지지 않는다)")
+    void t17() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.EASY, PERSON_NAME, OLD_WORD);
+
+        assertThat(pickedNames).isSubsetOf("과문", "과질").isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("어려움 난이도면 인명도 그대로 후보에 둔다.")
+    void t18() {
+        Set<String> pickedNames = pickManyTimes(GameDifficulty.HARD, EASY_WORD, PERSON_NAME);
+
+        assertThat(pickedNames).containsExactlyInAnyOrder("과자", "과문");
+    }
+
     @Test
     @DisplayName("넘겨받은 후보에 이을 수 없는 단어나 이미 쓴 단어가 섞여 있으면 다시 걸러 낸다.")
     void t13() {
