@@ -1,0 +1,319 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import {
+  acceptRequest,
+  deleteFriendship,
+  getFriends,
+  getReceivedRequests,
+  getSentRequests,
+  rejectRequest,
+  requestFriend,
+} from "@/domain/friend/api";
+import FriendSearch from "@/domain/friend/components/FriendSearch";
+import MemberRow, { RowButton } from "@/domain/friend/components/MemberRow";
+import type {
+  ApiResult,
+  FriendCandidateDto,
+  FriendDto,
+  FriendRequestDto,
+  PageDto,
+} from "@/domain/friend/types";
+import Pagination from "@/domain/vocabulary/components/Pagination";
+import withLogin from "@/global/auth/hoc/withLogin";
+
+const PAGE_SIZE = 10;
+
+type Tab = "friends" | "received" | "sent";
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: "friends", label: "친구" },
+  { value: "received", label: "받은 요청" },
+  { value: "sent", label: "보낸 요청" },
+];
+
+const EMPTY_MESSAGES: Record<Tab, string> = {
+  friends: "아직 친구가 없어요. 닉네임으로 친구를 찾아 요청을 보내 보세요.",
+  received: "받은 친구 요청이 없어요.",
+  sent: "보낸 친구 요청이 없어요.",
+};
+
+// 목록 한 줄. 세 탭이 같은 모양으로 그리도록 필요한 값만 뽑아 둔다.
+type Row = {
+  // 친구 관계(요청 포함) ID. 수락·거절·취소·삭제에 쓴다.
+  friendshipId: number;
+  memberId: number;
+  nickname: string;
+  profileImgUrl: string;
+  description?: string;
+};
+
+type RowPage = PageDto<Row>;
+
+const formatDate = (dateTime: string) =>
+  new Date(dateTime).toLocaleDateString("ko-KR");
+
+const friendToRow = (friend: FriendDto): Row => ({
+  friendshipId: friend.friendshipId,
+  memberId: friend.memberId,
+  nickname: friend.nickname,
+  profileImgUrl: friend.profileImgUrl,
+  description: friend.playingGame
+    ? `🎮 ${friend.playingGame.gameTitle} 플레이 중`
+    : undefined,
+});
+
+const requestToRow = (request: FriendRequestDto): Row => ({
+  friendshipId: request.requestId,
+  memberId: request.memberId,
+  nickname: request.nickname,
+  profileImgUrl: request.profileImgUrl,
+  description: `${formatDate(request.createdAt)} 요청`,
+});
+
+const mapPage = <T,>(
+  res: ApiResult<PageDto<T>>,
+  toRow: (item: T) => Row,
+): ApiResult<RowPage> =>
+  res.error
+    ? { error: res.error }
+    : { data: { ...res.data, content: res.data.content.map(toRow) } };
+
+const loadRows = async (
+  tab: Tab,
+  page: number,
+): Promise<ApiResult<RowPage>> => {
+  if (tab === "friends")
+    return mapPage(await getFriends(page, PAGE_SIZE), friendToRow);
+  if (tab === "received")
+    return mapPage(await getReceivedRequests(page, PAGE_SIZE), requestToRow);
+
+  return mapPage(await getSentRequests(page, PAGE_SIZE), requestToRow);
+};
+
+// 친구 화면. 친구 찾기(닉네임 검색), 친구 목록, 받은 요청, 보낸 요청을 한 화면에서 다룬다.
+export default withLogin(function Page() {
+  const [tab, setTab] = useState<Tab>("friends");
+  const [page, setPage] = useState(1);
+  // 친구 관계가 바뀔 때마다 늘린다. 목록과 검색 결과를 다시 불러오는 데 쓴다.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [rowPage, setRowPage] = useState<RowPage | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  // 받은 요청 수. 다른 탭을 보고 있어도 탭 이름 옆에 보여 준다. null이면 아직 모른다.
+  const [receivedCount, setReceivedCount] = useState<number | null>(null);
+  // 요청 중인 회원 ID들. 여러 줄을 연달아 눌러도 각자 잠금이 유지되도록 Set으로 둔다.
+  const [busyMemberIds, setBusyMemberIds] = useState<ReadonlySet<number>>(
+    new Set(),
+  );
+
+  useEffect(() => {
+    let ignore = false;
+
+    const load = async () => {
+      const res = await loadRows(tab, page);
+      if (ignore) return;
+
+      if (res.error) {
+        // 이전 목록이 오류 문구와 함께 남지 않도록 비운다.
+        setRowPage(null);
+        setErrorMsg(res.error.msg);
+        return;
+      }
+
+      // 마지막 쪽의 줄이 모두 빠지면(수락·거절·삭제 등) 빈 쪽이 온다. 그때는 마지막 쪽으로 옮긴다.
+      const lastPage = Math.max(1, res.data.pageable.totalPages);
+      if (res.data.content.length === 0 && page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+
+      setErrorMsg("");
+      setRowPage(res.data);
+    };
+
+    load();
+
+    return () => {
+      ignore = true;
+    };
+  }, [tab, page, reloadKey]);
+
+  useEffect(() => {
+    let ignore = false;
+
+    const load = async () => {
+      // 개수만 필요하므로 한 줄만 받는다.
+      const res = await getReceivedRequests(1, 1);
+      if (ignore || res.error) return;
+
+      setReceivedCount(res.data.pageable.totalElements);
+    };
+
+    load();
+
+    return () => {
+      ignore = true;
+    };
+  }, [reloadKey]);
+
+  const changeTab = (next: Tab) => {
+    if (next === tab) return;
+
+    // 다른 탭의 목록이 잠깐 보이지 않게 비운다.
+    setRowPage(null);
+    setErrorMsg("");
+    setTab(next);
+    setPage(1);
+  };
+
+  // 한 회원에게 요청을 보내는 동안 그 회원의 줄만 잠근다. 끝나면 성공·실패와 상관없이 목록과 검색 결과를 다시 불러온다.
+  // (실패는 대개 그사이 상대가 먼저 요청·취소·수락한 경우라, 다시 불러와야 화면이 실제 상태와 맞는다)
+  const run = async (
+    memberId: number,
+    request: () => Promise<ApiResult<unknown>>,
+  ) => {
+    setBusyMemberIds((prev) => new Set(prev).add(memberId));
+    const res = await request();
+    setBusyMemberIds((prev) => {
+      const next = new Set(prev);
+      next.delete(memberId);
+      return next;
+    });
+
+    if (res.error) alert(res.error.msg);
+
+    setReloadKey((k) => k + 1);
+  };
+
+  const request = (candidate: FriendCandidateDto) =>
+    run(candidate.memberId, () => requestFriend(candidate.memberId));
+
+  const accept = (target: {
+    memberId: number;
+    friendshipId: number | null;
+  }) => {
+    if (target.friendshipId === null) return;
+    const friendshipId = target.friendshipId;
+
+    return run(target.memberId, () => acceptRequest(friendshipId));
+  };
+
+  const reject = (row: Row) => {
+    if (!confirm(`${row.nickname}님의 친구 요청을 거절할까요?`)) return;
+
+    return run(row.memberId, () => rejectRequest(row.friendshipId));
+  };
+
+  const cancel = (target: {
+    memberId: number;
+    nickname: string;
+    friendshipId: number | null;
+  }) => {
+    if (target.friendshipId === null) return;
+    const friendshipId = target.friendshipId;
+
+    if (!confirm(`${target.nickname}님에게 보낸 친구 요청을 취소할까요?`))
+      return;
+
+    return run(target.memberId, () => deleteFriendship(friendshipId));
+  };
+
+  const remove = (row: Row) => {
+    if (!confirm(`${row.nickname}님을 친구에서 삭제할까요?`)) return;
+
+    return run(row.memberId, () => deleteFriendship(row.friendshipId));
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4">
+      <h1 className="text-xl font-bold">친구</h1>
+
+      <FriendSearch
+        reloadKey={reloadKey}
+        busyMemberIds={busyMemberIds}
+        onRequest={request}
+        onCancel={cancel}
+        onAccept={accept}
+      />
+
+      <div className="flex gap-2" role="tablist">
+        {TABS.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.value}
+            onClick={() => changeTab(t.value)}
+            className={`rounded-full border px-3 py-1 text-sm ${
+              tab === t.value
+                ? "border-gray-800 bg-gray-800 text-white"
+                : "hover:bg-gray-100"
+            }`}
+          >
+            {t.label}
+            {t.value === "received" && !!receivedCount && ` ${receivedCount}`}
+          </button>
+        ))}
+      </div>
+
+      {errorMsg && <p className="text-red-600">{errorMsg}</p>}
+
+      {!rowPage && !errorMsg && <p className="text-gray-500">불러오는 중</p>}
+
+      {rowPage && rowPage.content.length === 0 && (
+        <p className="py-10 text-center text-gray-500">{EMPTY_MESSAGES[tab]}</p>
+      )}
+
+      {rowPage && rowPage.content.length > 0 && (
+        <ul className="divide-y rounded border">
+          {rowPage.content.map((row) => {
+            const disabled = busyMemberIds.has(row.memberId);
+
+            return (
+              <MemberRow
+                key={row.friendshipId}
+                nickname={row.nickname}
+                profileImgUrl={row.profileImgUrl}
+                description={row.description}
+              >
+                {tab === "friends" && (
+                  <RowButton disabled={disabled} onClick={() => remove(row)}>
+                    삭제
+                  </RowButton>
+                )}
+                {tab === "received" && (
+                  <>
+                    <RowButton
+                      primary
+                      disabled={disabled}
+                      onClick={() => accept(row)}
+                    >
+                      수락
+                    </RowButton>
+                    <RowButton disabled={disabled} onClick={() => reject(row)}>
+                      거절
+                    </RowButton>
+                  </>
+                )}
+                {tab === "sent" && (
+                  <RowButton disabled={disabled} onClick={() => cancel(row)}>
+                    취소
+                  </RowButton>
+                )}
+              </MemberRow>
+            );
+          })}
+        </ul>
+      )}
+
+      {rowPage && (
+        <Pagination
+          page={page}
+          totalPages={rowPage.pageable.totalPages}
+          onChange={setPage}
+        />
+      )}
+    </div>
+  );
+});

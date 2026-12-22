@@ -56,8 +56,12 @@ public class Room implements HostApi.Target {
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
     static final int MAX_PARTS = 3000;
+    /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
+    static final int MAX_STAT_CHARS = 50;
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_PENDING_FETCHES = 10;
+    /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
+    static final int MAX_PENDING_SAVES = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
 
     final String key;
@@ -74,6 +78,12 @@ public class Room implements HostApi.Target {
     private final HttpGateway.Grant grant;
     private final PlayVocabularyService vocabularyService;
     private int pendingFetches;
+    private int pendingSaves;
+    /**
+     * 플레이어 번호 → 회원 번호. 게스트는 넣지 않는다. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
+     * 지금은 누구인지 몰라 비어 있고, 입장권(WORD-88)이 생기면 들어올 때 채운다
+     */
+    private final Map<String, Long> memberIds = new HashMap<>();
 
     private final Map<String, Part> parts = new LinkedHashMap<>();
     private final Map<String, PlayerState> players = new LinkedHashMap<>();
@@ -93,6 +103,8 @@ public class Room implements HostApi.Target {
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
     int pendingJoins;
     boolean closed;
+    /** 이 방의 자리 수. 들어오는 중인 사람(pendingJoins)과 들어온 사람을 함께 센다. RoomManager 의 락 안에서만 읽고 쓴다 */
+    int seats;
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
          ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
@@ -119,10 +131,6 @@ public class Room implements HostApi.Target {
         loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
     }
 
-    int playerCount() {
-        return players.size(); // 대략적인 값이면 충분 (목록 화면 표시용)
-    }
-
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
 
     void enqueueJoin(WebSocketSession session, String name) {
@@ -144,6 +152,10 @@ public class Room implements HostApi.Target {
 
     private void join(WebSocketSession raw, String name) {
         if (!raw.isOpen()) {
+            // 들어오기 전에 연결이 끊겼으면 잡아 둔 자리를 돌려준다
+            synchronized (managerLock) {
+                seats--;
+            }
             closeIfEmpty();
             return;
         }
@@ -182,6 +194,9 @@ public class Room implements HostApi.Target {
         String id = playerBySession.remove(sessionId);
         PlayerState p = id == null ? null : players.remove(id);
         if (p != null) {
+            synchronized (managerLock) {
+                seats--;
+            }
             broadcast(mapper.createObjectNode().put("t", "leave").put("id", p.id));
             statsDirty = true;
             dispatch("leave", mapper.createObjectNode().put("id", p.id));
@@ -210,7 +225,7 @@ public class Room implements HostApi.Target {
     private void onChat(PlayerState p, String raw) {
         String text = raw.replaceAll("\\p{Cntrl}", " ").strip();
         if (text.isEmpty()) return;
-        if (text.length() > 100) text = text.substring(0, 100);
+        text = clip(text, 100);
         long t = now();
         if (t - p.lastChatAt < CHAT_MIN_INTERVAL_MS) return; // 도배 방지
         p.lastChatAt = t;
@@ -418,7 +433,9 @@ public class Room implements HostApi.Target {
         PlayerState p = players.get(playerId);
         if (p == null) return;
         if (!p.stats.containsKey(key) && p.stats.size() >= 5) throw new IllegalStateException("stat 은 5개까지입니다");
-        p.stats.put(clip(key, 20), mapper.readTree(valueJson));
+        JsonNode value = mapper.readTree(valueJson);
+        if (value.isString()) value = mapper.getNodeFactory().stringNode(clip(value.asString(), MAX_STAT_CHARS));
+        p.stats.put(clip(key, 20), value);
         statsDirty = true;
     }
 
@@ -498,11 +515,13 @@ public class Room implements HostApi.Target {
 
     /** 사전 조회와 DB 저장은 다른 스레드에서 하고, 결과만 방 루프에 넣는다. (fetch 와 같은 방식) */
     @Override
-    public void saveToVocabulary(int requestId, String playerId, String word) {
-        PlayerState p = players.get(playerId);
-        vocabularyService.save(grant.gameId(), p == null ? null : p.memberId, word, error -> {
+    public String saveToVocabulary(int requestId, String playerId, String word) {
+        if (pendingSaves >= MAX_PENDING_SAVES) return "동시에 저장할 수 있는 단어 수(" + MAX_PENDING_SAVES + ")를 넘었습니다";
+        pendingSaves++;
+        vocabularyService.save(grant.gameId(), memberIds.get(playerId), word, error -> {
             try {
                 loop.execute(() -> {
+                    pendingSaves--;
                     ObjectNode e = mapper.createObjectNode().put("id", requestId);
                     if (error != null) e.put("error", error);
                     dispatch("vocabulary", e);
@@ -511,9 +530,10 @@ public class Room implements HostApi.Target {
                 // 그 사이 방이 닫힘
             }
         });
+        return null;
     }
 
-    /** 상품(WORD-113)이 아직 없다. false 면 스크립트가 "준비 중"으로 안내한다. */
+    /** 상품(WORD-113)이 아직 없어 모두 false 다. 그래서 market.prompt 는 "등록되지 않은 상품"이라고 알린다. */
     @Override
     public boolean hasProduct(String code) {
         return false;
@@ -593,8 +613,11 @@ public class Room implements HostApi.Target {
         return new double[] {v.get(0).asDouble(), v.get(1).asDouble(), v.get(2).asDouble()};
     }
 
-    private static String clip(String s, int max) {
-        return s == null ? "" : s.length() > max ? s.substring(0, max) : s;
+    /** 앞에서부터 max자만 남긴다. 이모지처럼 두 칸을 쓰는 글자가 끝에 걸리면 반쪽만 남기지 않고 뺀다 */
+    static String clip(String s, int max) {
+        if (s == null) return "";
+        if (s.length() <= max) return s;
+        return s.substring(0, Character.isHighSurrogate(s.charAt(max - 1)) ? max - 1 : max);
     }
 
     private static double sq(double x) {
@@ -607,8 +630,6 @@ public class Room implements HostApi.Target {
 
     static final class PlayerState {
         String id;
-        /** 회원 번호. 게스트면 null. 지금은 누구인지 몰라 항상 null 이고, 입장권(WORD-88)이 생기면 채운다 */
-        Long memberId;
         String name;
         String color;
         WebSocketSession session;

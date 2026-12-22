@@ -150,6 +150,46 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("템플릿으로 만들기: 설명을 비우면 템플릿 설명을 쓰고, 적으면 적은 설명을 쓴다")
+    @WithUserDetails("user1")
+    void createFromTemplateDescription() throws Exception {
+        String original = gameSampleService.load("word-chain").description();
+        assertThat(original).isNotBlank();
+
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "a", "template": "word-chain"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.description").value(original));
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "a", "description": "우리 반 규칙", "template": "word-chain"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.description").value("우리 반 규칙"));
+    }
+
+    @Test
+    @DisplayName("템플릿으로 만들기: dimension을 같이 보내도 템플릿의 dimension을 쓴다")
+    @WithUserDetails("user1")
+    void createFromTemplateIgnoresDimension() throws Exception {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "a", "template": "word-chain", "dimension": "2d"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.dimension").value("3d"));
+    }
+
+    @Test
+    @DisplayName("만들기: 저장할 수 없는 크기의 맵·스크립트로는 만들 수 없다")
+    void createRejectsOverLimit() {
+        var owner = memberService.findByUsername("user1").get();
+        Place longScript = gameSampleService.load("word-chain").place();
+        longScript.script = "a".repeat(Place.MAX_SCRIPT_CHARS + 1);
+        assertThatThrownBy(() -> gameAppService.create(owner, "a", "", longScript)).hasMessageContaining("스크립트는");
+
+        Place manyParts = gameSampleService.load("word-chain").place();
+        manyParts.parts = java.util.Collections.nCopies(Place.MAX_PARTS + 1, manyParts.parts.getFirst());
+        assertThatThrownBy(() -> gameAppService.create(owner, "a", "", manyParts)).hasMessageContaining("블록은");
+    }
+
+    @Test
     @DisplayName("템플릿으로 만들기: 목록에 없는 이름이나 시작 맵을 안 고르면 400-1")
     @WithUserDetails("user1")
     void createRejectsUnknownTemplate() throws Exception {

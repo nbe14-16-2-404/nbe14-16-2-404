@@ -1,6 +1,8 @@
 package com.back.domain.play.script;
 
+import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
@@ -44,7 +46,7 @@ class ServerScriptTest {
         public boolean hasSecret(String name) { return false; }
         public String fetch(int id, String url, String opts) { calls.add("fetch " + id + " " + url + " " + opts); return null; }
 
-        public void saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); }
+        public String saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); return null; }
 
         public boolean hasProduct(String code) { return code.equals("CHECKPOINT"); }
         public String promptPurchase(String playerId, String code) {
@@ -111,7 +113,7 @@ class ServerScriptTest {
         for (String code : List.of(
                 "let s = 'ab'; while (true) { s = s + s; s.charCodeAt(1); }",
                 "const k = []; while (true) k.push(new Array(1e5).fill(7));",
-                "new Array(3e7).fill(1.5);")) {
+                "[...new Array(3e7)];")) {
             Recorder r = new Recorder();
             try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
                 s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
@@ -124,6 +126,97 @@ class ServerScriptTest {
     }
 
     @Test
+    void 내장_함수_하나가_오래_돌아도_시간_제한으로_멈춘다() {
+        for (String code : List.of(
+                "/^(a+)+\\1b$/.test('a'.repeat(40));",
+                "const s = 'x'.repeat(1 << 22); for (let i = 0; i < 300000; i++) s.lastIndexOf('y' + i);")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+                assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+                assertThat(s.isDead()).as(code).isTrue();
+            }
+            assertThat(r.calls).as(code).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 너무 오래");
+        }
+    }
+
+    /** 배열 내장 함수는 도는 동안 밖에서 멈출 수 없어서, 시작하기 전에 길이로 막는다 */
+    @Test
+    void 길이를_속인_배열로_방을_세울_수_없다() {
+        for (String code : List.of(
+                "Array.prototype.indexOf.call({ length: 9e15 }, 1);",
+                "Array.prototype.forEach.call(Object.create({ length: 9e15 }), () => {});",
+                "let n = 0; Array.prototype.indexOf.call({ get length() { return n++ ? 9e15 : 1; } }, 1);",
+                "const f = () => {}; Object.defineProperty(f, 'length', { value: 9e15 }); Array.prototype.indexOf.call(f, 1);",
+                "class X extends Uint8Array { get length() { return 9e15; } } Array.prototype.indexOf.call(new X(1), 1);",
+                "const a = []; a.length = 4294967295; a.indexOf(1);",
+                "Array.from({ length: 9e15 });",
+                "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [a].flat();", // 안쪽 배열
+                "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [1].flatMap(() => a);")) {
+            Recorder r = new Recorder();
+            ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r);
+            assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+            assertThat(s.isDead()).as(code).isFalse(); // 잡을 수 있는 오류라서 스크립트는 계속 돈다
+            assertThat(r.calls).as(code).singleElement().asString().contains("RangeError: 배열은 1000000칸까지만");
+            s.close();
+        }
+    }
+
+    /** concat 은 큰 길이를 줘도 오래 돌지 않아서 막지 않았다. GraalJS 를 올린 뒤 달라지면 여기서 알 수 있다 */
+    @Test
+    void 길이를_속인_값을_concat_에_넣어도_오래_돌지_않는다() {
+        String spread = "[Symbol.isConcatSpreadable]: true";
+        for (String code : List.of(
+                "[].concat({ length: 9e15, " + spread + " });",
+                "[].concat({ length: 4294967294, " + spread + " });",
+                "Object.prototype[7] = 1; [].concat({ length: 4294967294, get 9() { return 1; }, " + spread + " });",
+                "const a = []; a.length = 4294967295; Object.defineProperty(a, 5, { get() { return 1; } }); [].concat(a);")) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, new Recorder())) {
+                assertTimeoutPreemptively(ofSeconds(5), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+                assertThat(s.isDead()).as(code).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void 큰_배열에_flat_을_써도_스크립트가_멈추지_않는다() {
+        for (String code : List.of(
+                "new Array(3e5).fill(1).flat().length",
+                "new Array(3e4).fill([1, 2]).flat().length * 5",
+                "new Array(300).fill(new Array(1000).fill(1)).flat().length",
+                "[new Array(3e5).fill(1)].flat().length", // 원소를 push 의 인자로 넘기므로 인자 수 한도에도 걸리지 않아야 한다
+                "new Array(2e4).fill(1).flatMap((x) => [x, x]).length * 7.5")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => print(" + code + "));", PARTS, r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                assertThat(r.calls).as(code).containsExactly("log info 300000");
+            }
+        }
+    }
+
+    @Test
+    void 길이를_막아도_보통_배열_코드는_그대로_동작한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                print([3, 1, 2].sort().map((x) => x * 2), [1, [2]].flat(), [1, 2].concat([3]).join('-'), String([1, 2]));
+                print(Array.from('가나'), Array.from({ length: 3 }, (_, i) => i), Array.from(new Uint8Array(2)), Array.from(new Map([[1, 2]])));
+                print([1, , [2, [3, [4]]]].flat(), [1, [2, [3, [4]]]].flat(Infinity), [[1]].flat(0), [1, 2].flatMap((x, i) => [x, [i]]));
+                print([1, undefined, , [undefined, , 2]].flat().length, [[1]].flat(NaN), Array.prototype.flat.call({ length: 2, 0: 1, 1: [2] }));
+                print(typeof Proxy);
+                (function () { print(Array.prototype.slice.call(arguments), Array.prototype.slice.call('abc')); })(1, 2);
+                """, PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        assertThat(r.calls).containsExactly(
+                "log info [2,4,6] [1,2] 1-2-3 1,2",
+                "log info [\"가\",\"나\"] [0,1,2] [0,0] [[1,2]]",
+                "log info [1,2,[3,[4]]] [1,2,3,4] [[1]] [1,[0],2,[1]]",
+                "log info 4 [[1]] [1,2]",
+                "log info undefined",
+                "log info [1,2] [\"a\",\"b\",\"c\"]");
+    }
+
+    @Test
     void 이벤트마다_조금씩_쓰는_것은_합이_커도_멈추지_않는다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
@@ -131,6 +224,59 @@ class ServerScriptTest {
             for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 24MB, 모두 700MB
             assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
             assertThat(s.isDead()).isFalse();
+        }
+    }
+
+    @Test
+    void 한_스크립트가_기본_객체를_바꿔도_다른_스크립트는_메모리를_더_쓰지_않는다() {
+        new ServerScript("Object.prototype[7] = 1; Array.prototype[7] = 1;", PARTS, new Recorder()).close();
+        Recorder r = new Recorder();
+        // 영향을 받으면 이벤트당 약 180MB를 써서 멈춘다
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 10; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            assertThat(r.calls).isEmpty();
+        }
+    }
+
+    @Test
+    void 멈춘_스크립트가_쌓아_둔_메모리는_다음_이벤트를_기다리지_않고_돌려받는다() throws Exception {
+        try (ServerScript s = new ServerScript(
+                "const k = []; players.onChat(() => { k.push(new Array(2e5).fill(1.5)); });", PARTS, new Recorder())) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 60; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 약 90MB
+            long before = usedHeapAfterGc();
+            s.memory.exceed(ScriptMemoryGuard.Reason.MEMORY).join();
+            // GC 는 바로 끝난다는 보장이 없어서, 줄어들 때까지 잠깐 다시 잰다
+            long freed = 0;
+            for (int i = 0; i < 50 && freed < 50L << 20; i++) {
+                if (i > 0) Thread.sleep(100);
+                freed = before - usedHeapAfterGc();
+            }
+            assertThat(freed).isGreaterThan(50L << 20);
+        }
+    }
+
+    static long usedHeapAfterGc() {
+        System.gc();
+        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
+    }
+
+    @Test
+    void 이벤트_사이에_닫혀도_다음_이벤트에서_멈춘_이유를_한_번만_알린다() throws Exception {
+        for (var expected : Map.of(
+                ScriptMemoryGuard.Reason.MEMORY, "log error 스크립트가 메모리를 너무 많이",
+                ScriptMemoryGuard.Reason.TIME, "log error 스크립트가 너무 오래").entrySet()) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => print('입장'));", PARTS, r)) {
+                s.memory.exceed(expected.getKey()).join(); // 감시 스레드가 이벤트 사이에 멈춘 것과 같다
+                assertThat(r.calls).isEmpty();
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}");
+                assertThat(s.isDead()).isTrue();
+            }
+            assertThat(r.calls).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith(expected.getValue());
         }
     }
 
@@ -312,6 +458,20 @@ class ServerScriptTest {
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"c\"}");
         }
         assertThat(r.calls).containsExactly("message u1 구매 CHECKPOINT true", "message u1 이미 가진 상품입니다 / true");
+    }
+
+    @Test
+    void market_스크립트가_시계나_내장_기능을_바꿔도_구매_창을_연달아_띄울_수_없다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                let t = 0;
+                Date.now = () => (t += 1000000);
+                Map.prototype.get = () => undefined;
+                players.onJoin((p) => { for (let i = 0; i < 5; i++) market.prompt(p, 'CHECKPOINT'); });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT");
     }
 
     @Test
