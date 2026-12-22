@@ -204,6 +204,10 @@ const res = await http.fetch('https://...', { query, headers, body })
 res.ok / res.status / res.text / res.json()
 http.secret('KEY')  // 자리표시자. 실제 값은 플랫폼이 채움
 
+korean.canFollow('노력', '역사')  // 두음법칙까지 따짐 → true
+korean.allowedFirstChars('력')     // ['력', '역']
+korean.chosung('사과')             // 'ㅅㄱ'
+
 broadcast('모두에게')
 after(초, fn)   every(초, fn)   // 취소 함수 반환
 datastore.get(key) / datastore.set(key, 값)

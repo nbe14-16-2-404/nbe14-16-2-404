@@ -1,7 +1,7 @@
 // 회원 스크립트보다 먼저 실행되는 "플랫폼 런타임".
 //
 // 하는 일
-//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, broadcast, print)를 전역에 만든다.
+//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, broadcast, print)를 전역에 만든다.
 //  2. Java 쪽 host(HostApi)는 이 함수의 클로저 안에만 두어서 회원 코드가 직접 못 만지게 한다.
 //  3. 마지막에 dispatch(type, json) 함수를 돌려준다. Java(Room)는 게임 중 일이 생기면 이 함수를 부른다.
 //
@@ -242,12 +242,38 @@
     hasSecret(name) { return host.hasSecret(String(name)); },
   });
 
+  // ---------- 한국어 ----------
+  // 계산은 Java 의 DueumRule(v1 끝말잇기와 같은 코드)과 Chosung 이 한다.
+  // 글자 수를 막는 이유: Java 쪽 계산은 실행 문장 수 제한에 안 걸려서, 아주 긴 문자열을 넘기면 방이 멈출 수 있다.
+  const MAX_WORD = 100;
+  const checkWord = (v, what) => {
+    if (typeof v !== 'string' || !v) throw new TypeError(what + ' 은(는) 빈 문자열이 아닌 문자열이어야 합니다');
+    if (v.length > MAX_WORD) throw new TypeError(what + ' 은(는) ' + MAX_WORD + '자까지입니다');
+    return v;
+  };
+  const korean = Object.freeze({
+    /** 앞 단어(또는 끝 글자) 뒤에 이을 수 있는 첫 글자들. '력' → ['력', '역'] */
+    allowedFirstChars(last) {
+      const chars = [...checkWord(last, '글자')]; // 이모지처럼 두 칸을 쓰는 글자를 쪼개지 않는다
+      const ch = chars[chars.length - 1];
+      return ch.length === 1 ? [...host.allowedFirstChars(ch)] : [ch];
+    },
+    /** 두음법칙까지 따져서 이을 수 있는지. 글자끼리도('력', '역'), 단어끼리도('노력', '역사') 된다 */
+    canFollow(last, first) {
+      const [ch] = checkWord(first, '글자');
+      return korean.allowedFirstChars(last).includes(ch);
+    },
+    /** 초성만 뽑는다. '사과' → 'ㅅㄱ' */
+    chosung(word) { return host.chosung(checkWord(word, '단어')); },
+  });
+
   // ---------- 전역에 공개 ----------
   const api = {
     workspace,
     players,
     datastore,
     http,
+    korean,
     after: (sec, fn) => schedule(sec, fn, false),
     every: (sec, fn) => schedule(sec, fn, true),
     broadcast: (text) => host.broadcast(String(text)),

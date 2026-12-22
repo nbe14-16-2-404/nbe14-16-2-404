@@ -43,7 +43,9 @@ export class SceneView {
     this.meshes = new Map();
 
     this.setDimension(dimension);
-    new ResizeObserver(() => this.resize()).observe(container);
+    // 화면 크기가 바뀌면 다시 맞춘다. dispose()에서 해제하려고 들고 있는다.
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
   }
 
   get camera() {
@@ -160,6 +162,36 @@ export class SceneView {
 
   render() {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * 장면을 다 쓰고 화면에서 내릴 때 부른다. 크기 감시를 멈추고, 만든 3D 객체와 WebGL 화면을 모두 돌려준다.
+   * 그러지 않으면 장면을 여러 번 만들었다 지울 때 브라우저의 WebGL 한도에 걸린다.
+   */
+  dispose() {
+    this.resizeObserver.disconnect();
+    this.clearParts();
+    this.scene.traverse((object) => {
+      // 블록이 같이 쓰는 상자 모양은 다음 장면에서도 쓰므로 남긴다.
+      if (
+        object.geometry &&
+        object.geometry !== UNIT_BOX &&
+        object.geometry !== UNIT_EDGES
+      )
+        object.geometry.dispose();
+      const materials = Array.isArray(object.material)
+        ? object.material
+        : object.material
+          ? [object.material]
+          : [];
+      for (const material of materials) {
+        material.map?.dispose();
+        material.dispose();
+      }
+    });
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
   }
 }
 

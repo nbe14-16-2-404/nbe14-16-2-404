@@ -97,4 +97,22 @@ public class FriendshipTest {
                 .isInstanceOf(ServiceException.class)
                 .hasMessageContaining("409-3");
     }
+
+    @Test
+    @DisplayName("관계의 한 회원을 넘기면 상대 회원을 돌려준다")
+    void t7() {
+        Friendship friendship = new Friendship(member2, member1);
+
+        assertThat(friendship.getOtherMember(member1.getId())).isEqualTo(member2);
+        assertThat(friendship.getOtherMember(member2.getId())).isEqualTo(member1);
+    }
+
+    @Test
+    @DisplayName("관계없는 회원의 상대는 찾을 수 없다")
+    void t8() {
+        Friendship friendship = new Friendship(member1, member2);
+
+        assertThatThrownBy(() -> friendship.getOtherMember(member3.getId()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

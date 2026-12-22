@@ -15,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,5 +98,12 @@ public class FriendshipServiceTest {
         Throwable thrown = catchThrowable(() -> friendshipService.request(user1, user2.getId()));
 
         assertThat(thrown).isSameAs(other);
+    }
+
+    @Test
+    @DisplayName("방 서버가 플레이 중인 게임을 알려 주는 빈을 등록하지 않았으면 아무도 플레이 중이 아니다")
+    void t6() {
+        // 이 테스트 클래스에는 PlayingGameFinder 빈이 없다.
+        assertThat(friendshipService.findPlayingGames(List.of(user1.getId(), user2.getId()))).isEmpty();
     }
 }

@@ -107,6 +107,16 @@ declare const http: {
   hasSecret(name: string): boolean;
 };
 
+/** 한국어 단어 게임용 기능 */
+declare const korean: {
+  /** 두음법칙까지 따져서 이을 수 있는지. 예: korean.canFollow('노력', '역사') 는 true */
+  canFollow(last: string, first: string): boolean;
+  /** 이을 수 있는 첫 글자들. 예: korean.allowedFirstChars('력') 는 ['력', '역'] */
+  allowedFirstChars(last: string): string[];
+  /** 초성만 뽑는다. 예: korean.chosung('사과') 는 'ㅅㄱ' */
+  chosung(word: string): string;
+};
+
 /** 몇 초 뒤에 한 번 실행. 돌려받은 함수를 부르면 취소된다 */
 declare function after(seconds: number, fn: () => any): () => void;
 /** 몇 초마다 반복 실행. 돌려받은 함수를 부르면 취소된다 */
