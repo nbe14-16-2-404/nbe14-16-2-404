@@ -29,6 +29,9 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -36,11 +39,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
@@ -402,6 +407,47 @@ class PlaySocketTest {
         assertThat(roomManager.roomCount(gameId)).isZero();
         waitUntil(() -> calls("close") == 3);
         assertThat(calls("open")).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("데이터를 받지 않는 사람이 있어도 다른 사람은 계속 놀 수 있고, 비공개로 바꿀 때 나가면서 저장한 값도 남는다")
+    void t23() throws Exception {
+        // 0.05초마다 블록 700개의 색을 바꿔 많은 데이터를 보낸다
+        long id = publishScript("""
+                const ps = [];
+                for (let i = 0; i < 700; i++) ps.push(workspace.create({ position: [i, 50, 0], size: [1, 1, 1] }));
+                let on = false;
+                every(0.05, () => { on = !on; for (const p of ps) p.color = on ? '#000000' : '#ffffff'; });
+                players.onLeave((p) => datastore.set('나감:' + p.name, 1));""");
+        AtomicInteger received = new AtomicInteger();
+        String url = "ws://localhost:" + port + "/ws/play?game=" + id + "&name=";
+        HttpClient http = HttpClient.newHttpClient();
+        WebSocket good = http.newWebSocketBuilder().buildAsync(URI.create(url + "good"), new WebSocket.Listener() {
+            @Override
+            public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+                if (last) received.incrementAndGet();
+                return WebSocket.Listener.super.onText(webSocket, data, last);
+            }
+        }).get(5, TimeUnit.SECONDS);
+        waitUntil(() -> received.get() > 0);
+        WebSocket frozen = http.newWebSocketBuilder().buildAsync(URI.create(url + "frozen"), new WebSocket.Listener() {
+            @Override
+            public void onOpen(WebSocket webSocket) {
+                // request 를 부르지 않으면 아무것도 읽지 않는다
+            }
+        }).get(5, TimeUnit.SECONDS);
+        try {
+            Thread.sleep(3000); // 보낸 데이터가 쌓여 더 보낼 수 없게 될 때까지
+            received.set(0);
+            Thread.sleep(1000);
+            assertThat(received.get()).isGreaterThan(5); // 정상이면 20개쯤 온다
+
+            gameAppService.hide(id);
+            waitUntil(() -> savedKeys(id).contains("나감:good"));
+        } finally {
+            good.abort();
+            frozen.abort();
+        }
     }
 
     Set<String> savedKeys(long id) {

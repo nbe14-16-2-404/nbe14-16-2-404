@@ -26,7 +26,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -160,7 +159,7 @@ public class Room implements HostApi.Target {
         p.id = "u" + (++playerSeq);
         p.name = name;
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
-        p.session = new ConcurrentWebSocketSessionDecorator(raw, 2000, 512 * 1024);
+        p.outbox = new Outbox(raw);
         p.pos = spawnPosition();
         p.move.reset(now());
         players.put(p.id, p);
@@ -548,19 +547,16 @@ public class Room implements HostApi.Target {
     }
 
     private void send(PlayerState p, ObjectNode msg) {
-        try {
-            if (p.session.isOpen()) p.session.sendMessage(new TextMessage(msg.toString()));
-        } catch (Exception e) {
-            // 느리거나 끊긴 연결. 퇴장 처리는 웹소켓 close 이벤트가 한다
-        }
+        p.outbox.send(new TextMessage(msg.toString()));
     }
 
     private void broadcast(ObjectNode msg) {
-        for (PlayerState p : players.values()) send(p, msg);
+        broadcastExcept(null, msg);
     }
 
     private void broadcastExcept(String exceptId, ObjectNode msg) {
-        for (PlayerState p : players.values()) if (!p.id.equals(exceptId)) send(p, msg);
+        TextMessage text = new TextMessage(msg.toString()); // 사람마다 다시 만들지 않고 하나를 함께 쓴다
+        for (PlayerState p : players.values()) if (!p.id.equals(exceptId)) p.outbox.send(text);
     }
 
     private void closeIfEmpty() {
@@ -638,7 +634,7 @@ public class Room implements HostApi.Target {
         String id;
         String name;
         String color;
-        WebSocketSession session;
+        Outbox outbox;
         double[] pos;
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
