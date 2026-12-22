@@ -1,0 +1,66 @@
+# 게임 제작 백엔드 (`com.back.domain.play`)
+
+회원이 게임을 만들고 발행하는 백엔드입니다. 데모(`roblox-clone-demo/`)의 파일 저장을 DB로 바꾸고, 로그인과 게임 주인 권한을 붙였습니다. (2차 기획서 v2)
+
+- 주소는 `/api/v1/game-apps`입니다. v1 대전(`/api/v1/games`)과는 다른 기능입니다.
+- 개발 환경에서는 샘플 게임 3개가 admin의 게임으로 들어갑니다. (`PlayDevInitData`)
+- 새 에러 코드(400-9, 403-3, 403-4, 503-2)는 루트 README의 표에 있습니다.
+
+## 설정
+
+비밀키 기능을 쓰려면 `CUSTOM__PLAY__SECRET_ENCRYPTION_KEY`가 필요합니다. 로컬은 `back/.env`, 운영은 Render의 Secret File(`.env`)에 넣습니다.
+`openssl rand -base64 32`로 만들고, 로컬과 운영은 서로 다른 값을 씁니다. 값을 바꾸면 이미 저장된 비밀키는 읽을 수 없습니다.
+
+## 읽는 순서
+
+경로는 `back/src/main/java/com/back/domain/play/` 기준입니다. `resources/`는 `back/src/main/resources/`입니다.
+
+| 순서 | 파일 | 볼 것 |
+|---|---|---|
+| 1 | `game/entity/GameApp`, `GameVersion` | 게임과 버전. 버전 0 = 초안, 1부터 = 발행본 |
+| 2 | `game/service/GameAppService` | 만들기 → 저장 → 발행 |
+| 3 | `game/controller/ApiV1GameAppController` | 주소와 입력 검증 |
+| 4 | `datastore/DataStore` → `DataStoreService` | 스크립트의 `datastore.get/set`이 DB에 남기까지 |
+| 5 | `secret/SecretCipher` → `GameSecretService` | 비밀키 암호화 |
+| 6 | `script/ServerScript`, `resources/play/script/runtime.js` | 회원 스크립트 샌드박스 (데모 그대로) |
+| 7 | `http/HttpGateway` | 스크립트의 외부 호출 관문 (데모 그대로) |
+
+## 왜 이렇게 했나
+
+**초안과 발행본을 나눴다.** 저장은 초안만 바꾸고, 발행은 초안을 새 버전으로 복사합니다. 만드는 중인 맵이 플레이어에게 보이지 않습니다.
+저장과 발행은 게임 행을 잠그고(비관적 락) 하나씩 처리합니다. 동시에 발행해도 버전 번호가 겹치지 않습니다.
+
+**스크립트는 주인에게만 보인다.** 데모의 게임 조회는 `server.js`까지 모두에게 돌려줬습니다. 여기서는 공개 상세에 넣지 않고, 주인 전용 초안 API에서만 줍니다.
+
+**DataStore는 메모리에서 읽고, 뒤에서 DB에 쓴다.** 방 루프는 초당 20번 돕니다. 그 안에서 DB를 기다리면 방 전체가 멈춥니다.
+그래서 방을 열 때 한 번에 읽고, `set`은 메모리만 바꾼 뒤 다른 스레드가 바뀐 키만 저장합니다.
+대신 서버가 갑자기 죽으면 마지막 변경은 사라질 수 있습니다. 정상 종료와 재배포 때는 저장하고 내려갑니다.
+
+**비밀키는 암호문만 저장한다.** AES-256-GCM을 쓰고, 게임 id와 이름을 함께 인증합니다. 다른 게임의 암호문을 복사해 와도 풀리지 않습니다.
+암호화 키가 없으면 평문으로 저장하지 않고 503-2로 막습니다.
+
+## 기획서와 다른 점
+
+| 기획서 | 여기 | 이유 |
+|---|---|---|
+| `datastore_entry`: 게임+키 유일 | 게임+`scope`+키 유일 | 테스트 플레이가 실제 기록을 덮지 않게 나눴다 (데모도 나눠 뒀음) |
+| — | `GET /api/v1/game-apps/mine` | 발행 전 게임을 다시 찾아 편집하려면 필요하다 |
+
+## 방 서버(Room)를 붙일 때
+
+방 서버는 아직 없습니다. 데모의 `RoomManager`/`Room`이 쓰던 것은 이렇게 바뀝니다.
+
+| 데모 | 여기 |
+|---|---|
+| `g.draft` / `g.published` | `gameAppService.loadPlace(id, 0)` / `loadPlace(id, publishedVersion)` |
+| `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
+| `secrets.all(id)` | `gameSecretService.decryptAll(id)` (암호화 키가 없고 등록된 비밀키도 없으면 빈 Map) |
+
+`loadPlace`는 권한을 확인하지 않습니다. 초안 방에 들어올 때는 방 서버가 주인인지 먼저 확인해야 합니다.
+
+## 아직 안 한 것
+
+- 방 서버, 에디터·플레이 화면 (1/4~1/7)
+- `HttpGateway`의 DNS 리바인딩 보강 (1/12~1/17)
+- `market`, `korean` 스크립트 API (1/12~1/17). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
+- 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)

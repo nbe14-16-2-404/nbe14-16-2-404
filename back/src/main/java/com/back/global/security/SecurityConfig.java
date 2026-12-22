@@ -45,6 +45,9 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/timeout").permitAll()
                                 // 단어 제출: 게스트도 대전을 하므로 연다. 주인 확인(403-2)은 GameService에서 한다
                                 .requestMatchers(HttpMethod.POST, "/api/*/games/{id:\\d+}/turns").permitAll()
+                                // 회원이 만든 게임: 공개 목록과 상세만 연다. 만들기·초안·발행·비밀키는 아래 /api/*/** 규칙대로 로그인이 필요하고,
+                                // 주인 확인(403-3)은 GameAppService에서 한다
+                                .requestMatchers(HttpMethod.GET, "/api/*/game-apps", "/api/*/game-apps/{id:\\d+}").permitAll()
                                 // 단어장: 회원 전용 (아래 /api/*/** 규칙에도 포함되지만 의도를 드러내려고 명시)
                                 .requestMatchers("/api/*/vocabularies/**").authenticated()
                                 // 단어 검색: 회원 전용. 검색이 사전 API 호출 한도를 쓰므로 로그인한 회원에게만 연다

@@ -1,0 +1,130 @@
+package com.back.domain.play.script;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.ResourceLimits;
+import org.graalvm.polyglot.SandboxPolicy;
+import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.Value;
+import org.springframework.core.io.ClassPathResource;
+
+/**
+ * 회원이 에디터에서 쓴 서버 스크립트를 GraalJS 샌드박스에서 실행한다. 방(Room) 하나당 하나.
+ *
+ * <p>실행 순서
+ * <ol>
+ *   <li>runtime.js 를 실행해 workspace, players, after, datastore ... 같은 API 를 전역에 만든다.</li>
+ *   <li>회원 스크립트(server.js)를 실행한다. 보통 여기서 이벤트 핸들러를 등록한다 (players.onJoin, part.onTouched).</li>
+ *   <li>이후 게임 중에 일이 생기면(입장, 닿음, 타이머) Room 이 {@link #dispatch} 로 알려준다.</li>
+ * </ol>
+ *
+ * <p>막는 것
+ * <ul>
+ *   <li>Java 클래스, 파일, 네트워크, 스레드 접근: SandboxPolicy.CONSTRAINED 로 차단. 플랫폼 기능은 HostApi 로만.</li>
+ *   <li>무한 루프: 호출마다 실행 문장 수 제한(statement limit). 넘으면 스크립트를 멈춘다 (방은 계속 돈다).</li>
+ * </ul>
+ *
+ * <p>GraalJS Context 는 스레드 안전하지 않으므로 항상 방의 루프 스레드에서만 호출해야 한다.
+ */
+public final class ServerScript implements AutoCloseable {
+
+    static final long STATEMENT_LIMIT = 1_000_000;
+
+    private static final Engine ENGINE = Engine.newBuilder("js")
+            .sandbox(SandboxPolicy.CONSTRAINED)
+            .out(OutputStream.nullOutputStream())
+            .err(OutputStream.nullOutputStream())
+            .option("engine.WarnInterpreterOnly", "false")
+            .build();
+
+    private static final Source RUNTIME = loadRuntime();
+
+    private final Context context;
+    private final HostApi.Target target;
+    private Value dispatcher;
+    private boolean dead;
+
+    /**
+     * @param partsJson 맵의 블록 목록(JSON 배열). 스크립트 쪽 workspace 가 이걸로 시작한다
+     */
+    public ServerScript(String code, String partsJson, HostApi.Target target) {
+        this.target = target;
+        this.context = Context.newBuilder("js")
+                .engine(ENGINE)
+                .sandbox(SandboxPolicy.CONSTRAINED)
+                .resourceLimits(ResourceLimits.newBuilder().statementLimit(STATEMENT_LIMIT, null).build())
+                .build();
+        guard("스크립트 시작", () -> {
+            dispatcher = context.eval(RUNTIME).execute(new HostApi(target), partsJson);
+            context.eval(Source.newBuilder("js", code, "server.js").buildLiteral());
+        });
+    }
+
+    /** 게임 이벤트를 스크립트에 전달한다. type: join, leave, touch, timer */
+    public void dispatch(String type, String json) {
+        if (dead || dispatcher == null) return;
+        guard("이벤트(" + type + ") 처리", () -> dispatcher.execute(type, json));
+    }
+
+    public boolean isDead() {
+        return dead;
+    }
+
+    private void guard(String what, Runnable r) {
+        if (dead) return;
+        context.resetLimits();
+        try {
+            r.run();
+        } catch (PolyglotException e) {
+            if (e.isResourceExhausted() || e.isCancelled()) {
+                dead = true;
+                target.log("error", "스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.");
+            } else {
+                target.log("error", what + " 중 오류: " + describe(e));
+                // 시작 중 오류면 핸들러가 반쯤만 등록됐을 수 있지만, 데모에서는 등록된 것까지는 그대로 돌린다
+            }
+        }
+    }
+
+    private static String describe(PolyglotException e) {
+        String msg = e.getMessage();
+        var loc = e.getSourceLocation();
+        if (loc != null && "server.js".equals(loc.getSource().getName())) {
+            msg += " (server.js:" + loc.getStartLine() + ")";
+        }
+        return msg;
+    }
+
+    /** 저장·발행할 때 실행하지 않고 문법만 검사한다. @return 오류 메시지, 없으면 null */
+    public static String checkSyntax(String code) {
+        try (Context c = Context.newBuilder("js").engine(ENGINE).sandbox(SandboxPolicy.CONSTRAINED).build()) {
+            c.parse(Source.newBuilder("js", code, "server.js").buildLiteral());
+            return null;
+        } catch (PolyglotException e) {
+            return describe(e);
+        }
+    }
+
+    @Override
+    public void close() {
+        try {
+            context.close(true);
+        } catch (RuntimeException ignored) {
+            // 이미 닫힌 경우
+        }
+    }
+
+    private static Source loadRuntime() {
+        try (InputStream in = new ClassPathResource("play/script/runtime.js").getInputStream()) {
+            return Source.newBuilder("js", new String(in.readAllBytes(), StandardCharsets.UTF_8), "runtime.js").buildLiteral();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

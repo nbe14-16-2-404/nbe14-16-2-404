@@ -1,0 +1,217 @@
+package com.back.domain.play.game;
+
+import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.game.entity.GameApp;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithAnonymousUser;
+import org.springframework.security.test.context.support.WithUserDetails;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@ActiveProfiles("test")
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class ApiV1GameAppControllerTest {
+    static final String URL = "/api/v1/game-apps";
+
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    GameAppService gameAppService;
+    @Autowired
+    MemberService memberService;
+
+    /** user1이 만든, 아직 발행하지 않은 게임 */
+    long gameId;
+
+    @BeforeEach
+    void setUp() {
+        GameApp gameApp = gameAppService.create(
+                memberService.findByUsername("user1").get(), "용암 탈출", "", Place.template("3d"));
+        gameId = gameApp.getId();
+    }
+
+    ResultActions save(String script, String partsJson, String hostsJson) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "용암 탈출 2", "description": "설명", "allowedHosts": %s,
+                 "place": {"dimension": "3d", "script": "%s", "parts": %s}}
+                """.formatted(hostsJson, script, partsJson)));
+    }
+
+    ResultActions save(String script) throws Exception {
+        return save(script, "[]", "[]");
+    }
+
+    @Test
+    @DisplayName("만들기: 바닥판과 스폰이 있는 초안으로 시작하고 공개 목록에는 없다")
+    @WithUserDetails("user2")
+    void create() throws Exception {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": " 새 게임 ", "dimension": "2d"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"))
+                .andExpect(jsonPath("$.data.title").value("새 게임"))
+                .andExpect(jsonPath("$.data.dimension").value("2d"))
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.maxPlayers").value(12));
+
+        mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[?(@.title == '새 게임')]").isEmpty());
+        mvc.perform(get(URL + "/mine")).andExpect(jsonPath("$.data.content.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("만들기: 비로그인 401-1, 잘못된 차원·빈 제목 400-1")
+    @WithAnonymousUser
+    void createRequiresLogin() throws Exception {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "a", "dimension": "3d"}"""))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
+        mvc.perform(get(URL + "/mine")).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithUserDetails("user1")
+    void createValidatesInput() throws Exception {
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": " ", "dimension": "4d"}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.msg").value(containsString("title-NotBlank")))
+                .andExpect(jsonPath("$.msg").value(containsString("dimension-Pattern")));
+    }
+
+    @Test
+    @DisplayName("초안 저장: 다시 읽으면 같은 맵과 스크립트가 나온다")
+    @WithUserDetails("user1")
+    void saveAndLoadDraft() throws Exception {
+        save("print(1);", """
+                [{"id": "a", "name": "Lava", "position": [0, 1, 2], "size": [4, 1, 4], "color": "#ff0000"},
+                 {"id": "a", "name": "같은 id", "position": [99999, 0, 0]}, null]""", "[\"https://API.example.com/v1\"]")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scriptError").doesNotExist());
+
+        mvc.perform(get(URL + "/" + gameId + "/draft"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.game.title").value("용암 탈출 2"))
+                .andExpect(jsonPath("$.data.place.script").value("print(1);"))
+                .andExpect(jsonPath("$.data.place.parts.length()").value(2))
+                .andExpect(jsonPath("$.data.place.parts[0].color").value("#ff0000"))
+                .andExpect(jsonPath("$.data.place.parts[1].id").value(not("a")))
+                .andExpect(jsonPath("$.data.place.parts[1].position[0]").value(5000.0))
+                .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));
+    }
+
+    @Test
+    @DisplayName("초안 저장: 도메인이 아닌 허용 도메인은 400-1")
+    @WithUserDetails("user1")
+    void saveRejectsBadHost() throws Exception {
+        save("", "[]", "[\"localhost\"]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+    }
+
+    @Test
+    @DisplayName("주인이 아니면 초안 조회·저장·발행 모두 403-3 (운영자도 마찬가지)")
+    @WithUserDetails("admin")
+    void onlyOwnerCanEdit() throws Exception {
+        for (ResultActions result : new ResultActions[]{
+                mvc.perform(get(URL + "/" + gameId + "/draft")),
+                save("print('탈취');"),
+                mvc.perform(post(URL + "/" + gameId + "/publish"))
+        }) {
+            result.andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
+        }
+        assertThat(gameAppService.loadPlace(gameId, 0).script).doesNotContain("탈취");
+    }
+
+    @Test
+    @DisplayName("발행: 공개되고, 그 뒤 초안을 고쳐도 발행본은 그대로다")
+    @WithUserDetails("user1")
+    void publish() throws Exception {
+        mvc.perform(get(URL + "/" + gameId)).andExpect(status().isNotFound());
+
+        save("print('v1');");
+        mvc.perform(post(URL + "/" + gameId + "/publish"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.data.publishedVersion").value(1));
+        save("print('v2 작업 중');");
+
+        assertThat(gameAppService.loadPlace(gameId, 1).script).isEqualTo("print('v1');");
+        assertThat(gameAppService.loadPlace(gameId, 0).script).isEqualTo("print('v2 작업 중');");
+
+        mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(jsonPath("$.data.publishedVersion").value(2));
+        assertThat(gameAppService.loadPlace(gameId, 1).script).isEqualTo("print('v1');");
+    }
+
+    @Test
+    @DisplayName("문법 오류: 저장은 되고 오류를 알려주지만, 발행은 400-9")
+    @WithUserDetails("user1")
+    void syntaxError() throws Exception {
+        save("let a = ;")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scriptError").value(containsString("server.js")));
+
+        mvc.perform(post(URL + "/" + gameId + "/publish"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-9"));
+    }
+
+    @Test
+    @DisplayName("공개 목록·상세는 비로그인도 보지만 스크립트는 들어 있지 않다")
+    @WithAnonymousUser
+    void publicEndpoints() throws Exception {
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+
+        mvc.perform(get(URL))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].id").value(gameId))
+                .andExpect(jsonPath("$.data.content[0].ownerName").value("유저1"));
+        mvc.perform(get(URL + "/" + gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.place").doesNotExist())
+                .andExpect(jsonPath("$.data.script").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("비공개 처리: 운영자만 할 수 있고, 목록·상세에서 빠지고, 다시 발행하면 403-4")
+    @WithUserDetails("admin")
+    void hide() throws Exception {
+        var owner = memberService.findByUsername("user1").get();
+        gameAppService.publish(owner, gameId);
+
+        mvc.perform(post("/api/v1/adm/game-apps/" + gameId + "/hide")).andExpect(status().isOk());
+
+        mvc.perform(get(URL + "/" + gameId)).andExpect(status().isNotFound());
+        mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[?(@.id == %d)]".formatted(gameId)).isEmpty());
+        assertThatThrownBy(() -> gameAppService.publish(owner, gameId))
+                .hasMessageContaining("403-4");
+    }
+
+    @Test
+    @WithUserDetails("user1")
+    void hideRequiresAdmin() throws Exception {
+        mvc.perform(post("/api/v1/adm/game-apps/" + gameId + "/hide"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-1"));
+    }
+}

@@ -1,0 +1,177 @@
+package com.back.domain.play.script;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 회원 스크립트 샌드박스 검증. 방(Room) 없이 가짜 Target 으로 스크립트만 돌려 본다.
+ */
+class ServerScriptTest {
+
+    static final String PARTS = """
+            [{"id":"a","name":"Lava","kind":"Part","position":[0,0,0],"size":[4,1,4],"color":"#ff0000","transparency":0,"canCollide":true}]
+            """;
+
+    /** 스크립트가 플랫폼에 한 부탁을 기록만 하는 가짜 */
+    static class Recorder implements HostApi.Target {
+        final List<String> calls = new ArrayList<>();
+        final Map<String, String> store = new HashMap<>();
+
+        public void setPart(String id, String key, String v) { calls.add("setPart " + id + " " + key + " " + v); }
+        public String createPart(String json) { calls.add("create " + json); return json.replace("{", "{\"id\":\"s1\","); }
+        public void destroyPart(String id) { calls.add("destroy " + id); }
+        public String playerPosition(String id) { return "[1,2,3]"; }
+        public void respawn(String id) { calls.add("respawn " + id); }
+        public void message(String id, String text) { calls.add("message " + id + " " + text); }
+        public void broadcast(String text) { calls.add("broadcast " + text); }
+        public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
+        public void setTimer(int id, double ms, boolean repeat) { calls.add("timer " + id + " " + (long) ms + " " + repeat); }
+        public void clearTimer(int id) { calls.add("clearTimer " + id); }
+        public String storeGet(String key) { return store.get(key); }
+        public String storeSet(String key, String v) { store.put(key, v); return null; }
+        public void log(String level, String text) { calls.add("log " + level + " " + text); }
+        public void teleportPlayer(String id, String pos) { calls.add("teleport " + id + " " + pos); }
+        public boolean hasSecret(String name) { return false; }
+        public String fetch(int id, String url, String opts) { calls.add("fetch " + id + " " + url + " " + opts); return null; }
+
+        List<Integer> timerIds() {
+            return calls.stream().filter(c -> c.startsWith("timer ")).map(c -> Integer.parseInt(c.split(" ")[1])).toList();
+        }
+    }
+
+    @Test
+    void 이벤트_핸들러와_API가_플랫폼_호출로_바뀐다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const lava = workspace.find('Lava');
+                lava.onTouched((player) => {
+                  player.respawn();
+                  lava.color = '#00ff00';
+                  datastore.set('hits', (datastore.get('hits') || 0) + 1);
+                });
+                players.onJoin((p) => p.setStat('코인', 0));
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("touch", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+            s.dispatch("touch", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly(
+                "stat u1 코인 0",
+                "respawn u1",
+                "setPart a color \"#00ff00\"",
+                "respawn u1",
+                "setPart a color \"#00ff00\"");
+        assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void Java와_호스트_객체에_접근할_수_없다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                print(typeof Java, typeof Polyglot, typeof host, typeof load);
+                """, PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        assertThat(r.calls).containsExactly("log info undefined undefined undefined undefined");
+    }
+
+    @Test
+    void 무한_루프는_스크립트만_멈춘다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("players.onJoin(() => { while (true) {} });", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            assertThat(s.isDead()).isTrue();
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}"); // 멈춘 뒤에는 무시
+        }
+        assertThat(r.calls).hasSize(1);
+        assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 너무 오래");
+    }
+
+    @Test
+    void 핸들러_하나의_오류는_다른_핸들러를_막지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin(() => { nope(); });
+                players.onJoin((p) => p.message('hi'));
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly(
+                "log error ReferenceError: nope is not defined (server.js:1)",
+                "message u1 hi");
+    }
+
+    @Test
+    void 채팅과_비동기_fetch() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  const res = await http.fetch('https://example.com/api', { query: { q: text } });
+                  player.message(res.status + ' ' + res.json().answer);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+            assertThat(r.calls).containsExactly("fetch 1 https://example.com/api {\"query\":{\"q\":\"사과\"}}");
+            // 응답은 나중에 따로 온다. 그때 await 뒤 코드가 이어서 실행된다
+            s.dispatch("fetch", "{\"id\":1,\"response\":\"{\\\"status\\\":200,\\\"headers\\\":{},\\\"text\\\":\\\"{\\\\\\\"answer\\\\\\\":42}\\\"}\"}");
+        }
+        assertThat(r.calls).last().isEqualTo("message u1 200 42");
+    }
+
+    @Test
+    void fetch_실패는_await_에서_예외가_된다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin(async (p) => {
+                  try { await http.fetch('https://x.com'); } catch (e) { p.message('실패: ' + e.message); }
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            s.dispatch("fetch", "{\"id\":1,\"error\":\"허용되지 않은 도메인\"}");
+        }
+        assertThat(r.calls).last().isEqualTo("message u1 실패: 허용되지 않은 도메인");
+    }
+
+    @Test
+    void 끝말잇기_샘플_혼자면_봇과_대결() throws Exception {
+        String code;
+        try (var in = getClass().getResourceAsStream("/play/samples/word-chain.server.js")) {
+            code = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String parts = """
+                [{"id":"b","name":"Board","kind":"Part","position":[0,7,0],"size":[16,7,1],"color":"#2d3436","transparency":0,"canCollide":true,"text":""},
+                 {"id":"p1","name":"Pad","kind":"Part","position":[0,0,5],"size":[4,1.5,4],"color":"#636e72","transparency":0,"canCollide":true,"text":""},
+                 {"id":"p2","name":"Pad","kind":"Part","position":[5,0,5],"size":[4,1.5,4],"color":"#636e72","transparency":0,"canCollide":true,"text":""}]
+                """;
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript(code, parts, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"!시작\"}");
+            assertThat(r.calls).anyMatch(c -> c.startsWith("teleport u1 "));
+            assertThat(r.calls).contains("setPart p2 text \"🤖 봇\"");
+
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+            assertThat(r.calls).contains("broadcast 철수: 사과");
+
+            // 봇 차례: after(1.5) 타이머가 울리면 '과'로 시작하는 단어를 낸다
+            for (int id : r.timerIds()) s.dispatch("timer", "{\"id\":" + id + "}");
+            assertThat(r.calls).anyMatch(c -> c.startsWith("broadcast 🤖 봇: 과"));
+
+            // 내 차례에 끝말이 안 맞으면 거절 메시지만
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"바나나\"}");
+            assertThat(r.calls).last().asString().startsWith("message u1 ").contains("(으)로 시작해야 해요");
+        }
+    }
+
+    @Test
+    void 문법_검사() {
+        assertThat(ServerScript.checkSyntax("let a = 1;")).isNull();
+        assertThat(ServerScript.checkSyntax("let a = ;")).contains("server.js");
+    }
+}
