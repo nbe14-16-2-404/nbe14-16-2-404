@@ -17,8 +17,9 @@ WORKDIR /app
 COPY --from=build /app/build/libs/*-SNAPSHOT.jar app.jar
 
 ENV SPRING_PROFILES_ACTIVE=prod
-# Render Free 인스턴스(RAM 512MB)에 맞춰 힙을 컨테이너 메모리의 75%로 제한한다.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC"
+# Render Free 인스턴스(RAM 512MB)에 맞춰 힙을 컨테이너 메모리의 50%(256MB)로 제한한다.
+# 힙 말고도 클래스 정보·컴파일된 코드 등으로 약 180MB를 쓴다. 75%(384MB)면 합이 512MB를 넘어 강제 종료될 수 있다.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50 -XX:+UseSerialGC"
 
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
