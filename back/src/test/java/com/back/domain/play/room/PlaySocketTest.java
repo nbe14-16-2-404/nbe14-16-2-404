@@ -2,6 +2,7 @@ package com.back.domain.play.room;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
 import jakarta.persistence.EntityManager;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
@@ -24,6 +26,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -32,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mockingDetails;
 
 // 실제 서버를 띄우고 웹소켓으로 접속한다. 방은 다른 스레드에서 돌고 DB도 커밋돼야 하므로
 // @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
@@ -47,6 +51,9 @@ class PlaySocketTest {
     MemberService memberService;
     @Autowired
     RoomManager roomManager;
+    /** 저장소를 연 횟수와 돌려준 횟수를 세려고 진짜 빈을 감싼다 (동작은 그대로) */
+    @MockitoSpyBean
+    DataStoreService dataStoreService;
     @Autowired
     ObjectMapper mapper;
     @Autowired
@@ -58,7 +65,8 @@ class PlaySocketTest {
     /** 테스트마다 새로 만드는, 발행까지 끝난 게임 */
     long gameId;
     final List<Long> createdGameIds = new ArrayList<>();
-    final List<WebSocketSession> sessions = new ArrayList<>();
+    // t9에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
+    final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
 
     @BeforeEach
     void setUp() {
@@ -170,6 +178,58 @@ class PlaySocketTest {
         assertThat(PlaySocketHandler.cleanName("가".repeat(20))).hasSize(16);
         assertThat(PlaySocketHandler.cleanName("  ")).startsWith("Player");
         assertThat(PlaySocketHandler.cleanName(null)).startsWith("Player");
+        assertThat(PlaySocketHandler.cleanName("%zz")).isEqualTo("%zz"); // 잘못된 인코딩은 서버 오류가 아니라 그대로 쓴다
+    }
+
+    @Test
+    @DisplayName("여러 명이 동시에 들어왔다 모두 나가면, 저장소를 연 횟수만큼 돌려준다 (열린 저장소가 남지 않는다)")
+    void t9() throws Exception {
+        List<CompletableFuture<Client>> joins = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            int n = i;
+            joins.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return connect("/ws/play?game=" + gameId + "&name=p" + n);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }));
+        }
+        for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
+
+        assertThat(roomManager.roomCount()).isEqualTo(1);
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(5);
+
+        for (CompletableFuture<Client> join : joins) join.get().session.close();
+        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> calls("close") == calls("open"));
+        assertThat(calls("open")).isPositive();
+    }
+
+    @Test
+    @DisplayName("다시 발행해 옛 버전 방이 닫혀도, 새 버전 방이 쓰는 저장소는 계속 열려 있다")
+    void t10() throws Exception {
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        gameAppService.publish(owner, gameId);
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+
+        a.session.close();
+        waitUntil(() -> roomManager.roomCount() == 1);
+        waitUntil(() -> calls("close") == 1);
+        assertThat(calls("open")).isEqualTo(2);
+
+        b.session.close();
+        waitUntil(() -> calls("close") == 2);
+    }
+
+    /** 이 테스트의 게임에 대해 DataStoreService의 open/close가 불린 횟수 */
+    long calls(String method) {
+        return mockingDetails(dataStoreService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals(method))
+                .filter(i -> Long.valueOf(gameId).equals(i.getArguments()[0]))
+                .count();
     }
 
     long createGame(boolean publish) {

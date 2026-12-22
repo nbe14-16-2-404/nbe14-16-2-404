@@ -89,9 +89,18 @@ public class PlaySocketHandler extends TextWebSocketHandler {
 
     /** 다른 사람 화면에 그대로 보이는 값이라 제어 문자와 꺾쇠를 지우고 16자로 자른다. 비어 있으면 임시 이름을 준다. */
     static String cleanName(String raw) {
-        String name = raw == null ? "" : URLDecoder.decode(raw, StandardCharsets.UTF_8).strip();
+        String name = raw == null ? "" : decodeOrRaw(raw).strip();
         name = name.replaceAll("[\\p{Cntrl}<>]", "");
         if (name.isEmpty()) name = "Player" + (int) (Math.random() * 9000 + 1000);
         return name.length() > 16 ? name.substring(0, 16) : name;
+    }
+
+    /** 잘못된 %인코딩(예: %zz)은 사용자의 입력 실수라 서버 오류로 다루지 않고, 받은 글자 그대로 쓴다. */
+    private static String decodeOrRaw(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return raw;
+        }
     }
 }

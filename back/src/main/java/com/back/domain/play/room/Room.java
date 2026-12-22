@@ -51,6 +51,8 @@ public class Room implements HostApi.Target {
     static final double[] PLAYER_HALF = {1, 2, 1};
     /** 위치 검사용 최대 속도 (걷기·낙하를 넉넉히 덮는 값) */
     static final double MAX_SPEED = 90;
+    /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
+    static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
     static final int MAX_PARTS = 3000;
     static final int MAX_LOGS_PER_SEC = 20;
@@ -147,7 +149,7 @@ public class Room implements HostApi.Target {
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
         p.session = new ConcurrentWebSocketSessionDecorator(raw, 2000, 512 * 1024);
         p.pos = spawnPosition();
-        p.lastPosAt = now();
+        p.move.reset(now());
         players.put(p.id, p);
         playerBySession.put(raw.getId(), p.id);
 
@@ -229,11 +231,9 @@ public class Room implements HostApi.Target {
         for (double v : np) if (!Double.isFinite(v)) return;
         if ("2d".equals(dimension)) np[2] = 0;
 
-        long t = now();
-        double elapsed = Math.min(1000, Math.max(16, t - p.lastPosAt)) / 1000.0;
-        p.lastPosAt = t;
         double dist = Math.sqrt(sq(np[0] - p.pos[0]) + sq(np[1] - p.pos[1]) + sq(np[2] - p.pos[2]));
-        if (dist > MAX_SPEED * elapsed + 3) {
+        // 메시지 간격이 아니라 실제 흐른 시간만큼만 움직일 수 있다. 위치를 아주 자주 보내도 더 빨리 가지 못한다
+        if (!p.move.tryMove(dist, now())) {
             teleport(p, p.pos);
             return;
         }
@@ -503,7 +503,7 @@ public class Room implements HostApi.Target {
         p.seq++;
         p.pos = pos.clone();
         p.touching.clear();
-        p.lastPosAt = now();
+        p.move.reset(now());
         ObjectNode m = mapper.createObjectNode();
         m.put("t", "teleport");
         m.put("n", p.seq);
@@ -581,7 +581,8 @@ public class Room implements HostApi.Target {
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
         int seq;
-        long lastPosAt;
+        /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
+        final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
         long lastChatAt;
         Set<String> touching = new HashSet<>();
         Map<String, JsonNode> stats = new LinkedHashMap<>();

@@ -77,8 +77,15 @@ public class RoomManager {
             }
 
             Room[] holder = new Room[1];
-            Room room = new Room(key, gameApp.getTitle(), false, place, this,
-                    () -> onClosed(holder[0], gameAppId), mapper, store, gateway, grant);
+            Room room;
+            try {
+                room = new Room(key, gameApp.getTitle(), false, place, this,
+                        () -> onClosed(holder[0], gameAppId), mapper, store, gateway, grant);
+            } catch (RuntimeException e) {
+                // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
+                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                throw e;
+            }
             holder[0] = room;
             rooms.put(key, room);
             return enter(room, session, name);
