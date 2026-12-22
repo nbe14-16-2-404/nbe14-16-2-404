@@ -1,0 +1,130 @@
+package com.back.domain.play.game.controller;
+
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.play.game.dto.GameAppDto;
+import com.back.domain.play.game.dto.GameDraftDto;
+import com.back.domain.play.game.entity.GameApp;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppService;
+import com.back.global.rq.Rq;
+import com.back.global.rsData.RsData;
+import com.back.standard.dto.PageDto;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+// v1 끝말잇기 대전이 /api/v1/games를 쓰고 있어, 회원이 만든 게임은 /api/v1/game-apps로 나눴다.
+@RestController
+@RequestMapping("/api/v1/game-apps")
+@RequiredArgsConstructor
+@Validated
+@Tag(name = "ApiV1GameAppController", description = "API 회원 제작 게임 컨트롤러")
+@SecurityRequirement(name = "bearerAuth")
+public class ApiV1GameAppController {
+    private final GameAppService gameAppService;
+    private final Rq rq;
+
+
+    @GetMapping
+    @Transactional(readOnly = true)
+    @Operation(summary = "공개 게임 목록", description = "최근 발행 순. 로그인 없이 볼 수 있다.")
+    public RsData<PageDto<GameAppDto>> getItems(
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        return new RsData<>(
+                "200-1",
+                "공개 게임 목록입니다.",
+                new PageDto<>(gameAppService.findPublishedPage(page, pageSize).map(GameAppDto::new))
+        );
+    }
+
+    @GetMapping("/mine")
+    @Transactional(readOnly = true)
+    @Operation(summary = "내가 만든 게임 목록", description = "발행 전 게임도 포함. 최근에 만든 순")
+    public RsData<PageDto<GameAppDto>> getMyItems(
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        return new RsData<>(
+                "200-1",
+                "내가 만든 게임 목록입니다.",
+                new PageDto<>(gameAppService.findMyPage(rq.getActor(), page, pageSize).map(GameAppDto::new))
+        );
+    }
+
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    @Operation(summary = "공개 게임 상세", description = "발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다.")
+    public RsData<GameAppDto> getItem(@PathVariable long id) {
+        return new RsData<>("200-1", "게임 정보입니다.", new GameAppDto(gameAppService.findPublished(id)));
+    }
+
+
+    public record GameCreateReqBody(
+            @NotBlank @Size(max = 40) String title,
+            @Size(max = 500) String description,
+            @NotNull @Pattern(regexp = "2d|3d") String dimension
+    ) {
+    }
+
+    @PostMapping
+    @Transactional
+    @Operation(summary = "게임 만들기", description = "바닥판과 스폰 지점이 놓인 초안으로 시작한다.")
+    public RsData<GameAppDto> create(@Valid @RequestBody GameCreateReqBody reqBody) {
+        Member actor = rq.getActorFromDb();
+        GameApp gameApp = gameAppService.create(
+                actor,
+                reqBody.title(),
+                reqBody.description() == null ? "" : reqBody.description(),
+                Place.template(reqBody.dimension())
+        );
+
+        return new RsData<>("201-1", "'%s' 게임을 만들었습니다.".formatted(gameApp.getTitle()), new GameAppDto(gameApp));
+    }
+
+
+    @GetMapping("/{id}/draft")
+    @Operation(summary = "초안 조회 (에디터)", description = "맵·스크립트·허용 도메인. 주인이 아니면 403-3")
+    public RsData<GameDraftDto> getDraft(@PathVariable long id) {
+        return new RsData<>("200-1", "초안입니다.", gameAppService.findDraft(rq.getActor(), id));
+    }
+
+    public record GameDraftSaveReqBody(
+            @NotBlank @Size(max = 40) String title,
+            @NotNull @Size(max = 500) String description,
+            @NotNull List<String> allowedHosts,
+            @NotNull Place place
+    ) {
+    }
+
+    @PutMapping("/{id}/draft")
+    @Operation(summary = "초안 저장", description = "문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3")
+    public RsData<GameDraftDto> saveDraft(@PathVariable long id, @Valid @RequestBody GameDraftSaveReqBody reqBody) {
+        GameDraftDto draft = gameAppService.saveDraft(
+                rq.getActor(), id, reqBody.title(), reqBody.description(), reqBody.allowedHosts(), reqBody.place());
+
+        return new RsData<>(
+                "200-1",
+                draft.scriptError() == null ? "초안을 저장했습니다." : "초안을 저장했습니다. 스크립트에 문법 오류가 있습니다.",
+                draft
+        );
+    }
+
+    @PostMapping("/{id}/publish")
+    @Transactional
+    @Operation(summary = "발행", description = "초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4")
+    public RsData<GameAppDto> publish(@PathVariable long id) {
+        GameApp gameApp = gameAppService.publish(rq.getActor(), id);
+
+        return new RsData<>("200-1", "버전 %d을(를) 발행했습니다.".formatted(gameApp.getPublishedVersion()), new GameAppDto(gameApp));
+    }
+}

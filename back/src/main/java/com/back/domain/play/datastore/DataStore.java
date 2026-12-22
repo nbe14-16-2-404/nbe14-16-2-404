@@ -1,0 +1,87 @@
+package com.back.domain.play.datastore;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+
+/**
+ * 열려 있는 저장소 하나 (게임 + 테스트/공개 구분마다 하나). 로블록스의 DataStore에 해당한다.
+ * <p>
+ * get/set은 메모리만 만지고 바로 돌아온다. 방 루프(초당 20번)에서 부르는데, 여기서 DB를 기다리면
+ * 그 방의 모든 플레이어가 멈추기 때문이다. DB 저장은 다른 스레드가 바뀐 키만 모아서 한다.
+ * 대신 서버가 갑자기 죽으면 아직 저장하지 못한 마지막 변경은 사라질 수 있다.
+ */
+public final class DataStore {
+    public static final int MAX_KEYS = 1000;
+    public static final int MAX_KEY_CHARS = 100;
+    public static final int MAX_VALUE_CHARS = 4000;
+
+    private final Map<String, String> values;
+    private final Consumer<Map<String, String>> writer;
+    private final Executor executor;
+
+    private Map<String, String> dirty = new HashMap<>();
+    private boolean flushScheduled;
+    private boolean writing;
+    /** 저장 순서가 뒤바뀌지 않게, DB 저장은 한 번에 하나만 한다. */
+    private final Object writeLock = new Object();
+
+    DataStore(Map<String, String> loaded, Consumer<Map<String, String>> writer, Executor executor) {
+        this.values = new HashMap<>(loaded);
+        this.writer = writer;
+        this.executor = executor;
+    }
+
+    /** @return 저장된 JSON. 없으면 null */
+    public synchronized String get(String key) {
+        return values.get(key);
+    }
+
+    /** @return 받아들였으면 null, 아니면 실패 이유 (HostApi.storeSet 약속과 같다) */
+    public synchronized String set(String key, String json) {
+        if (key.isEmpty() || key.length() > MAX_KEY_CHARS) return "키는 1~" + MAX_KEY_CHARS + "자여야 합니다";
+        if (json.length() > MAX_VALUE_CHARS) return "값이 너무 큽니다 (최대 " + MAX_VALUE_CHARS + "자)";
+        if (!values.containsKey(key) && values.size() >= MAX_KEYS) return "저장소 키 개수 한도(" + MAX_KEYS + ")를 넘었습니다";
+
+        values.put(key, json);
+        dirty.put(key, json);
+        if (!flushScheduled) {
+            flushScheduled = true;
+            executor.execute(this::flush);
+        }
+        return null;
+    }
+
+    /** 아직 저장하지 않은 변경을 DB에 쓴다. 실패하면 다음 저장 때 다시 시도하도록 남겨 둔다. */
+    void flush() {
+        synchronized (writeLock) {
+            Map<String, String> batch;
+            synchronized (this) {
+                flushScheduled = false;
+                if (dirty.isEmpty()) return;
+                batch = dirty;
+                dirty = new HashMap<>();
+                writing = true;
+            }
+            try {
+                writer.accept(batch);
+                finishWriting(Map.of());
+            } catch (RuntimeException e) {
+                finishWriting(batch);
+                throw e;
+            }
+        }
+    }
+
+    /** @param failed 저장하지 못해 다시 써야 하는 값 */
+    private synchronized void finishWriting(Map<String, String> failed) {
+        failed.forEach(dirty::putIfAbsent); // 그사이 새로 바뀐 값이 있으면 새 값을 지킨다
+        writing = false;
+    }
+
+    /** 모든 변경이 DB에 들어갔는지. 저장하는 중이면 false */
+    synchronized boolean isSaved() {
+        return dirty.isEmpty() && !writing;
+    }
+}

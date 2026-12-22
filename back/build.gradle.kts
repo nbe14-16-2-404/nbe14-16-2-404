@@ -18,7 +18,12 @@ repositories {
 	mavenCentral()
 }
 
+val graalVersion = "25.6.5.1"
+
 dependencies {
+	// GraalJS: 회원이 쓴 서버 스크립트(server.js)를 샌드박스에서 실행
+	implementation("org.graalvm.polyglot:polyglot:$graalVersion")
+	implementation("org.graalvm.polyglot:js-community:$graalVersion")
 	implementation("org.springframework.boot:spring-boot-h2console")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-validation")

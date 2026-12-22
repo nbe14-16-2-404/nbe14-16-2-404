@@ -1,0 +1,23 @@
+{
+  "title": "코인 점프 2D",
+  "description": "같은 엔진의 2D 모드 예시. 옆에서 보는 카메라로 발판을 오르며 코인을 모읍니다. 파란 발판은 서버 스크립트가 움직입니다.",
+  "place": {
+    "dimension": "2d",
+    "parts": [
+      { "id": "ground-l", "name": "Ground", "position": [-20, -0.5, 0], "size": [30, 1, 6], "color": "#5b8c3a" },
+      { "id": "spawn", "name": "SpawnLocation", "kind": "Spawn", "position": [-28, 0.25, 0], "size": [4, 0.5, 4], "color": "#dfe6e9" },
+      { "id": "lava", "name": "Lava", "position": [5, -3, 0], "size": [20, 1, 6], "color": "#e74c3c" },
+      { "id": "step1", "name": "Step", "position": [2, 2, 0], "size": [5, 1, 6], "color": "#a29bfe" },
+      { "id": "step2", "name": "Step", "position": [9, 4, 0], "size": [5, 1, 6], "color": "#a29bfe" },
+      { "id": "lift", "name": "Lift", "position": [17, 5, 0], "size": [4, 1, 6], "color": "#0984e3" },
+      { "id": "ledge", "name": "Ledge", "position": [26, 8.5, 0], "size": [10, 1, 6], "color": "#5b8c3a" },
+      { "id": "c1", "name": "Coin", "position": [-14, 1.5, 0], "size": [1, 1, 1], "color": "#ffd32a", "canCollide": false },
+      { "id": "c2", "name": "Coin", "position": [2, 4.5, 0], "size": [1, 1, 1], "color": "#ffd32a", "canCollide": false },
+      { "id": "c3", "name": "Coin", "position": [9, 6.5, 0], "size": [1, 1, 1], "color": "#ffd32a", "canCollide": false },
+      { "id": "c4", "name": "Coin", "position": [17, 12, 0], "size": [1, 1, 1], "color": "#ffd32a", "canCollide": false },
+      { "id": "c5", "name": "Coin", "position": [24, 11, 0], "size": [1, 1, 1], "color": "#ffd32a", "canCollide": false },
+      { "id": "c6", "name": "Coin", "position": [29, 11, 0], "size": [1, 1, 1], "color": "#ffd32a", "canCollide": false }
+    ],
+    "script": "// 코인 점프 2D — 3D 와 같은 엔진·같은 스크립트 API, 카메라만 옆에서 본다\n\n// 1) 코인: 닿으면 +1, 5초 뒤 같은 자리에 새로 생긴다 (workspace.create)\nfunction setupCoin(coin) {\n  coin.onTouched((player) => {\n    const pos = coin.position;\n    coin.destroy();\n    player.setStat('코인', (player.getStat('코인') || 0) + 1);\n    after(5, () => setupCoin(workspace.create({ name: 'Coin', position: pos, size: [1, 1, 1], color: '#ffd32a', canCollide: false })));\n  });\n}\nworkspace.findAll('Coin').forEach(setupCoin);\n\n// 2) 오르내리는 발판: 서버가 위치를 바꾸면 모든 플레이어 화면에 반영된다\nconst lift = workspace.find('Lift');\nlet t = 0;\nevery(0.05, () => {\n  t += 0.05;\n  const p = lift.position;\n  lift.position = [p[0], 5 + Math.sin(t * 1.2) * 4, p[2]];\n});\n\n// 3) 용암\nworkspace.findAll('Lava').forEach((lava) => lava.onTouched((player) => {\n  player.respawn();\n  player.message('앗 뜨거워!');\n}));\n\nplayers.onJoin((player) => {\n  player.setStat('코인', 0);\n  player.message('← → 이동, Space 점프. 코인을 모으세요!');\n});\n"
+  }
+}
