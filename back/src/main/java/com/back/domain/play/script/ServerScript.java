@@ -27,7 +27,8 @@ import org.springframework.core.io.ClassPathResource;
  * <p>막는 것
  * <ul>
  *   <li>Java 클래스, 파일, 네트워크, 스레드 접근: SandboxPolicy.CONSTRAINED 로 차단. 플랫폼 기능은 HostApi 로만.</li>
- *   <li>무한 루프: 호출마다 실행 문장 수 제한(statement limit). 넘으면 스크립트를 멈춘다 (방은 계속 돈다).</li>
+ *   <li>무한 루프: 호출마다 실행 문장 수 제한(statement limit). 넘으면 스크립트를 멈춘다 (방은 계속 돈다).
+ *       문장 수에 안 잡히는 오래 도는 내장 함수는 {@link ScriptMemoryGuard} 가 CPU 시간으로 멈춘다.</li>
  *   <li>메모리 독차지: {@link ScriptMemoryGuard} 가 지켜보다가 많이 쓰는 스크립트를 멈춘다.</li>
  * </ul>
  *
@@ -87,7 +88,7 @@ public final class ServerScript implements AutoCloseable {
             r.run();
         } catch (PolyglotException | IllegalStateException e) {
             // 메모리 때문에 이벤트 사이에 닫혔으면 다음 이벤트에서 여기로 온다
-            boolean outOfMemory = memory.isExceeded()
+            boolean outOfMemory = memory.isMemoryExceeded()
                     || e instanceof PolyglotException p && p.isResourceExhausted() && !p.isCancelled();
             if (outOfMemory) {
                 die("스크립트가 메모리를 너무 많이 써서 멈췄습니다. 큰 배열이나 문자열, 계속 쌓이는 데이터가 있는지 확인하세요.");

@@ -1,6 +1,8 @@
 package com.back.domain.play.script;
 
+import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -97,7 +99,7 @@ class ServerScriptTest {
         for (String code : List.of(
                 "let s = 'ab'; while (true) { s = s + s; s.charCodeAt(1); }",
                 "const k = []; while (true) k.push(new Array(1e5).fill(7));",
-                "new Array(3e7).fill(1.5);")) {
+                "[...new Array(3e7)];")) {
             Recorder r = new Recorder();
             try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
                 s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
@@ -107,6 +109,57 @@ class ServerScriptTest {
             assertThat(r.calls).as(code).hasSize(1);
             assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 메모리를 너무 많이");
         }
+    }
+
+    @Test
+    void 내장_함수_하나가_오래_돌아도_시간_제한으로_멈춘다() {
+        for (String code : List.of(
+                "/^(a+)+\\1b$/.test('a'.repeat(40));",
+                "const s = 'x'.repeat(1 << 22); for (let i = 0; i < 300000; i++) s.lastIndexOf('y' + i);")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+                assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+                assertThat(s.isDead()).as(code).isTrue();
+            }
+            assertThat(r.calls).as(code).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 너무 오래");
+        }
+    }
+
+    /** 배열 내장 함수는 도는 동안 밖에서 멈출 수 없어서, 시작하기 전에 길이로 막는다 */
+    @Test
+    void 길이를_속인_배열로_방을_세울_수_없다() {
+        for (String code : List.of(
+                "Array.prototype.indexOf.call({ length: 9e15 }, 1);",
+                "Array.prototype.forEach.call(Object.create({ length: 9e15 }), () => {});",
+                "let n = 0; Array.prototype.indexOf.call({ get length() { return n++ ? 9e15 : 1; } }, 1);",
+                "const f = () => {}; Object.defineProperty(f, 'length', { value: 9e15 }); Array.prototype.indexOf.call(f, 1);",
+                "class X extends Uint8Array { get length() { return 9e15; } } Array.prototype.indexOf.call(new X(1), 1);",
+                "const a = []; a.length = 4294967295; a.indexOf(1);",
+                "Array.from({ length: 9e15 });")) {
+            Recorder r = new Recorder();
+            ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r);
+            assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+            assertThat(s.isDead()).as(code).isFalse(); // 잡을 수 있는 오류라서 스크립트는 계속 돈다
+            assertThat(r.calls).as(code).singleElement().asString().contains("RangeError: 배열은 1000000칸까지만");
+            s.close();
+        }
+    }
+
+    @Test
+    void 길이를_막아도_보통_배열_코드는_그대로_동작한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                print([3, 1, 2].sort().map((x) => x * 2), [1, [2]].flat(), [1, 2].concat([3]).join('-'), String([1, 2]));
+                print(Array.from('가나'), Array.from({ length: 3 }, (_, i) => i), Array.from(new Uint8Array(2)), Array.from(new Map([[1, 2]])));
+                (function () { print(Array.prototype.slice.call(arguments), Array.prototype.slice.call('abc')); })(1, 2);
+                """, PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        assertThat(r.calls).containsExactly(
+                "log info [2,4,6] [1,2] 1-2-3 1,2",
+                "log info [\"가\",\"나\"] [0,1,2] [0,0] [[1,2]]",
+                "log info [1,2] [\"a\",\"b\",\"c\"]");
     }
 
     @Test

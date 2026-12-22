@@ -55,6 +55,8 @@ public class Room implements HostApi.Target {
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
     static final int MAX_PARTS = 3000;
+    /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
+    static final int MAX_STAT_CHARS = 50;
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_PENDING_FETCHES = 10;
     static final int CHAT_MIN_INTERVAL_MS = 300;
@@ -414,7 +416,9 @@ public class Room implements HostApi.Target {
         PlayerState p = players.get(playerId);
         if (p == null) return;
         if (!p.stats.containsKey(key) && p.stats.size() >= 5) throw new IllegalStateException("stat 은 5개까지입니다");
-        p.stats.put(clip(key, 20), mapper.readTree(valueJson));
+        JsonNode value = mapper.readTree(valueJson);
+        if (value.isString()) value = mapper.getNodeFactory().stringNode(clip(value.asString(), MAX_STAT_CHARS));
+        p.stats.put(clip(key, 20), value);
         statsDirty = true;
     }
 

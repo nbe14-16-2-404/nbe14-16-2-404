@@ -23,6 +23,41 @@
   delete globalThis.load;
   delete globalThis.loadWithNewGlobal;
 
+  // 배열 내장 함수는 길이만큼 돌고, 도는 동안 밖에서 멈출 수 없다. { length: 9e15 } 같은 가짜 배열로 방을 세우지 못하게 길이를 막는다.
+  // Proxy 는 검사할 때와 실제로 돌 때 길이를 다르게 답할 수 있어서 없앤다.
+  delete globalThis.Proxy;
+  const MAX_ARRAY = 1000000;
+  const { apply, getOwnPropertyDescriptor, getPrototypeOf } = Reflect;
+  const isArray = Array.isArray;
+  // Uint8Array 같은 타입 배열의 길이는 실제 메모리만큼이라 메모리 제한이 막는다. 바꿔치기만 못 하게 고정한다
+  const typedArray = getPrototypeOf(Uint8Array.prototype);
+  Object.defineProperty(typedArray, 'length', { configurable: false });
+  const checkLength = (target) => {
+    if (target === null || (typeof target !== 'object' && typeof target !== 'function')) return;
+    let owner = target;
+    let d;
+    while (owner && !(d = getOwnPropertyDescriptor(owner, 'length'))) owner = getPrototypeOf(owner);
+    if (!d || owner === typedArray) return;
+    // getter 는 읽을 때마다 다른 길이를 줄 수 있어서 거절한다
+    if (typeof d.value !== 'number' || d.value > MAX_ARRAY) {
+      throw new RangeError('배열은 ' + MAX_ARRAY + '칸까지만 다룰 수 있습니다');
+    }
+  };
+  const replace = (owner, name, value) =>
+    Object.defineProperty(owner, name, { value, writable: true, configurable: true, enumerable: false });
+  for (const name of Object.getOwnPropertyNames(Array.prototype)) {
+    // push, pop, at 등은 길이만큼 돌지 않는다
+    if (['constructor', 'length', 'push', 'pop', 'at', 'keys', 'values', 'entries'].includes(name)) continue;
+    const original = Array.prototype[name];
+    // 자주 불리므로 보통 배열은 여기서 바로 통과시킨다
+    replace(Array.prototype, name, { [name]() {
+      if (!isArray(this) || this.length > MAX_ARRAY) checkLength(this);
+      return apply(original, this, arguments);
+    } }[name]);
+  }
+  const arrayFrom = Array.from;
+  replace(Array, 'from', { from(source) { checkLength(source); return apply(arrayFrom, this, arguments); } }.from);
+
   const describe = (e) => {
     if (e instanceof Error) {
       const m = /server\.js:(\d+)/.exec(String(e.stack || ''));

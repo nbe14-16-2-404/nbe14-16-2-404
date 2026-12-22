@@ -259,6 +259,32 @@ class PlaySocketTest {
         assertThat(roomManager.playerCount(id)).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("순위표 값은 50자까지만 보내고, 너무 오래 도는 스크립트만 멈춘 뒤 방은 계속된다")
+    void t12() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin((p) => { p.setStat('긴값', '가'.repeat(100000)); p.setStat('점수', 7); });
+                players.onChat(() => { /^(a+)+\\1b$/.test('a'.repeat(40)); });
+                """;
+        long id = gameAppService.create(owner, "시간 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+
+        JsonNode stats = a.next("stats").path("rows").get(0).path("stats");
+        assertThat(stats.path("긴값").asString()).isEqualTo("가".repeat(50));
+        assertThat(stats.path("점수").asInt()).isEqualTo(7);
+
+        a.chat("하나");
+        assertThat(a.next("chat").path("text").asString()).isEqualTo("하나");
+        waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").contains("너무 오래")));
+        a.messages.clear();
+        a.next("tick");
+        a.chat("둘");
+        assertThat(a.next("chat").path("text").asString()).isEqualTo("둘");
+    }
+
     /** 이 테스트의 게임에 대해 DataStoreService의 open/close가 불린 횟수 */
     long calls(String method) {
         return mockingDetails(dataStoreService).getInvocations().stream()
