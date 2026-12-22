@@ -23,9 +23,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 같은 회원에게 동시에 지급할 때 잔액이 덮어써지지 않는지 본다.
+ * 같은 회원에게 동시에 지급할 때 잔액이 덮어써지지 않는지, 트랜잭션 안에서 부르면 막히는지 본다.
  * <p>
  * 여러 스레드가 각자 트랜잭션을 커밋해야 하므로 테스트 클래스에 @Transactional을 붙이지 않는다.
  * (붙이면 테스트 스레드의 트랜잭션은 다른 스레드에서 보이지 않는다) 그래서 만든 데이터는 @AfterEach에서 직접 지운다.
@@ -101,5 +102,16 @@ class WalletServiceConcurrencyTest {
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from wallet where owner_type = 'MEMBER' and owner_id = ?", Long.class, member.getId()
         )).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("트랜잭션 안에서 지급을 부르면 IllegalStateException으로 바로 실패하고, 지갑도 생기지 않는다")
+    void t2() {
+        // 규칙(트랜잭션 밖에서 부른다)을 어기면 운영에서 커넥션 풀이 멈추는 식으로 늦게 드러나므로, 바로 실패해야 한다.
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(
+                status -> walletService.grant(admin, member, AMOUNT, "트랜잭션 안")
+        )).isInstanceOf(IllegalStateException.class);
+
+        assertThat(walletService.findByMember(member)).isEmpty();
     }
 }

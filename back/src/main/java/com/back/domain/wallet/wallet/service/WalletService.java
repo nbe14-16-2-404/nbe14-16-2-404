@@ -15,6 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Optional;
@@ -59,6 +60,7 @@ public class WalletService {
      * 운영자가 회원에게 코인을 지급한다. 원장에 GRANT 한 줄을 남긴다.
      * <p>
      * 트랜잭션 밖(컨트롤러)에서 부른다. 트랜잭션은 단계마다 안에서 연다 (클래스 주석).
+     * 트랜잭션 안에서 부르면 IllegalStateException을 던진다 (requireNoTransaction).
      *
      * @param admin  지급한 운영자. 원장의 refId로 남긴다.
      * @param member 받는 회원
@@ -68,10 +70,21 @@ public class WalletService {
      */
     public Wallet grant(Member admin, Member member, long amount, String memo) {
         if (amount <= 0) throw new IllegalArgumentException("지급할 코인은 양수여야 합니다.");
+        requireNoTransaction();
 
         ensureWallet(WalletOwnerType.MEMBER, member.getId());
 
         return self.grantToExistingWallet(admin, member, amount, memo);
+    }
+
+    /**
+     * 트랜잭션 안에서 부르면 바로 실패시킨다. ensureWallet이 트랜잭션 밖에서 불려야 한다는 규칙을 주석이 아니라 코드로 지킨다.
+     * 규칙을 어기면 운영에서 커넥션 풀이 멈추는 식으로 늦게 드러나므로, 테스트에서 바로 드러나게 한다.
+     */
+    private static void requireNoTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("지갑 잔액을 바꾸는 메서드는 트랜잭션 밖에서 불러야 합니다. (WalletService 클래스 주석)");
+        }
     }
 
     /** grant 전용. 지갑이 이미 있어야 한다. */
@@ -123,7 +136,12 @@ public class WalletService {
         try {
             self.createWallet(ownerType, ownerId);
         } catch (DataIntegrityViolationException e) {
-            // 예외는 createWallet의 트랜잭션만 롤백시킨다. 그 지갑을 쓰면 되므로 실패가 아니다.
+            // 예외는 createWallet의 트랜잭션만 롤백시킨다.
+            // 유니크 제약(같은 주인의 지갑) 위반이면 다른 요청이 먼저 만든 지갑이 있으니 그걸 쓰면 된다.
+            // 다른 제약 위반(NOT NULL 등)이면 지갑이 없으므로, 원인이 가려지지 않게 원래 예외를 그대로 던진다.
+            // 제약 이름은 DB마다 예외에 담기는 형식이 달라서, 이름 대신 지갑이 실제로 생겼는지로 판단한다.
+            if (walletRepository.findByOwnerTypeAndOwnerId(ownerType, ownerId).isEmpty()) throw e;
+
             log.info("다른 요청이 같은 지갑을 먼저 만들었습니다: {} {}", ownerType, ownerId);
         }
     }

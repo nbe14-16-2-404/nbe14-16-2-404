@@ -27,6 +27,7 @@ import static lombok.AccessLevel.PROTECTED;
 @Getter
 @NoArgsConstructor(access = PROTECTED)
 public class Wallet extends BaseEntity {
+    // 유니크 제약 이름. 운영 DB에서 제약을 찾거나 로그를 읽을 때 알아보기 쉽게 이름을 정해 둔다.
     public static final String UK_OWNER = "uk_wallet_owner";
 
     // 플랫폼 지갑의 ownerId. 회원 id는 1부터라 겹치지 않는다.

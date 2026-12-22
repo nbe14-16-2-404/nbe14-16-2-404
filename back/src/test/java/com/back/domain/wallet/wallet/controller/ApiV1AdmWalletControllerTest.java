@@ -1,12 +1,14 @@
 package com.back.domain.wallet.wallet.controller;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.repository.MemberRepository;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.wallet.ledger.entity.LedgerEntry;
 import com.back.domain.wallet.ledger.entity.LedgerEntryType;
 import com.back.domain.wallet.ledger.repository.LedgerEntryRepository;
 import com.back.domain.wallet.wallet.entity.Wallet;
 import com.back.domain.wallet.wallet.service.WalletService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +20,8 @@ import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
@@ -30,13 +33,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 운영자 코인 지급 API 테스트.
  * <p>
- * 지갑은 첫 지급 때 새 트랜잭션(REQUIRES_NEW)으로 만들어 커밋하므로, 테스트 트랜잭션을 롤백해도 지갑 행(잔액 0)은 남는다.
- * 그래서 테스트마다 새 회원을 만들어 다른 테스트의 지갑과 섞이지 않게 한다.
+ * 클래스에 @Transactional을 붙이지 않는다. WalletService.grant는 트랜잭션 안에서 부르면 실패하도록 막혀 있고,
+ * MockMvc 요청은 테스트와 같은 스레드에서 돌아서 테스트 트랜잭션 안에서 불리게 되기 때문이다.
+ * 그래서 테스트마다 새 회원을 만들고, 만든 회원·지갑·원장은 @AfterEach에서 직접 지운다.
  */
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Transactional
 class ApiV1AdmWalletControllerTest {
     @Autowired
     MockMvc mvc;
@@ -46,12 +49,33 @@ class ApiV1AdmWalletControllerTest {
     WalletService walletService;
     @Autowired
     LedgerEntryRepository ledgerEntryRepository;
+    @Autowired
+    MemberRepository memberRepository;
+    // 원장 저장소에는 삭제 메서드가 없으므로 테스트 데이터는 SQL로 지운다.
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+    @Autowired
+    TransactionTemplate transactionTemplate;
 
     Member member;
 
     @BeforeEach
     void setUp() {
         member = memberService.join("wallet" + System.nanoTime(), "1234", "지갑회원");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        // TransactionTemplate으로 감싸는 이유: 이 프로젝트는 커넥션 풀의 auto-commit을 꺼 두었다 (application.yaml).
+        // 트랜잭션 없이 JdbcTemplate만 쓰면 지운 것이 커밋되지 않고, 연결을 풀에 돌려줄 때 롤백된다.
+        transactionTemplate.executeWithoutResult(status -> {
+            jdbcTemplate.update(
+                    "delete from ledger_entry where wallet_id in (select id from wallet where owner_type = 'MEMBER' and owner_id = ?)",
+                    member.getId()
+            );
+            jdbcTemplate.update("delete from wallet where owner_type = 'MEMBER' and owner_id = ?", member.getId());
+        });
+        memberRepository.deleteById(member.getId());
     }
 
     ResultActions grant(long memberId, String body) throws Exception {
@@ -128,12 +152,15 @@ class ApiV1AdmWalletControllerTest {
     }
 
     @Test
-    @DisplayName("금액이 0 이하이거나 한 번 한도를 넘거나, 사유가 비어 있으면 400-1이고 지갑이 생기지 않는다")
+    @DisplayName("금액이 0 이하·소수·한 번 한도 초과·없음이거나, 사유가 비어 있으면 400-1이고 지갑이 생기지 않는다")
     @WithUserDetails("admin")
     void t5() throws Exception {
         for (String body : List.of(
                 "{\"amount\": 0, \"memo\": \"영\"}",
                 "{\"amount\": -100, \"memo\": \"음수로 회수\"}",
+                // 소수는 잘라서 1코인으로 지급하지 않고 거절한다.
+                "{\"amount\": 1.9, \"memo\": \"소수\"}",
+                "{\"memo\": \"금액 없음\"}",
                 "{\"amount\": %d, \"memo\": \"한도 초과\"}".formatted(ApiV1AdmWalletController.MAX_GRANT_AMOUNT + 1),
                 "{\"amount\": 100, \"memo\": \"   \"}",
                 "{\"amount\": 100}"

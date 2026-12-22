@@ -12,12 +12,16 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
 
 /**
  * 운영자용 어의코인 API. /api/v1/adm/** 은 SecurityConfig에서 운영자(ADMIN)만 들어올 수 있다 (아니면 403-1).
@@ -38,11 +42,14 @@ public class ApiV1AdmWalletController {
     /**
      * 코인 지급 요청.
      *
-     * @param amount 지급할 코인 (1 ~ MAX_GRANT_AMOUNT)
+     * @param amount 지급할 코인 (1 ~ MAX_GRANT_AMOUNT, 정수만)
      * @param memo   지급 사유. 원장에 남는다.
      */
     public record CoinGrantReqBody(
-            @Min(1) @Max(MAX_GRANT_AMOUNT) long amount,
+            // long이 아니라 BigDecimal로 받는 이유: Jackson은 기본으로 소수를 정수 필드에 잘라 넣는다.
+            // long이면 {"amount": 1.9}가 오류 없이 1코인 지급이 된다. 돈은 조용히 바뀌면 안 되므로 받은 그대로 검사한다.
+            // @Digits(fraction = 0): 소수 부분이 있으면 400-1 (1.0처럼 0만 있는 것은 정수로 본다)
+            @NotNull @Min(1) @Max(MAX_GRANT_AMOUNT) @Digits(integer = 6, fraction = 0) BigDecimal amount,
             @NotBlank @Size(max = 100) String memo
     ) {
     }
@@ -58,11 +65,13 @@ public class ApiV1AdmWalletController {
         Member member = memberService.findById(memberId)
                 .orElseThrow(() -> new ServiceException("404-1", "존재하지 않는 회원입니다."));
 
-        Wallet wallet = walletService.grant(rq.getActor(), member, reqBody.amount(), reqBody.memo().strip());
+        // 위에서 정수·범위를 검사했으므로 longValueExact가 실패하지 않는다.
+        long amount = reqBody.amount().longValueExact();
+        Wallet wallet = walletService.grant(rq.getActor(), member, amount, reqBody.memo().strip());
 
         return new RsData<>(
                 "201-1",
-                "%s님에게 %,d코인을 지급했습니다.".formatted(member.getNickname(), reqBody.amount()),
+                "%s님에게 %,d코인을 지급했습니다.".formatted(member.getNickname(), amount),
                 new WalletDto(wallet)
         );
     }
