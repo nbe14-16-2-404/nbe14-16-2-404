@@ -12,6 +12,9 @@ coverage
 tsconfig.tsbuildinfo
 src/global/backend/*/schema.d.ts
 
+# scripts/copy-studio-libs.mjs 가 만드는 폴더
+public/studio/lib
+
 # 의존성 디렉토리
 node_modules
 

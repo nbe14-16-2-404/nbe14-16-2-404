@@ -281,7 +281,9 @@ $("dimension").onchange = (e) => {
   if (
     next === "2d" &&
     !confirm(
-      "2D 모드로 바꾸면 모든 블록이 z=0 평면으로 옮겨집니다. 계속할까요?",
+      "2D 모드로 바꾸면 모든 블록이 z=0 평면으로 옮겨집니다.\n" +
+        "3D로 다시 바꿔도 원래 z 위치는 돌아오지 않습니다. (저장하기 전이면 새로고침해서 마지막 저장 상태로 되돌릴 수 있어요)\n" +
+        "계속할까요?",
     )
   ) {
     e.target.value = dimension;
@@ -365,8 +367,10 @@ addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "d") {
     e.preventDefault();
     duplicate();
-  } else if (e.key === "Delete" || e.key === "Backspace") remove();
-  else if (e.key === "1") setMode("translate");
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    // 되돌리기가 없으니, 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
+    if (document.activeElement === document.body) remove();
+  } else if (e.key === "1") setMode("translate");
   else if (e.key === "2") setMode("scale");
 });
 

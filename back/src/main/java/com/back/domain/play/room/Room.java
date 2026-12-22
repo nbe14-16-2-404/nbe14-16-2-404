@@ -1,0 +1,635 @@
+package com.back.domain.play.room;
+
+import com.back.domain.play.datastore.DataStore;
+import com.back.domain.play.game.place.Part;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.http.HttpGateway;
+import com.back.domain.play.script.HostApi;
+import com.back.domain.play.script.ServerScript;
+import com.back.domain.play.vocabulary.PlayVocabularyService;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * 게임 서버 하나 (로블록스에서 게임에 들어가면 배정되는 "서버 인스턴스").
+ *
+ * <p>설계 요점
+ * <ul>
+ *   <li><b>단일 스레드 루프</b>: 방의 모든 상태 변경은 loop 스레드 하나에서만 일어난다. 그래서 락이 필요 없고,
+ *       GraalJS Context(스레드 안전하지 않음)도 안전하게 쓴다. 웹소켓 메시지도 loop 에 작업으로 넣어서 처리한다.</li>
+ *   <li><b>서버 권위</b>: 블록 상태와 게임 규칙(스크립트)은 서버에만 있다. 클라이언트는 받은 상태를 그릴 뿐이다.</li>
+ *   <li><b>캐릭터는 클라이언트 소유</b>: 로블록스처럼 자기 캐릭터의 이동·충돌은 각자 브라우저가 계산하고 위치만 보낸다.
+ *       서버는 "너무 빨리 움직였는지"만 검사한다. 그래야 내 캐릭터가 입력 지연 없이 바로 움직인다.</li>
+ *   <li><b>틱</b>: 초당 20번(50ms) 타이머 실행 → 닿음 판정 → 바뀐 것만 모든 플레이어에게 전송.</li>
+ * </ul>
+ */
+public class Room implements HostApi.Target {
+
+    private static final Logger log = LoggerFactory.getLogger(Room.class);
+
+    static final int TICK_MS = 50;
+    /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 engine.js 의 PLAYER_HALF 와 같아야 한다 */
+    static final double[] PLAYER_HALF = {1, 2, 1};
+    /** 위치 검사용 최대 속도 (걷기·낙하를 넉넉히 덮는 값) */
+    static final double MAX_SPEED = 90;
+    /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
+    static final double MOVE_SLACK = 3;
+    static final double VOID_Y = -80;
+    static final int MAX_PARTS = 3000;
+    static final int MAX_LOGS_PER_SEC = 20;
+    static final int MAX_PENDING_FETCHES = 10;
+    static final int CHAT_MIN_INTERVAL_MS = 300;
+
+    final String key;
+    private final String title;
+    private final boolean draft;
+    private final String dimension;
+    private final Object managerLock;
+    private final Runnable onClosed;
+    private final ObjectMapper mapper;
+    /** 이 방이 쓰는 게임 저장소. RoomManager 가 방을 열 때 받아 오고, 방이 닫히면 RoomManager 가 돌려준다 */
+    private final DataStore store;
+    private final ScheduledExecutorService loop;
+    private final HttpGateway gateway;
+    private final HttpGateway.Grant grant;
+    private final PlayVocabularyService vocabularyService;
+    private int pendingFetches;
+
+    private final Map<String, Part> parts = new LinkedHashMap<>();
+    private final Map<String, PlayerState> players = new LinkedHashMap<>();
+    private final Map<String, String> playerBySession = new HashMap<>();
+    private final Map<Integer, Timer> timers = new HashMap<>();
+    private final Set<String> dirtyParts = new LinkedHashSet<>();
+    private final Set<String> removedParts = new LinkedHashSet<>();
+    private final String scriptCode;
+
+    private ServerScript script;
+    private boolean statsDirty;
+    private int playerSeq;
+    private int partSeq;
+    private long logWindowStart;
+    private int logsInWindow;
+
+    /** RoomManager 의 락 안에서만 읽고 쓴다 */
+    int pendingJoins;
+    boolean closed;
+
+    Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
+         ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
+         PlayVocabularyService vocabularyService) {
+        this.key = key;
+        this.title = title;
+        this.draft = draft;
+        this.dimension = place.dimension;
+        this.managerLock = managerLock;
+        this.onClosed = onClosed;
+        this.mapper = mapper;
+        this.store = store;
+        this.scriptCode = place.script;
+        this.gateway = gateway;
+        this.grant = grant;
+        this.vocabularyService = vocabularyService;
+        for (Part p : place.parts) parts.put(p.id, p.copy());
+        this.loop = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "room-" + key);
+            t.setDaemon(true);
+            return t;
+        });
+        loop.execute(() -> script = new ServerScript(scriptCode, mapper.writeValueAsString(parts.values()), this));
+        loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    int playerCount() {
+        return players.size(); // 대략적인 값이면 충분 (목록 화면 표시용)
+    }
+
+    // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
+
+    void enqueueJoin(WebSocketSession session, String name) {
+        loop.execute(() -> {
+            synchronized (managerLock) {
+                pendingJoins--;
+            }
+            join(session, name);
+        });
+    }
+
+    void enqueueLeave(String sessionId) {
+        loop.execute(() -> leave(sessionId));
+    }
+
+    void enqueueMessage(String sessionId, String payload) {
+        loop.execute(() -> onMessage(sessionId, payload));
+    }
+
+    private void join(WebSocketSession raw, String name) {
+        if (!raw.isOpen()) {
+            closeIfEmpty();
+            return;
+        }
+        PlayerState p = new PlayerState();
+        p.id = "u" + (++playerSeq);
+        p.name = name;
+        p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
+        p.session = new ConcurrentWebSocketSessionDecorator(raw, 2000, 512 * 1024);
+        p.pos = spawnPosition();
+        p.move.reset(now());
+        players.put(p.id, p);
+        playerBySession.put(raw.getId(), p.id);
+
+        ObjectNode init = mapper.createObjectNode();
+        init.put("t", "init");
+        init.put("you", p.id);
+        init.put("n", p.seq);
+        init.put("title", title);
+        init.put("draft", draft);
+        init.put("dimension", dimension);
+        init.set("parts", mapper.valueToTree(parts.values()));
+        ArrayNode list = init.putArray("players");
+        for (PlayerState other : players.values()) list.add(playerJson(other));
+        send(p, init);
+
+        ObjectNode joined = mapper.createObjectNode();
+        joined.put("t", "join");
+        joined.set("player", playerJson(p));
+        broadcastExcept(p.id, joined);
+
+        statsDirty = true;
+        dispatch("join", mapper.createObjectNode().put("id", p.id).put("name", p.name));
+    }
+
+    private void leave(String sessionId) {
+        String id = playerBySession.remove(sessionId);
+        PlayerState p = id == null ? null : players.remove(id);
+        if (p != null) {
+            broadcast(mapper.createObjectNode().put("t", "leave").put("id", p.id));
+            statsDirty = true;
+            dispatch("leave", mapper.createObjectNode().put("id", p.id));
+        }
+        closeIfEmpty();
+    }
+
+    private void onMessage(String sessionId, String payload) {
+        PlayerState p = players.get(playerBySession.get(sessionId));
+        if (p == null) return;
+        JsonNode m;
+        try {
+            m = mapper.readTree(payload);
+        } catch (RuntimeException e) {
+            return;
+        }
+        switch (m.path("t").asString("")) {
+            case "pos" -> onPosition(p, m);
+            case "chat" -> onChat(p, m.path("text").asString(""));
+            default -> {
+            }
+        }
+    }
+
+    /** 채팅: 모두에게 보여주고, 스크립트의 players.onChat 에도 알린다 (끝말잇기는 이걸로 단어를 받는다) */
+    private void onChat(PlayerState p, String raw) {
+        String text = raw.replaceAll("\\p{Cntrl}", " ").strip();
+        if (text.isEmpty()) return;
+        if (text.length() > 100) text = text.substring(0, 100);
+        long t = now();
+        if (t - p.lastChatAt < CHAT_MIN_INTERVAL_MS) return; // 도배 방지
+        p.lastChatAt = t;
+        ObjectNode msg = mapper.createObjectNode();
+        msg.put("t", "chat");
+        msg.put("id", p.id);
+        msg.put("name", p.name);
+        msg.put("text", text);
+        broadcast(msg);
+        dispatch("chat", mapper.createObjectNode().put("playerId", p.id).put("text", text));
+    }
+
+    /**
+     * 클라이언트가 보낸 내 캐릭터 위치. 텔레포트(리스폰) 이전 번호(n)로 온 위치는 버린다.
+     * 너무 멀리 움직였으면(순간이동 핵 등) 받아들이지 않고 직전 위치로 되돌린다.
+     */
+    private void onPosition(PlayerState p, JsonNode m) {
+        if (m.path("n").asInt(-1) != p.seq) return;
+        JsonNode arr = m.path("p");
+        if (!arr.isArray() || arr.size() != 3) return;
+        double[] np = {arr.get(0).asDouble(Double.NaN), arr.get(1).asDouble(Double.NaN), arr.get(2).asDouble(Double.NaN)};
+        for (double v : np) if (!Double.isFinite(v)) return;
+        if ("2d".equals(dimension)) np[2] = 0;
+
+        double dist = Math.sqrt(sq(np[0] - p.pos[0]) + sq(np[1] - p.pos[1]) + sq(np[2] - p.pos[2]));
+        // 메시지 간격이 아니라 실제 흐른 시간만큼만 움직일 수 있다. 위치를 아주 자주 보내도 더 빨리 가지 못한다
+        if (!p.move.tryMove(dist, now())) {
+            teleport(p, p.pos);
+            return;
+        }
+        p.pos = np;
+        p.yaw = m.path("r").asDouble(0);
+    }
+
+    // ------------------------------------------------------------------ 틱
+
+    private void safeTick() {
+        try {
+            tick();
+        } catch (RuntimeException e) {
+            log.warn("room {} tick 실패", key, e);
+        }
+    }
+
+    private void tick() {
+        if (players.isEmpty()) return;
+        runDueTimers();
+
+        for (PlayerState p : new ArrayList<>(players.values())) {
+            if (p.pos[1] < VOID_Y) teleport(p, spawnPosition()); // 맵 밖으로 떨어지면 리스폰
+        }
+        detectTouches();
+
+        ObjectNode msg = mapper.createObjectNode();
+        msg.put("t", "tick");
+        ArrayNode ps = msg.putArray("players");
+        for (PlayerState p : players.values()) {
+            ObjectNode o = ps.addObject();
+            o.put("id", p.id);
+            ArrayNode pos = o.putArray("p");
+            for (double v : p.pos) pos.add(Math.round(v * 100) / 100.0);
+            o.put("r", Math.round(p.yaw * 100) / 100.0);
+        }
+        if (!dirtyParts.isEmpty()) {
+            ArrayNode changed = msg.putArray("parts");
+            for (String id : dirtyParts) {
+                Part part = parts.get(id);
+                if (part != null) changed.add(mapper.valueToTree(part));
+            }
+            dirtyParts.clear();
+        }
+        if (!removedParts.isEmpty()) {
+            ArrayNode removed = msg.putArray("removed");
+            removedParts.forEach(removed::add);
+            removedParts.clear();
+        }
+        broadcast(msg);
+
+        if (statsDirty) {
+            statsDirty = false;
+            ObjectNode stats = mapper.createObjectNode();
+            stats.put("t", "stats");
+            ArrayNode rows = stats.putArray("rows");
+            for (PlayerState p : players.values()) {
+                ObjectNode row = rows.addObject();
+                row.put("id", p.id);
+                row.put("name", p.name);
+                row.set("stats", mapper.valueToTree(p.stats));
+            }
+            broadcast(stats);
+        }
+    }
+
+    private void runDueTimers() {
+        long t = now();
+        List<Map.Entry<Integer, Timer>> due = new ArrayList<>();
+        for (Map.Entry<Integer, Timer> e : timers.entrySet()) if (e.getValue().dueAt <= t) due.add(e);
+        due.sort((a, b) -> Long.compare(a.getValue().dueAt, b.getValue().dueAt));
+        for (Map.Entry<Integer, Timer> e : due) {
+            Timer timer = e.getValue();
+            if (timers.get(e.getKey()) != timer) continue; // 앞선 타이머가 취소함
+            if (timer.periodMs > 0) {
+                timer.dueAt += timer.periodMs;
+                if (timer.dueAt <= t) timer.dueAt = t + timer.periodMs; // 밀렸으면 따라잡지 않고 건너뜀
+            } else {
+                timers.remove(e.getKey());
+            }
+            dispatch("timer", mapper.createObjectNode().put("id", e.getKey()));
+        }
+    }
+
+    /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에만 touch 이벤트를 보낸다 (로블록스 Touched 와 같음). */
+    private void detectTouches() {
+        for (PlayerState p : new ArrayList<>(players.values())) {
+            Set<String> now = new HashSet<>();
+            for (Part part : parts.values()) {
+                if (overlaps(p.pos, part, 0.15)) now.add(part.id);
+            }
+            for (String partId : now) {
+                if (!p.touching.contains(partId) && players.containsKey(p.id)) {
+                    dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
+                }
+            }
+            p.touching = now;
+        }
+    }
+
+    private static boolean overlaps(double[] center, Part part, double margin) {
+        for (int i = 0; i < 3; i++) {
+            if (Math.abs(center[i] - part.position[i]) >= PLAYER_HALF[i] + part.size[i] / 2 + margin) return false;
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ 스크립트가 부르는 기능 (HostApi.Target)
+
+    @Override
+    public void setPart(String id, String key, String valueJson) {
+        Part p = parts.get(id);
+        if (p == null) return;
+        JsonNode v = mapper.readTree(valueJson);
+        switch (key) {
+            case "name" -> p.name = v.asString(p.name);
+            case "position" -> p.position = vec(v, p.position);
+            case "size" -> p.size = vec(v, p.size);
+            case "color" -> p.color = v.asString(p.color);
+            case "transparency" -> p.transparency = v.asDouble(p.transparency);
+            case "canCollide" -> p.canCollide = v.asBoolean(p.canCollide);
+            case "text" -> p.text = v.asString(p.text);
+            default -> {
+                return;
+            }
+        }
+        p.normalize();
+        if ("2d".equals(dimension)) p.position[2] = 0;
+        dirtyParts.add(id);
+    }
+
+    @Override
+    public String createPart(String partJson) {
+        if (parts.size() >= MAX_PARTS) throw new IllegalStateException("블록은 " + MAX_PARTS + "개까지 만들 수 있습니다");
+        Part p = mapper.readValue(partJson, Part.class);
+        p.id = "s" + (++partSeq);
+        p.kind = Part.KIND_PART;
+        p.normalize();
+        if ("2d".equals(dimension)) p.position[2] = 0;
+        parts.put(p.id, p);
+        dirtyParts.add(p.id);
+        return mapper.writeValueAsString(p);
+    }
+
+    @Override
+    public void destroyPart(String id) {
+        if (parts.remove(id) == null) return;
+        dirtyParts.remove(id);
+        removedParts.add(id);
+        for (PlayerState p : players.values()) p.touching.remove(id);
+    }
+
+    @Override
+    public String playerPosition(String playerId) {
+        PlayerState p = players.get(playerId);
+        return p == null ? "null" : mapper.writeValueAsString(p.pos);
+    }
+
+    @Override
+    public void respawn(String playerId) {
+        PlayerState p = players.get(playerId);
+        if (p != null) teleport(p, spawnPosition());
+    }
+
+    @Override
+    public void message(String playerId, String text) {
+        PlayerState p = players.get(playerId);
+        if (p != null) send(p, mapper.createObjectNode().put("t", "msg").put("text", clip(text, 200)));
+    }
+
+    @Override
+    public void broadcast(String text) {
+        broadcast(mapper.createObjectNode().put("t", "msg").put("text", clip(text, 200)));
+    }
+
+    @Override
+    public void setStat(String playerId, String key, String valueJson) {
+        PlayerState p = players.get(playerId);
+        if (p == null) return;
+        if (!p.stats.containsKey(key) && p.stats.size() >= 5) throw new IllegalStateException("stat 은 5개까지입니다");
+        p.stats.put(clip(key, 20), mapper.readTree(valueJson));
+        statsDirty = true;
+    }
+
+    @Override
+    public void setTimer(int timerId, double delayMs, boolean repeat) {
+        long d = (long) Math.max(0, Math.min(delayMs, 3_600_000));
+        timers.put(timerId, new Timer(now() + d, repeat ? Math.max(d, TICK_MS) : 0));
+    }
+
+    @Override
+    public void clearTimer(int timerId) {
+        timers.remove(timerId);
+    }
+
+    @Override
+    public String storeGet(String key) {
+        return store.get(key); // 메모리에서만 읽는다. 방 루프를 DB 때문에 멈추지 않게
+    }
+
+    @Override
+    public String storeSet(String key, String valueJson) {
+        return store.set(key, valueJson); // DB 저장은 DataStore 가 다른 스레드에서 한다
+    }
+
+    /** 스크립트의 print / 오류. 데모에서는 방 안 모든 사람의 콘솔 패널에 보여준다 (원래는 제작자에게만). */
+    @Override
+    public void log(String level, String text) {
+        long t = now();
+        if (t - logWindowStart > 1000) {
+            logWindowStart = t;
+            logsInWindow = 0;
+        }
+        if (++logsInWindow > MAX_LOGS_PER_SEC) return;
+        broadcast(mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500)));
+    }
+
+    @Override
+    public void teleportPlayer(String playerId, String positionJson) {
+        PlayerState p = players.get(playerId);
+        if (p == null) return;
+        double[] pos = vec(mapper.readTree(positionJson), null);
+        if (pos == null) return;
+        for (double v : pos) if (!Double.isFinite(v)) return;
+        if ("2d".equals(dimension)) pos[2] = 0;
+        teleport(p, pos);
+    }
+
+    @Override
+    public boolean hasSecret(String name) {
+        return grant.secrets().containsKey(name);
+    }
+
+    /**
+     * 외부 요청은 다른 스레드(가상 스레드)에서 기다리고, 끝나면 결과를 방 루프에 작업으로 넣는다.
+     * 그래서 응답이 5초 걸려도 게임(틱)은 멈추지 않고, 스크립트는 여전히 방 스레드에서만 실행된다.
+     */
+    @Override
+    public String fetch(int requestId, String url, String optionsJson) {
+        if (pendingFetches >= MAX_PENDING_FETCHES) return "동시에 보낼 수 있는 외부 요청 수(" + MAX_PENDING_FETCHES + ")를 넘었습니다";
+        pendingFetches++;
+        gateway.fetch(grant, url, optionsJson, result -> {
+            try {
+                loop.execute(() -> {
+                    pendingFetches--;
+                    ObjectNode e = mapper.createObjectNode();
+                    e.put("id", requestId);
+                    if (result.error() != null) e.put("error", result.error());
+                    else e.put("response", result.responseJson());
+                    dispatch("fetch", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+        return null;
+    }
+
+    /** 사전 조회와 DB 저장은 다른 스레드에서 하고, 결과만 방 루프에 넣는다. (fetch 와 같은 방식) */
+    @Override
+    public void saveToVocabulary(int requestId, String playerId, String word) {
+        PlayerState p = players.get(playerId);
+        vocabularyService.save(grant.gameId(), p == null ? null : p.memberId, word, error -> {
+            try {
+                loop.execute(() -> {
+                    ObjectNode e = mapper.createObjectNode().put("id", requestId);
+                    if (error != null) e.put("error", error);
+                    dispatch("vocabulary", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+    }
+
+    /** 상품(WORD-113)이 아직 없다. false 면 스크립트가 "준비 중"으로 안내한다. */
+    @Override
+    public boolean hasProduct(String code) {
+        return false;
+    }
+
+    /** 구매 확인 창(WORD-92)이 아직 없다. */
+    @Override
+    public String promptPurchase(String playerId, String code) {
+        return "아직 구매할 수 없습니다";
+    }
+
+    // ------------------------------------------------------------------ 도우미
+
+    private void dispatch(String type, ObjectNode payload) {
+        if (script != null) script.dispatch(type, payload.toString());
+    }
+
+    /** 서버가 캐릭터 위치를 정할 때(리스폰, 되돌리기). 번호(seq)를 올려 그 전 위치 보고는 무시하게 한다 */
+    private void teleport(PlayerState p, double[] pos) {
+        p.seq++;
+        p.pos = pos.clone();
+        p.touching.clear();
+        p.move.reset(now());
+        ObjectNode m = mapper.createObjectNode();
+        m.put("t", "teleport");
+        m.put("n", p.seq);
+        ArrayNode arr = m.putArray("p");
+        for (double v : pos) arr.add(v);
+        send(p, m);
+    }
+
+    private double[] spawnPosition() {
+        List<Part> spawns = parts.values().stream().filter(p -> Part.KIND_SPAWN.equals(p.kind)).toList();
+        if (spawns.isEmpty()) return new double[] {0, 10, 0};
+        Part s = spawns.get(ThreadLocalRandom.current().nextInt(spawns.size()));
+        return new double[] {s.position[0], s.position[1] + s.size[1] / 2 + PLAYER_HALF[1] + 0.05, "2d".equals(dimension) ? 0 : s.position[2]};
+    }
+
+    private ObjectNode playerJson(PlayerState p) {
+        ObjectNode o = mapper.createObjectNode();
+        o.put("id", p.id);
+        o.put("name", p.name);
+        o.put("color", p.color);
+        ArrayNode pos = o.putArray("p");
+        for (double v : p.pos) pos.add(v);
+        return o;
+    }
+
+    private void send(PlayerState p, ObjectNode msg) {
+        try {
+            if (p.session.isOpen()) p.session.sendMessage(new TextMessage(msg.toString()));
+        } catch (Exception e) {
+            // 느리거나 끊긴 연결. 퇴장 처리는 웹소켓 close 이벤트가 한다
+        }
+    }
+
+    private void broadcast(ObjectNode msg) {
+        for (PlayerState p : players.values()) send(p, msg);
+    }
+
+    private void broadcastExcept(String exceptId, ObjectNode msg) {
+        for (PlayerState p : players.values()) if (!p.id.equals(exceptId)) send(p, msg);
+    }
+
+    private void closeIfEmpty() {
+        synchronized (managerLock) {
+            if (!players.isEmpty() || pendingJoins > 0 || closed) return;
+            closed = true;
+        }
+        onClosed.run();
+        if (script != null) script.close();
+        loop.shutdown();
+    }
+
+    private static double[] vec(JsonNode v, double[] fallback) {
+        if (!v.isArray() || v.size() != 3) return fallback;
+        return new double[] {v.get(0).asDouble(), v.get(1).asDouble(), v.get(2).asDouble()};
+    }
+
+    private static String clip(String s, int max) {
+        return s == null ? "" : s.length() > max ? s.substring(0, max) : s;
+    }
+
+    private static double sq(double x) {
+        return x * x;
+    }
+
+    private static long now() {
+        return System.nanoTime() / 1_000_000;
+    }
+
+    static final class PlayerState {
+        String id;
+        /** 회원 번호. 게스트면 null. 지금은 누구인지 몰라 항상 null 이고, 입장권(WORD-88)이 생기면 채운다 */
+        Long memberId;
+        String name;
+        String color;
+        WebSocketSession session;
+        double[] pos;
+        double yaw;
+        /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
+        int seq;
+        /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
+        final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
+        long lastChatAt;
+        Set<String> touching = new HashSet<>();
+        Map<String, JsonNode> stats = new LinkedHashMap<>();
+    }
+
+    static final class Timer {
+        long dueAt;
+        final long periodMs;
+
+        Timer(long dueAt, long periodMs) {
+            this.dueAt = dueAt;
+            this.periodMs = periodMs;
+        }
+    }
+}
