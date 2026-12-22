@@ -43,7 +43,8 @@ export class SceneView {
     this.meshes = new Map();
 
     this.setDimension(dimension);
-    new ResizeObserver(() => this.resize()).observe(container);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
   }
 
   get camera() {
@@ -161,6 +162,15 @@ export class SceneView {
   render() {
     this.renderer.render(this.scene, this.camera);
   }
+
+  /** 화면을 떠날 때 부른다. 브라우저는 WebGL 을 몇 개까지만 열어 주므로, 안 지우면 드나들다 화면이 안 나온다 */
+  dispose() {
+    this.resizeObserver.disconnect();
+    this.clearParts();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
 }
 
 /** 캐릭터 모양: 몸통 상자 + 머리 위 이름표 */
@@ -188,6 +198,15 @@ export function createAvatar(name, color) {
   group.add(body, head, face);
   group.add(makeLabel(name));
   return group;
+}
+
+/** 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다 */
+export function disposeAvatar(avatar) {
+  avatar.traverse((o) => {
+    o.geometry?.dispose();
+    o.material?.map?.dispose();
+    o.material?.dispose();
+  });
 }
 
 function makeLabel(text) {

@@ -1,0 +1,182 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
+
+import { useEffect, useReducer, useRef, useState } from "react";
+
+import {
+  getPublicGame,
+  issuePlayTicket,
+  playSocketUrl,
+} from "@/domain/play/api";
+import {
+  ChatInput,
+  Leaderboard,
+  ScriptConsole,
+  Toast,
+} from "@/domain/play/components/PlayHud";
+import { hudReducer, initialHud } from "@/domain/play/hudState";
+import type { PlaySession } from "@/domain/play/playSession";
+import { editorUrl } from "@/domain/studio/api";
+
+const HUD_BUTTON =
+  "rounded border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-100";
+
+// 회원이 만든 게임을 하는 화면. /play/3은 발행본, /play/3?draft=1은 만드는 중인 초안(테스트 플레이)이다.
+// 3D 장면과 웹소켓은 playSession이 맡고, 여기서는 연결 순서와 그 위의 글자(HUD)만 다룬다.
+export default function PlayPage() {
+  const params = useParams<{ gameId: string }>();
+  const gameId = Number(params.gameId);
+  const draft = useSearchParams().get("draft") === "1";
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const sessionRef = useRef<PlaySession | null>(null);
+  const [hud, dispatch] = useReducer(hudReducer, initialHud);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  // "다시 연결"을 누르면 늘어나서 아래 effect가 처음부터 다시 돈다.
+  const [attempt, setAttempt] = useState(0);
+
+  // 화면을 떠나면 cleanup이 연결과 장면을 지운다. 개발 모드나 뒤로 가기로 effect가 다시 돌아도 하나만 남는다.
+  useEffect(() => {
+    let ignore = false;
+
+    const connect = async () => {
+      const { startPlaySession } = await import("@/domain/play/playSession");
+      if (ignore) return;
+      dispatch({ t: "start" });
+      setIsChatOpen(false);
+
+      // 초안은 공개 상세에 없으므로 건너뛴다. 주인인지는 입장권을 줄 때 서버가 확인한다.
+      if (!draft) {
+        const game = await getPublicGame(gameId);
+        if (ignore) return;
+        if (!game.ok) return dispatch({ t: "fail", reason: game.msg });
+        dispatch({ t: "title", title: game.data.title });
+      }
+
+      const issued = await issuePlayTicket(gameId, draft);
+      if (ignore || !containerRef.current) return;
+      if (!issued.ok) return dispatch({ t: "fail", reason: issued.msg });
+
+      sessionRef.current = startPlaySession(
+        containerRef.current,
+        playSocketUrl(issued.data.ticket),
+        {
+          onMessage: dispatch,
+          onClose: (reason) =>
+            dispatch({ t: "fail", reason: reason || "연결이 끊겼어요." }),
+          onOpenChat: () => setIsChatOpen(true),
+        },
+      );
+    };
+
+    connect().catch(() => {
+      if (!ignore)
+        dispatch({ t: "fail", reason: "게임 화면을 불러오지 못했어요." });
+    });
+
+    return () => {
+      ignore = true;
+      sessionRef.current?.stop();
+      sessionRef.current = null;
+    };
+  }, [gameId, draft, attempt]);
+
+  return (
+    // 게임은 화면 전체를 쓴다. 공통 머리말과 좁은 폭(ClientLayout)을 덮는다.
+    <div className="fixed inset-0 z-50 overflow-hidden bg-slate-700">
+      <div ref={containerRef} className="absolute inset-0 touch-none" />
+
+      <div className="absolute top-3 left-3 flex items-center gap-2">
+        {draft ? (
+          // 에디터는 정적 파일이라 <Link>로 열 수 없다.
+          <a href={editorUrl(gameId)} className={HUD_BUTTON}>
+            ← 에디터로
+          </a>
+        ) : (
+          <Link href="/" className={HUD_BUTTON}>
+            ← 나가기
+          </Link>
+        )}
+        <h1 className="font-bold text-white drop-shadow">{hud.title}</h1>
+        {draft && (
+          <span className="rounded-full bg-amber-200 px-2 text-xs text-amber-900">
+            테스트 플레이
+          </span>
+        )}
+      </div>
+
+      {hud.phase === "playing" && (
+        <>
+          <div className="absolute top-3 right-3">
+            <Leaderboard rows={hud.rows} myId={hud.myId} />
+          </div>
+
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-x-0 top-16 flex flex-col items-center gap-2"
+          >
+            {hud.toasts.map((toast) => (
+              <Toast
+                key={toast.key}
+                text={toast.text}
+                onDone={() => dispatch({ t: "removeToast", key: toast.key })}
+              />
+            ))}
+          </div>
+
+          <div className="absolute bottom-3 left-3 flex w-96 max-w-[calc(100%-1.5rem)] flex-col gap-1 text-sm text-white">
+            {hud.chat.map((line) => (
+              <p
+                key={line.key}
+                className="w-fit max-w-full rounded bg-black/45 px-2 py-1 break-all"
+              >
+                <b className="mr-1 text-amber-200">{line.name}</b>
+                {line.text}
+              </p>
+            ))}
+            {isChatOpen && (
+              <div className="flex flex-col text-black">
+                <ChatInput
+                  onSend={(text) => sessionRef.current?.sendChat(text)}
+                  onClose={() => setIsChatOpen(false)}
+                />
+              </div>
+            )}
+            <p className="w-fit rounded bg-black/50 px-3 py-1 text-xs">
+              {hud.dimension === "2d"
+                ? "← → 또는 A D 이동 · Space 점프 · 휠 줌 · Enter 채팅"
+                : "W A S D 이동 · Space 점프 · 드래그 카메라 회전 · 휠 줌 · Enter 채팅"}
+            </p>
+          </div>
+
+          {draft && hud.isConsoleOpen && (
+            <div className="absolute right-3 bottom-3">
+              <ScriptConsole
+                logs={hud.logs}
+                onClose={() => dispatch({ t: "closeConsole" })}
+              />
+            </div>
+          )}
+        </>
+      )}
+
+      {hud.phase !== "playing" && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-4 text-center text-white">
+          <p role="status" className="text-lg">
+            {hud.phase === "connecting" ? "연결 중..." : hud.failure}
+          </p>
+          {hud.phase === "failed" && (
+            <button
+              className={`${HUD_BUTTON} pointer-events-auto text-black`}
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              다시 연결
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
