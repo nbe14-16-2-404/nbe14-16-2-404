@@ -1,9 +1,9 @@
 // 코드 편집기: VS Code 의 편집기 부분인 Monaco 를 server.js 입력칸 자리에 띄운다.
 //
 // 원래 있던 <textarea> 는 숨기기만 하고 내용을 계속 맞춰 둔다. 그래서 저장 코드는 지금까지처럼 textarea 만 읽으면 되고,
-// Monaco 를 못 받아 오면(인터넷 끊김 등) textarea 가 그대로 남아 편집할 수 있다.
-const VERSION = "0.52.2";
-const BASE = `https://cdn.jsdelivr.net/npm/monaco-editor@${VERSION}/min`;
+// 파일은 scripts/copy-studio-libs.mjs 가 node_modules 에서 복사해 둔 것을 쓴다. Monaco 를 못 받아 오면(인터넷 끊김 등) textarea 가 그대로 남아 편집할 수 있다.
+// 웹 워커 안에서도 쓰므로 전체 주소여야 한다
+const BASE = new URL("./lib/monaco", import.meta.url).href;
 
 let editor = null;
 let textarea = null;
@@ -40,7 +40,7 @@ async function loadApiTypes() {
 }
 
 function loadMonaco() {
-  // 웹 워커는 다른 사이트의 파일로 바로 만들 수 없어서, 그 파일을 불러오는 짧은 코드로 감싼다
+  // 워커는 baseUrl 을 먼저 알아야 나머지 파일을 찾는다. 그래서 baseUrl 을 정하고 파일을 불러오는 짧은 코드로 감싼다
   const worker = URL.createObjectURL(
     new Blob(
       [

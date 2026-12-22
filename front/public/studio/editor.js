@@ -2,7 +2,7 @@
 //
 //  - 가운데: 3D/2D 뷰. 블록 클릭으로 선택, 기즈모(화살표)로 이동·크기 조절
 //  - 왼쪽: 탐색기(블록 목록 + 서버 스크립트), 오른쪽: 속성 패널, 아래: 스크립트 편집기
-//  - 저장 = 초안 저장, 발행 = 초안을 공개 버전으로 복사. 테스트 플레이는 방 서버가 생기면 /play/게임번호?draft=1 로 연결한다
+//  - 저장 = 초안 저장, 발행 = 초안을 공개 버전으로 복사. 테스트 플레이는 입장권(WORD-88)이 생기면 /play/게임번호?draft=1 로 연결한다
 //
 // 에디터는 렌더링을 engine.js 의 SceneView 와 함께 쓴다. 그래서 에디터에서 보이는 모습 = 플레이 화면 모습.
 import * as THREE from "three";
@@ -281,7 +281,9 @@ $("dimension").onchange = (e) => {
   if (
     next === "2d" &&
     !confirm(
-      "2D 모드로 바꾸면 모든 블록이 z=0 평면으로 옮겨집니다. 계속할까요?",
+      "2D 모드로 바꾸면 모든 블록이 z=0 평면으로 옮겨집니다.\n" +
+        "3D로 다시 바꿔도 원래 z 위치는 돌아오지 않습니다. (저장하기 전이면 새로고침해서 마지막 저장 상태로 되돌릴 수 있어요)\n" +
+        "계속할까요?",
     )
   ) {
     e.target.value = dimension;
@@ -365,8 +367,10 @@ addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "d") {
     e.preventDefault();
     duplicate();
-  } else if (e.key === "Delete" || e.key === "Backspace") remove();
-  else if (e.key === "1") setMode("translate");
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    // 되돌리기가 없으니, 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
+    if (document.activeElement === document.body) remove();
+  } else if (e.key === "1") setMode("translate");
   else if (e.key === "2") setMode("scale");
 });
 
