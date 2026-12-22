@@ -293,6 +293,100 @@ class PlaySocketTest {
                 .count();
     }
 
+    @Test
+    @DisplayName("방 인원이 차면 다음 사람은 새 방에 들어가고, 방끼리 서로 보이지 않는다")
+    void t13() throws Exception {
+        setMaxPlayers(2);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+
+        Client c = connect("/ws/play?game=" + gameId + "&name=서연");
+        JsonNode initC = c.next("init");
+
+        assertThat(initC.path("players").size()).isEqualTo(1); // 앞의 두 사람이 없는 새 방
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(3);
+
+        // 새 방의 채팅은 앞 방에 가지 않는다. 앞 방의 b가 먼저 받는 채팅은 같은 방 a의 것이어야 한다
+        c.chat("다른 방");
+        a.chat("같은 방");
+        assertThat(b.next("chat").path("text").asString()).isEqualTo("같은 방");
+    }
+
+    @Test
+    @DisplayName("빈자리가 있는 방이 여러 개면 가장 많이 찬 방에 들어간다")
+    void t14() throws Exception {
+        setMaxPlayers(2);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+        Client c = connect("/ws/play?game=" + gameId + "&name=서연");
+        c.next("init");
+
+        // 첫 방에서 한 명이 나가 두 방 모두 1명이 된다. 다음 사람은 둘 중 한 방에 들어가 방이 3개가 되지 않는다
+        b.session.close();
+        waitUntil(() -> roomManager.playerCount(gameId) == 2);
+        Client d = connect("/ws/play?game=" + gameId + "&name=지우");
+        assertThat(d.next("init").path("players").size()).isEqualTo(2);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactlyInAnyOrder(2, 1);
+    }
+
+    @Test
+    @DisplayName("한 방이 비어 닫혀도 같은 게임의 다른 방은 계속된다")
+    void t15() throws Exception {
+        setMaxPlayers(1);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+
+        a.session.close();
+        waitUntil(() -> roomManager.roomCount(gameId) == 1);
+
+        b.chat("아직 있어요");
+        assertThat(b.next("chat").path("text").asString()).isEqualTo("아직 있어요");
+    }
+
+    @Test
+    @DisplayName("여러 명이 동시에 들어와도 어느 방도 인원 상한을 넘지 않고, 모두 나가면 저장소를 연 횟수만큼 돌려준다")
+    void t16() throws Exception {
+        setMaxPlayers(2);
+        List<CompletableFuture<Client>> joins = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            int n = i;
+            joins.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return connect("/ws/play?game=" + gameId + "&name=p" + n);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }));
+        }
+        for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
+
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(7);
+        assertThat(roomManager.seatsByRoom(gameId)).allMatch(seats -> seats <= 2);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(4);
+
+        for (CompletableFuture<Client> join : joins) join.get().session.close();
+        waitUntil(() -> roomManager.roomCount(gameId) == 0);
+        waitUntil(() -> calls("close") == calls("open"));
+    }
+
+    /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
+    void setMaxPlayers(int maxPlayers) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                entityManager.createQuery("update GameApp g set g.maxPlayers = :max where g.id = :id")
+                        .setParameter("max", maxPlayers)
+                        .setParameter("id", gameId)
+                        .executeUpdate());
+    }
+
     long createGame(boolean publish) {
         long id = gameAppService.create(owner, "방 테스트", "", Place.template("3d")).getId();
         createdGameIds.add(id);
