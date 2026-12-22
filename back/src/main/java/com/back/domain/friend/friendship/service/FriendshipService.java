@@ -1,25 +1,35 @@
 package com.back.domain.friend.friendship.service;
 
+import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.friend.friendship.entity.Friendship;
 import com.back.domain.friend.friendship.repository.FriendshipRepository;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class FriendshipService {
     private final FriendshipRepository friendshipRepository;
     private final MemberRepository memberRepository;
+    // 방 서버가 구현한 빈을 등록하기 전에도 친구 기능이 뜨도록, 없을 수 있는 빈으로 받는다.
+    private final ObjectProvider<PlayingGameFinder> playingGameFinderProvider;
 
     /**
      * 친구 요청을 보낸다.
@@ -72,6 +82,39 @@ public class FriendshipService {
                 Math.min(memberId, otherMemberId),
                 Math.max(memberId, otherMemberId)
         );
+    }
+
+    /**
+     * 회원의 친구(수락된 관계만) 목록. 친구 닉네임 순.
+     *
+     * @param page 1부터 센다.
+     */
+    @Transactional(readOnly = true)
+    public Page<Friendship> findFriends(long memberId, int page, int pageSize) {
+        return friendshipRepository.findFriends(memberId, PageRequest.of(page - 1, pageSize));
+    }
+
+    /**
+     * 넘긴 회원 중 지금 방에 들어가 있는 회원의 플레이 중인 게임을 찾는다. (회원 ID → 게임)
+     * 방 서버가 {@link PlayingGameFinder}를 아직 등록하지 않았으면 빈 맵을 돌려준다.
+     * <p>
+     * 플레이 중인 게임은 친구 목록에 덧붙이는 정보다. 방 서버가 실패하거나 null을 돌려줘도
+     * 친구 목록까지 막히지 않게, 로그만 남기고 아무도 플레이 중이 아닌 것으로 본다.
+     */
+    public Map<Long, PlayingGameDto> findPlayingGames(Collection<Long> memberIds) {
+        PlayingGameFinder finder = playingGameFinderProvider.getIfAvailable();
+
+        if (finder == null || memberIds.isEmpty()) return Map.of();
+
+        try {
+            Map<Long, PlayingGameDto> playingGames = finder.findByMemberIds(memberIds);
+
+            return playingGames == null ? Map.of() : playingGames;
+        } catch (RuntimeException e) {
+            log.warn("플레이 중인 게임을 가져오지 못했습니다. 친구 목록은 게임 정보 없이 응답합니다.", e);
+
+            return Map.of();
+        }
     }
 
     /**

@@ -107,6 +107,46 @@ class ServerScriptTest {
     }
 
     @Test
+    void 메모리를_한_번에_많이_쓰면_스크립트만_멈춘다() {
+        for (String code : List.of(
+                "let s = 'ab'; while (true) { s = s + s; s.charCodeAt(1); }",
+                "const k = []; while (true) k.push(new Array(1e5).fill(7));",
+                "new Array(3e7).fill(1.5);")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                assertThat(s.isDead()).as(code).isTrue();
+                s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}"); // 멈춘 뒤에는 무시
+            }
+            assertThat(r.calls).as(code).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 메모리를 너무 많이");
+        }
+    }
+
+    @Test
+    void 이벤트마다_조금씩_쓰는_것은_합이_커도_멈추지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 24MB, 모두 700MB
+            assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
+            assertThat(s.isDead()).isFalse();
+        }
+    }
+
+    @Test
+    void 한_이벤트에서_쓰고_바로_버리는_정도로는_멈추지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript(
+                "players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", PARTS, r)) { // 약 40MB
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 5; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            assertThat(r.calls).isEmpty();
+            assertThat(s.isDead()).isFalse();
+        }
+    }
+
+    @Test
     void 핸들러_하나의_오류는_다른_핸들러를_막지_않는다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("""
