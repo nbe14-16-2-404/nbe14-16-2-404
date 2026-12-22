@@ -172,6 +172,7 @@ class ServerScriptTest {
                 "new Array(3e5).fill(1).flat().length",
                 "new Array(3e4).fill([1, 2]).flat().length * 5",
                 "new Array(300).fill(new Array(1000).fill(1)).flat().length",
+                "[new Array(3e5).fill(1)].flat().length", // 원소를 push 의 인자로 넘기므로 인자 수 한도에도 걸리지 않아야 한다
                 "new Array(2e4).fill(1).flatMap((x) => [x, x]).length * 7.5")) {
             Recorder r = new Recorder();
             try (ServerScript s = new ServerScript("players.onJoin(() => print(" + code + "));", PARTS, r)) {
