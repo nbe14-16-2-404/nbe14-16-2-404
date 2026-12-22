@@ -115,6 +115,8 @@ declare const http: {
 
 /** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있다 */
 declare const market: {
+  /** 게임 주인이 등록한 상품인지 */
+  hasProduct(code: string): boolean;
   /**
    * 플레이어에게 구매 확인 창을 띄운다. 사는 것은 플레이어가 직접 누른다.
    * ok 는 창을 띄웠다는 뜻이다. 샀는지는 players.onPurchase 로 안다.

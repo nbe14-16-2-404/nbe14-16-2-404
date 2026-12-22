@@ -54,7 +54,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 
 **스크립트는 결제할 수 없다.** `market.prompt(player, 상품코드)`는 플랫폼의 구매 확인 창을 띄워 달라는 요청일 뿐입니다. 스크립트가 사용자 몰래 코인을 쓰지 못하게, 결제하는 API는 만들지 않았습니다.
 흐름은 `market.prompt` → 확인 창 → 사용자가 누름 → 구매 API → 방에 알림 → `players.onPurchase`입니다. 확인 창과 구매 API는 아직 없습니다.
-구매 직후 나간 플레이어는 `onPurchase`를 못 받습니다. 그래서 효과는 `onPurchase`와 `onJoin`(`player.owns` 확인) 두 곳에서 줘야 합니다.
+구매 직후 나간 플레이어는 `onPurchase`를 못 받습니다. 그래서 효과는 `onPurchase`에서 한 번 주지 말고, 필요할 때마다 `player.owns`로 확인하는 편이 안전합니다. `resources/play/samples/fade-obby.server.js`(체크포인트 이용권)가 예시입니다.
 
 ## 기획서와 다른 점
 
@@ -100,6 +100,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 ## 아직 안 한 것
 
 - 방 서버, 플레이 화면. 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
+- 샘플 게임의 체크포인트 이용권(코드 `CHECKPOINT`) 상품 등록. 개발용 샘플 데이터(`PlayDevInitData`)에 함께 넣는다 (상품 엔티티가 생긴 뒤). 그 전에는 판매대에 "준비 중"이 뜬다
 - `market`의 구매 확인 창과 실제 구매 연결 (구매 API가 생긴 뒤)
 - `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
 - 초성 퀴즈 템플릿. 공식 게임이 만들어지면 샘플 파일로 추가한다

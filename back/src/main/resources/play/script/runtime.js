@@ -183,6 +183,8 @@
   const PROMPT_GAP_MS = 3000; // 닿을 때마다 부르는 스크립트가 창으로 화면을 도배하지 못하게
   const lastPrompt = new Map(); // 플레이어 id -> 마지막으로 창을 띄운 시각
   const market = Object.freeze({
+    /** 게임 주인이 등록한 상품인지. 상품을 등록하기 전에도 게임이 돌아가게 할 때 쓴다 */
+    hasProduct(code) { return host.hasProduct(String(code)); },
     /** 구매 확인 창을 띄운다. { ok, reason } 을 돌려준다. ok 는 "창을 띄웠다"는 뜻이지 "샀다"가 아니다 */
     prompt(player, code) {
       if (!(player instanceof Player)) throw new TypeError('market.prompt 의 첫 번째 값은 플레이어여야 합니다');

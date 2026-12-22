@@ -1,11 +1,13 @@
 {
   "title": "사라지는 발판 오비",
-  "description": "밟으면 사라지는 발판을 건너 초록 골까지! 용암에 닿으면 처음으로 돌아갑니다. 클리어 횟수는 DataStore 에 저장됩니다.",
+  "description": "밟으면 사라지는 발판을 건너 초록 골까지! 용암에 닿으면 처음으로 돌아갑니다. 클리어 횟수는 DataStore 에 저장됩니다. 체크포인트 이용권을 파는 예시도 들어 있습니다.",
   "place": {
     "dimension": "3d",
     "parts": [
       { "id": "start", "name": "Start", "position": [0, -0.5, 0], "size": [24, 1, 24], "color": "#5b8c3a" },
       { "id": "spawn", "name": "SpawnLocation", "kind": "Spawn", "position": [0, 0.25, 4], "size": [6, 0.5, 6], "color": "#dfe6e9" },
+      { "id": "shop", "name": "Shop", "position": [8, 0.1, -1], "size": [4, 0.2, 4], "color": "#54a0ff" },
+      { "id": "shop-sign", "name": "ShopSign", "position": [8, 2.5, -4], "size": [6, 3, 0.5], "color": "#2d3436", "text": "체크포인트 이용권\n파란 발판을 밟으세요" },
       { "id": "lava-floor", "name": "Lava", "position": [0, -12, -45], "size": [60, 1, 100], "color": "#e74c3c" },
       { "id": "f1", "name": "Fade", "position": [-3, 0, -18], "size": [6, 1, 6], "color": "#feca57" },
       { "id": "f2", "name": "Fade", "position": [3, 1, -26], "size": [6, 1, 6], "color": "#feca57" },
@@ -13,10 +15,11 @@
       { "id": "f4", "name": "Fade", "position": [3, 3, -42], "size": [6, 1, 6], "color": "#feca57" },
       { "id": "f5", "name": "Fade", "position": [0, 4, -50], "size": [6, 1, 6], "color": "#feca57" },
       { "id": "bridge", "name": "Bridge", "position": [0, 4, -64], "size": [6, 1, 14], "color": "#95a5a6" },
+      { "id": "checkpoint", "name": "Checkpoint", "position": [0, 4.6, -59], "size": [6, 0.2, 2], "color": "#54a0ff" },
       { "id": "lava-bar", "name": "Lava", "position": [0, 4.75, -64], "size": [6, 0.5, 1.5], "color": "#e74c3c" },
       { "id": "goal-pad", "name": "GoalPad", "position": [0, 4, -80], "size": [12, 1, 12], "color": "#95a5a6" },
       { "id": "goal", "name": "Goal", "position": [0, 4.75, -80], "size": [4, 0.5, 4], "color": "#2ecc71" }
-    ],
-    "script": "// 사라지는 발판 오비 — 서버에서 실행되는 스크립트 (GraalJS)\n\n// 1) 'Fade' 블록: 밟으면 0.5초 뒤 사라졌다가 3초 뒤 돌아온다\nfor (const part of workspace.findAll('Fade')) {\n  let busy = false;\n  part.onTouched(() => {\n    if (busy) return;\n    busy = true;\n    part.color = '#ff9f43';\n    after(0.5, () => { part.transparency = 0.8; part.canCollide = false; });\n    after(3, () => { part.transparency = 0; part.canCollide = true; part.color = '#feca57'; busy = false; });\n  });\n}\n\n// 2) 'Lava' 블록: 닿으면 처음으로\nfor (const lava of workspace.findAll('Lava')) {\n  lava.onTouched((player) => {\n    player.respawn();\n    player.message('용암에 닿았어요! 처음부터 다시~');\n  });\n}\n\n// 3) 'Goal': 클리어 횟수를 DataStore 에 저장 (서버를 껐다 켜도 남는다)\nworkspace.find('Goal').onTouched((player) => {\n  const key = 'clears:' + player.name;\n  const clears = (datastore.get(key) || 0) + 1;\n  datastore.set(key, clears);\n  player.setStat('클리어', clears);\n  broadcast('🎉 ' + player.name + ' 님 골인! (누적 ' + clears + '회)');\n  player.respawn();\n});\n\nplayers.onJoin((player) => {\n  player.setStat('클리어', datastore.get('clears:' + player.name) || 0);\n  player.message('노란 발판은 밟으면 사라져요. 초록 골까지 가 보세요!');\n});\n"
-  }
+    ]
+  },
+  "scriptFile": "fade-obby.server.js"
 }
