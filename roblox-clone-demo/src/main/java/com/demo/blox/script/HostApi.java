@@ -1,0 +1,138 @@
+package com.demo.blox.script;
+
+import org.graalvm.polyglot.HostAccess;
+
+/**
+ * 회원 스크립트(JS)가 플랫폼(Java)에 부탁할 수 있는 일의 전부.
+ *
+ * <p>GraalJS 샌드박스(SandboxPolicy.CONSTRAINED)에서는 @HostAccess.Export 를 붙인 메서드만 JS 에서 부를 수 있다.
+ * 그리고 이 객체는 runtime.js 의 클로저 안에 숨겨져서, 회원 코드는 직접 만질 수도 없다.
+ * 회원 코드는 runtime.js 가 만든 workspace / players / after ... 같은 친절한 API 만 본다.
+ *
+ * <p>주고받는 값은 문자열·숫자·불리언뿐이다. 객체는 JSON 문자열로 넘긴다.
+ * Java 객체를 JS 에 직접 넘기지 않으니 샌드박스 밖으로 새는 길이 없다.
+ */
+public final class HostApi {
+
+    /** 실제 일을 하는 쪽. Room 이 구현한다 */
+    public interface Target {
+        void setPart(String id, String key, String valueJson);
+
+        String createPart(String partJson);
+
+        void destroyPart(String id);
+
+        String playerPosition(String playerId);
+
+        void respawn(String playerId);
+
+        void message(String playerId, String text);
+
+        void broadcast(String text);
+
+        void setStat(String playerId, String key, String valueJson);
+
+        void setTimer(int timerId, double delayMs, boolean repeat);
+
+        void clearTimer(int timerId);
+
+        String storeGet(String key);
+
+        String storeSet(String key, String valueJson);
+
+        void log(String level, String text);
+
+        void teleportPlayer(String playerId, String positionJson);
+
+        boolean hasSecret(String name);
+
+        /** 외부 요청 시작. 결과는 나중에 "fetch" 이벤트로 온다. @return 바로 거절하면 이유, 아니면 null */
+        String fetch(int requestId, String url, String optionsJson);
+    }
+
+    private final Target target;
+
+    public HostApi(Target target) {
+        this.target = target;
+    }
+
+    @HostAccess.Export
+    public void setPart(String id, String key, String valueJson) {
+        target.setPart(id, key, valueJson);
+    }
+
+    @HostAccess.Export
+    public String createPart(String partJson) {
+        return target.createPart(partJson);
+    }
+
+    @HostAccess.Export
+    public void destroyPart(String id) {
+        target.destroyPart(id);
+    }
+
+    @HostAccess.Export
+    public String playerPosition(String playerId) {
+        return target.playerPosition(playerId);
+    }
+
+    @HostAccess.Export
+    public void respawn(String playerId) {
+        target.respawn(playerId);
+    }
+
+    @HostAccess.Export
+    public void message(String playerId, String text) {
+        target.message(playerId, text);
+    }
+
+    @HostAccess.Export
+    public void broadcast(String text) {
+        target.broadcast(text);
+    }
+
+    @HostAccess.Export
+    public void setStat(String playerId, String key, String valueJson) {
+        target.setStat(playerId, key, valueJson);
+    }
+
+    @HostAccess.Export
+    public void setTimer(int timerId, double delayMs, boolean repeat) {
+        target.setTimer(timerId, delayMs, repeat);
+    }
+
+    @HostAccess.Export
+    public void clearTimer(int timerId) {
+        target.clearTimer(timerId);
+    }
+
+    @HostAccess.Export
+    public String storeGet(String key) {
+        return target.storeGet(key);
+    }
+
+    @HostAccess.Export
+    public String storeSet(String key, String valueJson) {
+        return target.storeSet(key, valueJson);
+    }
+
+    @HostAccess.Export
+    public void log(String level, String text) {
+        target.log(level, text);
+    }
+
+    @HostAccess.Export
+    public void teleportPlayer(String playerId, String positionJson) {
+        target.teleportPlayer(playerId, positionJson);
+    }
+
+    @HostAccess.Export
+    public boolean hasSecret(String name) {
+        return target.hasSecret(name);
+    }
+
+    @HostAccess.Export
+    public String fetch(int requestId, String url, String optionsJson) {
+        return target.fetch(requestId, url, optionsJson);
+    }
+}
