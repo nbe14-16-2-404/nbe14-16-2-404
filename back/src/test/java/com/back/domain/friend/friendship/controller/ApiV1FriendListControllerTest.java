@@ -87,6 +87,8 @@ public class ApiV1FriendListControllerTest {
                 .andExpect(jsonPath("$.data.content[0].friendshipId").value(friendship.getId()))
                 .andExpect(jsonPath("$.data.content[0].memberId").value(user2.getId()))
                 .andExpect(jsonPath("$.data.content[0].nickname").value("유저2"))
+                // 프로필 사진이 없는 회원은 MemberDto와 같이 기본 이미지가 나온다.
+                .andExpect(jsonPath("$.data.content[0].profileImgUrl").value(user2.getProfileImgUrlOrDefault()))
                 .andExpect(jsonPath("$.data.content[0].playingGame").doesNotExist())
                 .andExpect(jsonPath("$.data.pageable.pageNumber").value(1))
                 .andExpect(jsonPath("$.data.pageable.totalElements").value(1));
@@ -201,5 +203,17 @@ public class ApiV1FriendListControllerTest {
     @DisplayName("친구 목록, 로그인하지 않으면 401")
     void t9() throws Exception {
         getFriends("").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("친구 목록, 프로필 사진이 있는 친구는 그 사진이 나온다")
+    @WithUserDetails("user1")
+    void t10() throws Exception {
+        user2.modify(user2.getName(), "https://example.com/user2.png");
+        makeFriends(user1, user2);
+
+        getFriends("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].profileImgUrl").value("https://example.com/user2.png"));
     }
 }
