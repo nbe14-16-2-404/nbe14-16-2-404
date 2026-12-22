@@ -18,6 +18,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
@@ -161,6 +164,46 @@ class ApiV1GameAppControllerTest {
 
         mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(jsonPath("$.data.publishedVersion").value(2));
         assertThat(gameAppService.loadPlace(gameId, 1).script).isEqualTo("print('v1');");
+    }
+
+    @Test
+    @DisplayName("발행 뒤 초안의 제목·설명을 고쳐도, 다시 발행하기 전에는 공개 정보가 그대로다")
+    @WithUserDetails("user1")
+    void draftTitleStaysPrivateUntilPublish() throws Exception {
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        save("").andExpect(jsonPath("$.data.game.title").value("용암 탈출 2")); // 에디터에는 고친 제목
+
+        mvc.perform(get(URL + "/" + gameId))
+                .andExpect(jsonPath("$.data.title").value("용암 탈출"))
+                .andExpect(jsonPath("$.data.description").value(""));
+
+        mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(status().isOk());
+        mvc.perform(get(URL + "/" + gameId))
+                .andExpect(jsonPath("$.data.title").value("용암 탈출 2"))
+                .andExpect(jsonPath("$.data.description").value("설명"));
+    }
+
+    @Test
+    @DisplayName("허용 도메인: 발행본에는 다시 발행해야 반영된다. 주소는 도메인만 남기고 중복은 합친다")
+    @WithUserDetails("user1")
+    void allowedHostsAreVersioned() throws Exception {
+        save("", "[]", "[\"https://A.com/path\", \"a.com\"]").andExpect(status().isOk());
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        save("", "[]", "[\"b.com\"]").andExpect(status().isOk());
+
+        assertThat(gameAppService.findAllowedHosts(gameId, 1)).containsExactly("a.com");
+        assertThat(gameAppService.findAllowedHosts(gameId, 0)).containsExactly("b.com");
+    }
+
+    @Test
+    @DisplayName("허용 도메인은 10개까지")
+    @WithUserDetails("user1")
+    void allowedHostsLimit() throws Exception {
+        String ten = IntStream.range(0, 10).mapToObj("\"h%d.com\""::formatted).collect(Collectors.joining(","));
+        save("", "[]", "[" + ten + "]").andExpect(status().isOk());
+        save("", "[]", "[" + ten + ",\"h10.com\"]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
     }
 
     @Test

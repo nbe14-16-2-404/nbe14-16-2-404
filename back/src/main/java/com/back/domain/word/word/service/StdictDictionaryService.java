@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -173,12 +174,37 @@ public class StdictDictionaryService implements DictionaryService {
     }
 
     /**
+     * 로그에 남길 검색 조건 요약. 어떤 종류의 호출이 느린지 구분할 만큼만 남긴다.
+     * 인증 키는 params에 없고 요청 주소를 만들 때만 붙으므로, 여기서 키가 새어 나갈 일은 없다.
+     *
+     * @param params 검색 조건
+     * @return 예: "method=start, q=력, start=37". 일치 검색은 method가 없어 exact로, 첫 쪽은 start가 없어 1로 적는다.
+     */
+    private static String describe(Map<String, Object> params) {
+        return "method=%s, q=%s, start=%s".formatted(
+                params.getOrDefault("method", "exact"), params.get("q"), params.getOrDefault("start", 1));
+    }
+
+    /**
+     * System.nanoTime()으로 잰 시작 시점부터 지금까지 걸린 시간.
+     *
+     * @param startedAt 시작할 때의 System.nanoTime() 값
+     * @return 걸린 시간 (밀리초)
+     */
+    private static long elapsedMillis(long startedAt) {
+        return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+    }
+
+    /**
      * 사전 검색 API를 부르고, 응답에서 쓸 수 있는 명사만 골라 돌려준다.
      *
      * @param params 검색 조건. 인증 키와 응답 형식은 여기서 붙인다.
      */
     private SearchResult search(Map<String, Object> params) {
         String body;
+        // 호출 하나가 얼마나 걸리는지 로그로 남긴다. 느린 제출이 어느 호출 때문인지 운영 로그로 구분하려고 (WORD-72)
+        // nanoTime은 경과 시간 전용이다. 벽시계(currentTimeMillis)는 서버 시간이 맞춰질 때 바뀌어 값이 튈 수 있다.
+        long startedAt = System.nanoTime();
 
         try {
             // 응답을 String이 아니라 byte[]로 받는다. 응답 헤더에 문자 인코딩이 없으면 String 변환이 한글을 깨뜨릴 수 있어서,
@@ -196,9 +222,13 @@ public class StdictDictionaryService implements DictionaryService {
         } catch (RuntimeException e) {
             // 연결 실패, 시간 초과, 4xx·5xx 응답이 모두 여기로 온다.
             // 예외 메시지에는 인증 키가 든 요청 주소가 담길 수 있어서, 예외 종류만 로그에 남긴다.
-            log.error("사전 API 호출에 실패했습니다: {}", e.getClass().getSimpleName());
+            log.error("사전 API 호출에 실패했습니다: {} ({}ms, {})",
+                    e.getClass().getSimpleName(), elapsedMillis(startedAt), describe(params));
             throw unavailable();
         }
+
+        // HTTP 응답을 받은 시점까지만 잰다. JSON 읽기는 수 ms라 사전 서버의 응답 시간을 보려는 목적에서 뺀다.
+        log.info("사전 API 호출: {}ms, {}", elapsedMillis(startedAt), describe(params));
 
         // 검색 결과가 없으면 본문이 비어서 온다. (실제 서버에서 확인)
         // 주의: 인증 키가 틀렸을 때도 오류 본문이 아니라 빈 본문이 와서, 결과 없음과 구분할 수 없다.

@@ -6,11 +6,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.back.domain.play.datastore.DataStoreScope.DRAFT;
 import static com.back.domain.play.datastore.DataStoreScope.LIVE;
@@ -27,6 +34,8 @@ class DataStoreServiceTest {
     DataStoreService service;
     @Autowired
     DataStoreEntryRepository repository;
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @AfterEach
     void cleanUp() {
@@ -69,6 +78,79 @@ class DataStoreServiceTest {
         assertThat(service.open(GAME, LIVE)).isSameAs(b);
         service.close(GAME, LIVE);
         service.close(GAME, LIVE);
+    }
+
+    @Test
+    @DisplayName("방을 닫을 때 저장에 실패해도, 다시 열면 값이 있고 다음에 닫을 때 저장한다")
+    void keepsUnsavedValuesWhenCloseFails() {
+        AtomicBoolean down = new AtomicBoolean(true);
+        DataStoreService service = serviceWithTx(() -> {
+            if (down.get()) throw new IllegalStateException("DB 끊김");
+        });
+        service.open(GAME, LIVE).set("k", "1");
+        service.close(GAME, LIVE);
+        assertThat(repository.count()).isZero();
+
+        down.set(false);
+        assertThat(service.open(GAME, LIVE).get("k")).isEqualTo("1");
+        service.close(GAME, LIVE);
+        assertThat(repository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("닫으면서 저장하는 동안 DB가 느려도 다른 방을 여는 쪽은 기다리지 않는다")
+    void openDoesNotWaitForClosingFlush() throws Exception {
+        CountDownLatch saving = new CountDownLatch(1);
+        CountDownLatch dbBack = new CountDownLatch(1);
+        DataStoreService service = serviceWithTx(() -> {
+            saving.countDown();
+            dbBack.await();
+        });
+        DataStore store = service.open(GAME, LIVE);
+        store.set("k", "1");
+        Thread closing = Thread.ofVirtual().start(() -> service.close(GAME, LIVE));
+        saving.await();
+        while (closing.getState() == Thread.State.RUNNABLE || closing.getState() == Thread.State.NEW) Thread.sleep(5);
+
+        try {
+            assertThat(CompletableFuture.supplyAsync(() -> service.open(GAME, LIVE)).get(3, TimeUnit.SECONDS)).isSameAs(store);
+        } finally {
+            dbBack.countDown();
+        }
+        closing.join();
+        service.close(GAME, LIVE);
+        assertThat(repository.count()).isEqualTo(1);
+    }
+
+    /** DB 저장을 시작할 때마다 beforeSave를 먼저 부르는 서비스 */
+    private DataStoreService serviceWithTx(Step beforeSave) {
+        return new DataStoreService(repository, new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                try {
+                    beforeSave.run();
+                } catch (RuntimeException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                return transactionManager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                transactionManager.commit(status);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                transactionManager.rollback(status);
+            }
+        });
+    }
+
+    private interface Step {
+        void run() throws Exception;
     }
 
     @Test
