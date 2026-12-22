@@ -22,7 +22,7 @@ export type StartFrom = { dimension: "2d" | "3d" } | { template: string };
 
 export type Result<T> = { ok: true; data: T } | { ok: false; msg: string };
 
-async function call<T>(
+export async function call<T>(
   request: () => Promise<{ data?: { data: unknown }; error?: { msg: string } }>,
 ): Promise<Result<T>> {
   try {

@@ -1,33 +1,75 @@
 package com.back.domain.friend.friendship.controller;
 
+import com.back.domain.friend.friendship.dto.FriendDto;
+import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.friend.friendship.entity.Friendship;
 import com.back.domain.friend.friendship.service.FriendshipService;
 import com.back.domain.member.member.entity.Member;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
+import com.back.standard.dto.PageDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+
 /**
- * 친구 요청·수락·거절·삭제 API.
+ * 친구 목록과 친구 요청·수락·거절·삭제 API.
  * 경로의 requestId와 friendshipId는 모두 Friendship의 id다. 요청이 수락되면 같은 행이 친구 관계가 된다.
  */
 @RestController
 @RequestMapping("/api/v1/friends")
 @RequiredArgsConstructor
+@Validated
 @Tag(name = "ApiV1FriendController", description = "API 친구 컨트롤러")
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1FriendController {
     private final FriendshipService friendshipService;
     private final Rq rq;
 
+
+    @GetMapping
+    @Transactional(readOnly = true)
+    @Operation(summary = "친구 목록", description = "수락된 친구만, 닉네임 순. 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null")
+    public RsData<PageDto<FriendDto>> getFriends(
+            // 상한이 없으면 큰 page에서 500이 난다. 이유와 값은 PageDto.MAX_PAGE 참고
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        long actorId = rq.getActor().getId();
+
+        Page<Friendship> friendships = friendshipService.findFriends(actorId, page, pageSize);
+
+        // 친구마다 따로 묻지 않고, 이 쪽에 나온 친구를 한 번에 물어본다.
+        List<Long> friendIds = friendships.getContent().stream()
+                .map(friendship -> friendship.getOtherMember(actorId).getId())
+                .toList();
+        Map<Long, PlayingGameDto> playingGames = friendshipService.findPlayingGames(friendIds);
+
+        return new RsData<>(
+                "200-1",
+                "친구 목록입니다.",
+                new PageDto<>(
+                        friendships.map(friendship -> {
+                            Member friend = friendship.getOtherMember(actorId);
+
+                            return new FriendDto(friendship, friend, playingGames.get(friend.getId()));
+                        })
+                )
+        );
+    }
 
     public record FriendRequestReqBody(
             @NotNull

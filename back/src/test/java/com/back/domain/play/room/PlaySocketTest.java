@@ -28,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -242,6 +243,40 @@ class PlaySocketTest {
         waitUntil(() -> calls("close") == 2);
     }
 
+    @Test
+    @DisplayName("메모리를 너무 많이 쓴 스크립트만 멈추고, 방에 있는 사람들의 채팅은 계속된다")
+    void t11() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onChat((p, text) => {
+                  if (text === '쌓기') { const a = []; while (true) a.push('x'.repeat(100000) + a.length); }
+                  p.message('스크립트 응답 ' + text);
+                });
+                """;
+        long id = gameAppService.create(owner, "메모리 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + id + "&name=민재");
+        b.next("init");
+
+        a.chat("하나");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("스크립트 응답 하나");
+        a.chat("쌓기");
+        assertThat(a.next("log").path("text").asString()).contains("메모리를 너무 많이");
+
+        // 스크립트가 멈춘 뒤에도 채팅은 모두에게 가고, 스크립트는 더 답하지 않는다
+        a.chat("둘");
+        a.chat("셋");
+        for (String text : List.of("하나", "쌓기", "둘", "셋")) {
+            assertThat(b.next("chat").path("text").asString()).isEqualTo(text);
+        }
+        waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").equals("셋")));
+        assertThat(a.messages).noneMatch(m -> m.path("t").asString().equals("msg"));
+        assertThat(roomManager.playerCount(id)).isEqualTo(2);
+    }
+
     /** 이 테스트의 게임에 대해 DataStoreService의 open/close가 불린 횟수 */
     long calls(String method) {
         return mockingDetails(dataStoreService).getInvocations().stream()
@@ -303,6 +338,12 @@ class PlaySocketTest {
                 if (m != null && type.equals(m.path("t").asString())) return m;
             }
             throw new AssertionError("5초 안에 '" + type + "' 메시지가 오지 않았습니다");
+        }
+
+        /** 채팅을 보낸다. 방의 도배 방지(최소 간격)에 걸리지 않게 조금 쉬었다 보낸다. */
+        void chat(String text) throws Exception {
+            Thread.sleep(400);
+            session.sendMessage(new TextMessage(mapper.writeValueAsString(Map.of("t", "chat", "text", text))));
         }
 
         CloseStatus closed() throws Exception {
