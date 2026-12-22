@@ -8,8 +8,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 import static jakarta.persistence.FetchType.LAZY;
 import static lombok.AccessLevel.PROTECTED;
@@ -29,6 +27,7 @@ public class GameApp extends BaseEntity {
     @JoinColumn(name = "owner_id")
     private Member owner;
 
+    // 제목·설명·dimension은 공개된 버전의 값이다. 목록에서 버전까지 읽지 않으려고 여기에도 둔다. (발행 전에는 초안의 값)
     @Column(nullable = false, length = 40)
     private String title;
 
@@ -52,12 +51,6 @@ public class GameApp extends BaseEntity {
     @Column(nullable = false)
     private int maxPlayers;
 
-    /** 스크립트가 http.fetch로 부를 수 있는 도메인. 비어 있으면 외부 호출 불가 */
-    @ElementCollection
-    @CollectionTable(name = "game_allowed_host", joinColumns = @JoinColumn(name = "game_app_id"))
-    @Column(name = "host", nullable = false)
-    private List<String> allowedHosts = new ArrayList<>();
-
     public GameApp(Member owner, String title, String description, String dimension) {
         this.owner = owner;
         this.title = title;
@@ -67,22 +60,26 @@ public class GameApp extends BaseEntity {
         this.maxPlayers = DEFAULT_MAX_PLAYERS;
     }
 
-    public void modify(String title, String description, List<String> allowedHosts) {
-        this.title = title;
-        this.description = description;
-        this.allowedHosts.clear();
-        this.allowedHosts.addAll(allowedHosts);
+    /** 초안이 저장됐을 때 부른다. 한 번이라도 발행했으면 공개 정보이므로 다음 발행 때까지 바꾸지 않는다. */
+    public void draftSaved(GameVersion draft) {
+        if (publishedVersion == 0) copyInfo(draft);
     }
 
     /** @return 새로 발행할 버전 번호 */
-    public int publish(String dimension) {
+    public int publish(GameVersion draft) {
         if (status == GameAppStatus.HIDDEN)
             throw new ServiceException("403-4", "운영자가 비공개로 바꾼 게임은 발행할 수 없습니다.");
 
-        this.dimension = dimension;
+        copyInfo(draft);
         this.status = GameAppStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
         return ++publishedVersion;
+    }
+
+    private void copyInfo(GameVersion version) {
+        this.title = version.getTitle();
+        this.description = version.getDescription();
+        this.dimension = version.getDimension();
     }
 
     public void hide() {
