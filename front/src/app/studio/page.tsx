@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 
 import {
-  type Dimension,
   type GameAppDto,
   type GameAppPage,
+  type GameTemplateDto,
   createGame,
   editorUrl,
+  getGameTemplates,
   getMyGames,
 } from "@/domain/studio/api";
 import Pagination from "@/domain/vocabulary/components/Pagination";
@@ -28,6 +29,24 @@ export default withLogin(function Page() {
   const [games, setGames] = useState<GameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [templates, setTemplates] = useState<GameTemplateDto[]>([]);
+  // "blank:3d", "blank:2d" 또는 "template:이름"
+  const [start, setStart] = useState("blank:3d");
+
+  const template = templates.find((t) => `template:${t.name}` === start);
+
+  // 템플릿을 못 불러와도 빈 맵으로는 만들 수 있으므로 오류를 띄우지 않는다.
+  useEffect(() => {
+    let ignore = false;
+
+    getGameTemplates().then((res) => {
+      if (!ignore && res.ok) setTemplates(res.data);
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -63,7 +82,12 @@ export default withLogin(function Page() {
     }
 
     setIsCreating(true);
-    const res = await createGame(title, formData.get("dimension") as Dimension);
+    const res = await createGame(
+      title,
+      template
+        ? { template: template.name }
+        : { dimension: start === "blank:2d" ? "2d" : "3d" },
+    );
     if (!res.ok) {
       alert(res.msg);
       setIsCreating(false);
@@ -87,12 +111,21 @@ export default withLogin(function Page() {
         />
         <select
           className="rounded border border-gray-300 p-2"
-          name="dimension"
-          aria-label="2D 또는 3D"
-          defaultValue="3d"
+          aria-label="시작 맵"
+          value={start}
+          onChange={(e) => setStart(e.target.value)}
         >
-          <option value="3d">3D</option>
-          <option value="2d">2D</option>
+          <option value="blank:3d">빈 3D 맵</option>
+          <option value="blank:2d">빈 2D 맵</option>
+          {templates.length > 0 && (
+            <optgroup label="단어 게임 템플릿">
+              {templates.map((t) => (
+                <option key={t.name} value={`template:${t.name}`}>
+                  {t.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <button
           className="rounded bg-gray-700 px-4 text-white hover:bg-gray-800 disabled:opacity-50"
@@ -102,6 +135,12 @@ export default withLogin(function Page() {
           만들기
         </button>
       </form>
+
+      {template && (
+        <p className="rounded bg-gray-100 p-3 text-sm">
+          {template.description}
+        </p>
+      )}
 
       <p className="text-xs text-gray-500">
         에디터는 마우스와 키보드가 있는 넓은 화면에서 쓰기 좋아요.

@@ -3,9 +3,12 @@ package com.back.domain.play.game.controller;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.play.game.dto.GameAppDto;
 import com.back.domain.play.game.dto.GameDraftDto;
+import com.back.domain.play.game.dto.GameTemplateDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import com.back.standard.dto.PageDto;
@@ -30,6 +33,7 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1GameAppController {
     private final GameAppService gameAppService;
+    private final GameSampleService gameSampleService;
     private final Rq rq;
 
 
@@ -69,24 +73,32 @@ public class ApiV1GameAppController {
     }
 
 
+    @GetMapping("/templates")
+    @Operation(summary = "새 게임 템플릿 목록", description = "게임을 만들 때 name을 template으로 보낸다.")
+    public RsData<List<GameTemplateDto>> getTemplates() {
+        return new RsData<>("200-1", "템플릿 목록입니다.", gameSampleService.findTemplates());
+    }
+
     public record GameCreateReqBody(
             @NotBlank @Size(max = 40) String title,
             @Size(max = 500) String description,
-            @NotNull @Pattern(regexp = "2d|3d") String dimension
+            @Pattern(regexp = "2d|3d") String dimension,
+            @Size(max = 40) String template
     ) {
     }
 
     @PostMapping
     @Transactional
-    @Operation(summary = "게임 만들기", description = "바닥판과 스폰 지점이 놓인 초안으로 시작한다.")
+    @Operation(summary = "게임 만들기", description = "template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없으면 400-1")
     public RsData<GameAppDto> create(@Valid @RequestBody GameCreateReqBody reqBody) {
         Member actor = rq.getActorFromDb();
-        GameApp gameApp = gameAppService.create(
-                actor,
-                reqBody.title(),
-                reqBody.description() == null ? "" : reqBody.description(),
-                Place.template(reqBody.dimension())
-        );
+        String description = reqBody.description() == null ? "" : reqBody.description();
+        if (reqBody.template() == null && reqBody.dimension() == null)
+            throw new ServiceException("400-1", "dimension과 template 중 하나는 있어야 합니다.");
+
+        GameApp gameApp = reqBody.template() == null
+                ? gameAppService.create(actor, reqBody.title(), description, Place.template(reqBody.dimension()))
+                : gameAppService.createFromTemplate(actor, reqBody.title(), description, reqBody.template());
 
         return new RsData<>("201-1", "'%s' 게임을 만들었습니다.".formatted(gameApp.getTitle()), new GameAppDto(gameApp));
     }
