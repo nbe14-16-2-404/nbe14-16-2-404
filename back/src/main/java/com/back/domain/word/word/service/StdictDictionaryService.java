@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -54,6 +55,8 @@ public class StdictDictionaryService implements DictionaryService {
     private final String apiKey;
     private final WordRepository wordRepository;
     private final ObjectMapper objectMapper;
+    // 무작위 쪽을 응답과 상관없이 뒤에서 받을 때 쓴다. 운영은 가상 스레드, 테스트는 같은 스레드에서 바로 실행하는 것을 넣는다.
+    private final Executor randomPageExecutor;
 
     // 이미 사전 API에서 후보를 받아 온 첫 글자. 같은 글자를 다시 물으면 API를 부르지 않고 DB에서만 찾는다.
     // 사전에 단어가 몇 개 없는 글자(DB에 쌓여도 ENOUGH_CANDIDATES에 못 미치는 글자)를 매번 다시 묻지 않으려는 것이다.
@@ -61,6 +64,9 @@ public class StdictDictionaryService implements DictionaryService {
     private final Set<Character> fetchedFirstChars = ConcurrentHashMap.newKeySet();
 
     /**
+     * 무작위 쪽까지 같은 스레드에서 받는 사전을 만든다. 테스트에서 결과를 바로 확인하려고 둔다.
+     * 운영은 DictionaryConfig가 아래 생성자로 뒤에서 도는 실행기를 넣는다.
+     *
      * @param restClient     사전 검색 주소(search.do)를 기본 주소로 가진 HTTP 클라이언트
      * @param apiKey         사전 Open API 인증 키
      * @param wordRepository 찾은 단어를 저장하고 다시 찾는 데 쓴다
@@ -72,10 +78,29 @@ public class StdictDictionaryService implements DictionaryService {
             WordRepository wordRepository,
             ObjectMapper objectMapper
     ) {
+        // Runnable::run은 넘겨받은 작업을 부른 스레드에서 바로 실행한다. (기다리지 않는 효과가 없다)
+        this(restClient, apiKey, wordRepository, objectMapper, Runnable::run);
+    }
+
+    /**
+     * @param restClient         사전 검색 주소(search.do)를 기본 주소로 가진 HTTP 클라이언트
+     * @param apiKey             사전 Open API 인증 키
+     * @param wordRepository     찾은 단어를 저장하고 다시 찾는 데 쓴다
+     * @param objectMapper       응답 JSON을 읽는 데 쓴다
+     * @param randomPageExecutor 봇 후보의 무작위 쪽을 응답과 상관없이 받는 데 쓴다 (WORD-72)
+     */
+    public StdictDictionaryService(
+            RestClient restClient,
+            String apiKey,
+            WordRepository wordRepository,
+            ObjectMapper objectMapper,
+            Executor randomPageExecutor
+    ) {
         this.restClient = restClient;
         this.apiKey = apiKey;
         this.wordRepository = wordRepository;
         this.objectMapper = objectMapper;
+        this.randomPageExecutor = randomPageExecutor;
     }
 
     /**
@@ -119,12 +144,14 @@ public class StdictDictionaryService implements DictionaryService {
     /**
      * 그 글자로 시작하는 명사를 돌려준다.
      * DB에 그 글자로 시작하는 단어가 충분히 있으면 DB에서만 찾는다.
-     * 모자라면 사전 API에서 최대 20개(첫 쪽 10개와 무작위로 고른 한 쪽 10개)를 받아 저장한 뒤 DB에서 찾는다.
+     * 모자라면 사전 API에서 첫 쪽 10개를 받아 저장한 뒤 DB에서 찾는다.
      * DB에는 사용자가 낸 단어도 쌓이므로 후보는 시간이 지날수록 늘어난다.
      * <p>
      * 사전의 모든 단어를 돌려주지는 못한다. 시작 검색이 느려서(10개에 약 1초) 조금씩만 받는다.
      * 첫 쪽만 받으면 가나다순으로 앞쪽 단어만 모여서(예: "무"는 "무가", "무가내"…) 봇이 늘 비슷한 단어를 낸다.
      * 그래서 한 쪽을 더 무작위로 받아 후보를 섞는다.
+     * 이 무작위 쪽은 응답을 기다리지 않고 뒤에서 받는다(WORD-72). 그래서 그 글자로 처음 이을 때는 첫 쪽 단어만 후보이고,
+     * 무작위 쪽 단어는 저장된 뒤의 요청부터 섞인다. 응답 시간에서 시작 검색 한 번(약 1초)을 빼려고 이 차이를 받아들인다.
      *
      * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없으면 503-1
      */
@@ -153,24 +180,52 @@ public class StdictDictionaryService implements DictionaryService {
             params.put("num", BOT_PAGE_SIZE);
 
             SearchResult firstPage = search(params);
-            List<DictionaryEntry> candidates = new ArrayList<>(firstPage.entries());
+            saveIfAbsent(distinctByName(firstPage.entries()));
+            // 첫 쪽을 저장한 지금 표시한다. 무작위 쪽을 받는 동안 같은 글자 요청이 와도 사전을 다시 부르지 않게 하려는 것이다.
+            // 무작위 쪽이 실패해도 다시 받지 않는다. 첫 쪽으로 후보는 이미 있고, 서버를 다시 띄우면 다시 받는다.
+            fetchedFirstChars.add(firstChar);
 
             // 전체 쪽 수. 나머지가 있으면 한 쪽이 더 있으므로 올림한다.
             int pageCount = Math.min(MAX_PAGE, (firstPage.total() + BOT_PAGE_SIZE - 1) / BOT_PAGE_SIZE);
 
             if (pageCount > 1) {
+                // 뒤에서 도는 작업은 이 메서드가 끝난 뒤에도 조건을 읽으므로, 같은 Map을 같이 쓰지 않게 복사한다.
+                Map<String, Object> randomPageParams = new LinkedHashMap<>(params);
                 // start는 "몇 번째 단어부터"가 아니라 "몇 번째 쪽"이다. 2쪽부터 마지막 쪽 사이에서 하나를 고른다.
-                params.put("start", ThreadLocalRandom.current().nextInt(2, pageCount + 1));
-                candidates.addAll(search(params).entries());
+                randomPageParams.put("start", ThreadLocalRandom.current().nextInt(2, pageCount + 1));
+                randomPageExecutor.execute(() -> fetchRandomPage(firstCharText, randomPageParams));
             }
-
-            saveIfAbsent(distinctByName(candidates));
-            fetchedFirstChars.add(firstChar);
         }
 
         return wordRepository.findByFirstChar(firstCharText).stream()
                 .map(DictionaryEntry::from)
                 .toList();
+    }
+
+    /**
+     * 봇 후보의 무작위 쪽을 받아 저장한다. 응답과 상관없이 뒤에서 실행된다.
+     * <p>
+     * 예외를 밖으로 던지지 않는다. 이 작업의 결과를 기다리는 쪽이 없어서, 던지면 아무도 받지 못하고 사라진다.
+     * 실패해도 사용자 응답은 이미 나갔고 첫 쪽 후보가 있으므로 로그만 남긴다.
+     *
+     * @param firstCharText 후보의 첫 글자
+     * @param params        무작위 쪽 번호(start)까지 넣은 검색 조건
+     */
+    private void fetchRandomPage(String firstCharText, Map<String, Object> params) {
+        try {
+            // 첫 쪽과 따로 저장하므로, 첫 쪽에 이미 있는 글자의 단어(동음이의어)는 뺀다.
+            // 모두 저장하면 봇이 무작위로 고를 때 그 단어가 더 자주 뽑힌다.
+            Set<String> savedNames = wordRepository.findByFirstChar(firstCharText).stream()
+                    .map(Word::getName)
+                    .collect(Collectors.toSet());
+
+            saveIfAbsent(distinctByName(search(params).entries()).stream()
+                    .filter(entry -> !savedNames.contains(entry.name()))
+                    .toList());
+        } catch (RuntimeException e) {
+            // 사전 호출 실패(503-1)는 search가 원인을 이미 남겼다. 여기서는 무작위 쪽을 못 받았다는 것만 남긴다.
+            log.warn("봇 후보의 무작위 쪽을 받지 못했습니다: {} ({})", e.getClass().getSimpleName(), describe(params));
+        }
     }
 
     /**

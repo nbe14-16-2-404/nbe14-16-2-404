@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -52,6 +53,8 @@ public class StdictDictionaryServiceTest {
     private ObjectMapper objectMapper;
 
     private MockRestServiceServer server;
+    // server에 묶인 클라이언트. 실행기만 다른 사전을 따로 만들 때 쓴다.
+    private RestClient restClient;
     private StdictDictionaryService dictionaryService;
 
     @BeforeEach
@@ -59,7 +62,18 @@ public class StdictDictionaryServiceTest {
         RestClient.Builder builder = RestClient.builder().baseUrl(SEARCH_URL);
         // 이 builder로 만든 RestClient의 요청은 네트워크로 나가지 않고 server가 받는다.
         server = MockRestServiceServer.bindTo(builder).build();
-        dictionaryService = new StdictDictionaryService(builder.build(), API_KEY, wordRepository, objectMapper);
+        restClient = builder.build();
+        dictionaryService = new StdictDictionaryService(restClient, API_KEY, wordRepository, objectMapper);
+    }
+
+    /**
+     * 뒤에서 실행할 작업을 바로 실행하지 않고 모아 두는 사전을 만든다.
+     * 테스트가 원하는 때에 작업을 실행해서, "응답 시점"과 "뒤에서 받은 뒤"를 나눠 확인하려는 것이다.
+     *
+     * @param queued 뒤로 미룬 작업이 쌓이는 목록
+     */
+    private StdictDictionaryService dictionaryDeferringTo(List<Runnable> queued) {
+        return new StdictDictionaryService(restClient, API_KEY, wordRepository, objectMapper, queued::add);
     }
 
     /**
@@ -435,6 +449,67 @@ public class StdictDictionaryServiceTest {
                         tuple("늪가스", "일반어", "화학", false)
                 );
         assertThat(wordRepository.findByDictionaryCode("950001")).get().extracting(Word::getCategory).isEqualTo("일반어");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 무작위 쪽은 응답을 기다리지 않고 뒤에서 받는다. 응답에는 첫 쪽 단어만 있고, 뒤에서 받은 뒤에는 무작위 쪽 단어도 저장된다")
+    void t20() {
+        List<Runnable> queued = new ArrayList<>();
+        StdictDictionaryService deferring = dictionaryDeferringTo(queued);
+
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(request -> assertThat(request.getURI().getQuery()).doesNotContain("start="))
+                .andRespond(withSuccess(
+                        searchResult(25, item("960001", "늑대", "명사", "갯과의 포유류.")),
+                        MediaType.APPLICATION_JSON
+                ));
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(request -> assertThat(request.getURI().getQuery()).containsAnyOf("start=2", "start=3"))
+                .andRespond(withSuccess(
+                        searchResult(25,
+                                item("960002", "늑골", "명사", "가슴을 구성하는 뼈."),
+                                // 첫 쪽에 이미 있는 글자의 다른 뜻. 따로 저장하면 봇이 이 단어를 더 자주 고른다.
+                                item("960003", "늑대", "명사", "글자가 같은 다른 뜻의 단어.")
+                        ),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        // 응답 시점: 무작위 쪽은 아직 받지 않았다.
+        assertThat(deferring.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).containsExactly("늑대");
+        assertThat(queued).hasSize(1);
+
+        // 뒤에서 받기
+        queued.forEach(Runnable::run);
+
+        assertThat(wordRepository.findByDictionaryCodeIn(List.of("960001", "960002", "960003")))
+                .extracting(Word::getDictionaryCode)
+                .containsExactlyInAnyOrder("960001", "960002");
+        // 같은 글자를 다시 물으면 사전을 부르지 않고(위의 두 번만 허용), 뒤에서 저장한 단어까지 돌려준다.
+        assertThat(deferring.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).contains("늑대", "늑골");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 뒤에서 무작위 쪽을 받다가 실패해도 예외를 던지지 않고, 첫 쪽 후보는 그대로 쓴다")
+    void t21() {
+        List<Runnable> queued = new ArrayList<>();
+        StdictDictionaryService deferring = dictionaryDeferringTo(queued);
+
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(25, item("970001", "늑대", "명사", "갯과의 포유류.")),
+                        MediaType.APPLICATION_JSON
+                ));
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET)).andRespond(withServerError());
+
+        assertThat(deferring.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).containsExactly("늑대");
+
+        // 결과를 기다리는 쪽이 없으므로, 여기서 예외가 나가면 아무도 받지 못하고 사라진다.
+        queued.forEach(Runnable::run);
+
+        // 첫 쪽은 받았으므로 다시 묻지 않는다. (사전 요청이 더 나가면 server.verify가 실패한다)
+        assertThat(deferring.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).containsExactly("늑대");
         server.verify();
     }
 }
