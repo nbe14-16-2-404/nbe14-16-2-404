@@ -23,7 +23,7 @@
 | 4 | `datastore/DataStore` → `DataStoreService` | 스크립트의 `datastore.get/set`이 DB에 남기까지 |
 | 5 | `secret/SecretCipher` → `GameSecretService` | 비밀키 암호화 |
 | 6 | `script/ServerScript`, `resources/play/script/runtime.js` | 회원 스크립트 샌드박스 (데모 그대로) |
-| 7 | `http/HttpGateway` | 스크립트의 외부 호출 관문 (데모 그대로) |
+| 7 | `http/HttpGateway` | 스크립트의 외부 호출 관문 |
 
 ## 왜 이렇게 했나
 
@@ -46,6 +46,9 @@
 
 **두음법칙은 v1과 같은 코드를 쓴다.** `korean.canFollow`와 `korean.allowedFirstChars`는 `HostApi`를 거쳐 v1의 `DueumRule`을 부릅니다. JS로 다시 짜면 규칙이 두 벌이 되어 서로 달라질 수 있습니다.
 Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.js`에서 글자 수를 100자로 막습니다.
+
+**외부 호출은 검사한 IP로만 연결한다.** 도메인을 한 번 조회해 검사하고 연결할 때 또 조회하면, 그 사이에 DNS 답을 내부망 주소로 바꿔치기할 수 있습니다(DNS 리바인딩).
+그래서 연결할 때 쓰는 조회(`PublicOnlyResolver`) 안에서 검사합니다. JDK `HttpClient`는 조회를 바꿔 끼울 수 없어 Apache HttpClient 5를 씁니다.
 
 ## 기획서와 다른 점
 
@@ -108,12 +111,10 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 
 **붙이기 전에 막아야 하는 것**
 
-- **DNS 리바인딩:** `HttpGateway`가 검사한 IP와 실제로 연결하는 IP가 다를 수 있습니다.
 - **암호화 키 교체:** 키를 바꾸면 `decryptAll`이 예외를 던집니다. 비밀키가 있는 게임도 방은 열리게 처리해야 합니다.
 
 ## 아직 안 한 것
 
 - 플레이 화면, 웹소켓 입장권과 초안 방 (WORD-88). 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
-- `HttpGateway`의 DNS 리바인딩 보강 (1/12~1/17)
 - `market` 스크립트 API, `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
 - 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)
