@@ -426,6 +426,25 @@ class ServerScriptTest {
     }
 
     @Test
+    void 단어장에_잘못된_단어를_저장해도_예외가_아니라_결과로_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  for (const word of [text.split(' ')[1], '', 3, '가'.repeat(101)]) {
+                    const { ok, reason } = await player.saveToVocabulary(word);
+                    player.message(ok + ' ' + reason);
+                  }
+                  player.setStat('점수', 1);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+        }
+        String empty = "message u1 false 단어 은(는) 빈 문자열이 아닌 문자열이어야 합니다";
+        assertThat(r.calls).containsExactly(empty, empty, empty, "message u1 false 단어 은(는) 100자까지입니다", "stat u1 점수 1");
+    }
+
+    @Test
     void 문법_검사() {
         assertThat(ServerScript.checkSyntax("let a = 1;")).isNull();
         assertThat(ServerScript.checkSyntax("let a = ;")).contains("server.js");

@@ -223,9 +223,15 @@
     /**
      * v1 단어장에 저장한다. { ok, reason } 을 돌려준다. 게스트이거나 사전에 없는 단어면 ok 가 false.
      * 예외로 알리지 않는 이유: 게스트는 흔한데, 예외면 await 뒤의 점수 올리기 같은 코드까지 멈춘다.
+     * 채팅에서 잘라 낸 단어는 비어 있거나 없을 수도 있어서(undefined), 잘못된 단어도 똑같이 결과로 알린다.
      */
     saveToVocabulary(word) {
-      const clean = checkWord(word, '단어');
+      let clean;
+      try {
+        clean = checkWord(word, '단어');
+      } catch (e) {
+        return Promise.resolve(Object.freeze({ ok: false, reason: e.message }));
+      }
       return new Promise((resolve) => {
         const id = nextSave++;
         const err = host.saveToVocabulary(id, this.id, clean);
