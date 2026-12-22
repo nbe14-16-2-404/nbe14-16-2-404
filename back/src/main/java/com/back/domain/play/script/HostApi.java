@@ -1,5 +1,7 @@
 package com.back.domain.play.script;
 
+import com.back.standard.util.Chosung;
+import com.back.standard.util.DueumRule;
 import org.graalvm.polyglot.HostAccess;
 
 /**
@@ -134,5 +136,21 @@ public final class HostApi {
     @HostAccess.Export
     public String fetch(int requestId, String url, String optionsJson) {
         return target.fetch(requestId, url, optionsJson);
+    }
+
+    // ---------- 한국어 ----------
+    // 방과 상관없는 계산이라 Target 을 거치지 않는다. v1 끝말잇기와 같은 코드를 불러서 규칙이 서로 달라지지 않게 한다.
+
+    /** @param lastChar 한 글자. @return 이을 수 있는 첫 글자들을 붙인 문자열 (력 → "력역") */
+    @HostAccess.Export
+    public String allowedFirstChars(String lastChar) {
+        StringBuilder result = new StringBuilder();
+        DueumRule.allowedFirstChars(lastChar.charAt(0)).forEach(result::append);
+        return result.toString();
+    }
+
+    @HostAccess.Export
+    public String chosung(String word) {
+        return Chosung.extract(word);
     }
 }
