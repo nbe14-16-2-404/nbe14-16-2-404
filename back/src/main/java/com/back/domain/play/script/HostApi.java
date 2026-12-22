@@ -53,6 +53,17 @@ public final class HostApi {
 
         /** 단어장 저장 시작. 결과는 나중에 "vocabulary" 이벤트({id, error})로 온다. 성공이면 error가 없다 */
         void saveToVocabulary(int requestId, String playerId, String word);
+
+        /** 이 게임의 주인이 등록한 상품인지 */
+        boolean hasProduct(String code);
+
+        /**
+         * 플레이어 화면에 플랫폼의 구매 확인 창을 띄운다. 여기서 코인을 빼면 안 된다. 결제는 사용자가 창에서 직접 눌러야 한다.
+         * 구매가 끝나면 "purchase" 이벤트({playerId, code})를 보낸다. 이미 가진 상품은 "join" 이벤트의 owned(코드 배열)로 알려준다.
+         *
+         * @return 창을 띄웠으면 null, 아니면 이유 (예: 게스트)
+         */
+        String promptPurchase(String playerId, String code);
     }
 
     private final Target target;
@@ -144,6 +155,16 @@ public final class HostApi {
     @HostAccess.Export
     public void saveToVocabulary(int requestId, String playerId, String word) {
         target.saveToVocabulary(requestId, playerId, word);
+    }
+
+    @HostAccess.Export
+    public boolean hasProduct(String code) {
+        return target.hasProduct(code);
+    }
+
+    @HostAccess.Export
+    public String promptPurchase(String playerId, String code) {
+        return target.promptPurchase(playerId, code);
     }
 
     // ---------- 한국어 ----------

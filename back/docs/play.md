@@ -52,6 +52,10 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 **단어장 저장 실패는 예외가 아니라 결과로 알린다.** `await player.saveToVocabulary(단어)`는 `{ ok, reason }`을 돌려줍니다. 게스트는 흔한데, 예외로 알리면 그 뒤의 점수 올리기 같은 코드까지 멈춥니다. 이미 단어장에 있는 단어는 성공입니다.
 사전 조회와 DB 저장은 다른 스레드에서 하고(`vocabulary/PlayVocabularyService`), 게임당 분당 60회로 제한합니다.
 
+**스크립트는 결제할 수 없다.** `market.prompt(player, 상품코드)`는 플랫폼의 구매 확인 창을 띄워 달라는 요청일 뿐입니다. 스크립트가 사용자 몰래 코인을 쓰지 못하게, 결제하는 API는 만들지 않았습니다.
+흐름은 `market.prompt` → 확인 창 → 사용자가 누름 → 구매 API → 방에 알림 → `players.onPurchase`입니다. 확인 창과 구매 API는 아직 없습니다.
+구매 직후 나간 플레이어는 `onPurchase`를 못 받습니다. 그래서 효과는 `onPurchase`와 `onJoin`(`player.owns` 확인) 두 곳에서 줘야 합니다.
+
 ## 기획서와 다른 점
 
 | 기획서 | 여기 | 이유 |
@@ -88,12 +92,15 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
 | `secrets.all(id)` | `gameSecretService.decryptAll(id)` (암호화 키가 없고 등록된 비밀키도 없으면 빈 Map) |
 | (없음) | `HostApi.Target.saveToVocabulary`에서 `playVocabularyService.save(게임 id, 회원 id 또는 게스트면 null, 단어, done)`. `done`이 준 값은 방 루프에서 `vocabulary` 이벤트로 전달 |
+| (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 게스트면 이유를 돌려준다 |
+| (없음) | 스크립트의 `join` 이벤트에 `owned`(가진 상품 코드 배열)를 넣고, 구매가 커밋된 뒤 `purchase` 이벤트(`playerId`, `code`)를 보낸다 |
 
 `loadPlace`는 권한을 확인하지 않습니다. 초안 방에 들어올 때는 방 서버가 주인인지 먼저 확인해야 합니다.
 
 ## 아직 안 한 것
 
 - 방 서버, 플레이 화면. 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
-- `market` 스크립트 API, `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
+- `market`의 구매 확인 창과 실제 구매 연결 (구매 API가 생긴 뒤)
+- `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
 - 초성 퀴즈 템플릿. 공식 게임이 만들어지면 샘플 파일로 추가한다
 - 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)

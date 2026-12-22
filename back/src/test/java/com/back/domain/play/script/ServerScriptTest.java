@@ -43,6 +43,13 @@ class ServerScriptTest {
 
         public void saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); }
 
+        public boolean hasProduct(String code) { return code.equals("CHECKPOINT"); }
+        public String promptPurchase(String playerId, String code) {
+            if (playerId.startsWith("guest")) return "로그인이 필요합니다";
+            calls.add("prompt " + playerId + " " + code);
+            return null;
+        }
+
         List<Integer> timerIds() {
             return calls.stream().filter(c -> c.startsWith("timer ")).map(c -> Integer.parseInt(c.split(" ")[1])).toList();
         }
@@ -237,6 +244,57 @@ class ServerScriptTest {
             s.dispatch("vocabulary", "{\"id\":1}");
         }
         assertThat(r.calls).endsWith("message g1 로그인이 필요합니다", "message u1 저장됨");
+    }
+
+    @Test
+    void market_요청만으로는_사지지_않고_구매_알림이_와야_가진다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat((p) => {
+                  const { ok, reason } = market.prompt(p, 'CHECKPOINT');
+                  p.message((ok ? '창 띄움' : reason) + ' / ' + p.owns('CHECKPOINT'));
+                });
+                players.onPurchase((p, code) => p.message('구매 ' + code + ' ' + p.owns(code)));
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\",\"owned\":[]}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"b\"}"); // 바로 또 띄우면 막는다
+            assertThat(r.calls).containsExactly(
+                    "prompt u1 CHECKPOINT", "message u1 창 띄움 / false", "message u1 구매 창을 너무 자주 띄웠습니다 / false");
+
+            r.calls.clear();
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}"); // 같은 알림이 또 와도 한 번만
+            s.dispatch("purchase", "{\"playerId\":\"none\",\"code\":\"CHECKPOINT\"}"); // 그 사이 나간 플레이어
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"c\"}");
+        }
+        assertThat(r.calls).containsExactly("message u1 구매 CHECKPOINT true", "message u1 이미 가진 상품입니다 / true");
+    }
+
+    @Test
+    void market_예전에_산_상품은_들어올_때부터_가지고_있다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("players.onJoin((p) => p.message(p.owns('CHECKPOINT')));", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}");
+        }
+        assertThat(r.calls).containsExactly("message u1 true", "message u2 false");
+    }
+
+    @Test
+    void market_게스트와_등록되지_않은_상품() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((p) => p.message(market.prompt(p, 'CHECKPOINT').reason));
+                players.onJoin((p) => market.prompt(p, 'OTHER_GAME_ITEM'));
+                players.onJoin((p) => market.prompt({ id: p.id, online: true, owns: () => false }, 'CHECKPOINT'));
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"guest1\",\"name\":\"a\"}");
+        }
+        assertThat(r.calls).hasSize(3);
+        assertThat(r.calls.get(0)).isEqualTo("message guest1 로그인이 필요합니다");
+        assertThat(r.calls.get(1)).startsWith("log error Error: 이 게임에 등록되지 않은 상품입니다: OTHER_GAME_ITEM");
+        assertThat(r.calls.get(2)).startsWith("log error TypeError: market.prompt");
     }
 
     @Test

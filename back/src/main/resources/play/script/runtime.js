@@ -1,7 +1,7 @@
 // 회원 스크립트보다 먼저 실행되는 "플랫폼 런타임".
 //
 // 하는 일
-//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, broadcast, print)를 전역에 만든다.
+//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, market, broadcast, print)를 전역에 만든다.
 //  2. Java 쪽 host(HostApi)는 이 함수의 클로저 안에만 두어서 회원 코드가 직접 못 만지게 한다.
 //  3. 마지막에 dispatch(type, json) 함수를 돌려준다. Java(Room)는 게임 중 일이 생기면 이 함수를 부른다.
 //
@@ -14,6 +14,7 @@
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
+//  - market.prompt(player, code)  ≈ MarketplaceService:PromptProductPurchase (사는 것은 사용자가 확인 창에서 직접)
 //  - await http.fetch(url, opts)   ≈ HttpService:RequestAsync (게임 설정에서 허용한 도메인만)
 (function (host, partsJson) {
   'use strict';
@@ -126,7 +127,8 @@
   const playerStats = new Map(); // id -> { 이름: 값 }
   const pendingSaves = new Map(); // 단어장 저장 id -> resolve
   let nextSave = 1;
-  const joinHandlers = [], leaveHandlers = [], chatHandlers = [];
+  const playerOwned = new Map(); // id -> 가진 상품 코드 Set
+  const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
   class Player {
     constructor(id, name) { this.id = id; this.name = name; Object.freeze(this); }
@@ -148,6 +150,8 @@
       playerStats.get(this.id)[name] = value;
       host.setStat(this.id, String(name), toJson(value));
     }
+    /** 이 게임의 상품을 가지고 있는지. 예전에 산 것도 true */
+    owns(code) { return (playerOwned.get(this.id) || new Set()).has(code); }
     /**
      * v1 단어장에 저장한다. { ok, reason } 을 돌려준다. 게스트이거나 사전에 없는 단어면 ok 가 false.
      * 예외로 알리지 않는 이유: 게스트는 흔한데, 예외면 await 뒤의 점수 올리기 같은 코드까지 멈춘다.
@@ -169,7 +173,30 @@
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
     /** 플레이어가 채팅을 치면 (player, text) */
     onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
+    /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
+    onPurchase(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); purchaseHandlers.push(fn); },
     all() { return [...playerObjs.values()]; },
+  });
+
+  // ---------- 상품 판매 ----------
+  // 스크립트는 "확인 창을 띄워 달라"고만 할 수 있다. 사용자 몰래 코인을 쓰지 못하게, 결제하는 API 는 아예 만들지 않는다.
+  const PROMPT_GAP_MS = 3000; // 닿을 때마다 부르는 스크립트가 창으로 화면을 도배하지 못하게
+  const lastPrompt = new Map(); // 플레이어 id -> 마지막으로 창을 띄운 시각
+  const market = Object.freeze({
+    /** 구매 확인 창을 띄운다. { ok, reason } 을 돌려준다. ok 는 "창을 띄웠다"는 뜻이지 "샀다"가 아니다 */
+    prompt(player, code) {
+      if (!(player instanceof Player)) throw new TypeError('market.prompt 의 첫 번째 값은 플레이어여야 합니다');
+      if (typeof code !== 'string' || !host.hasProduct(code)) throw new Error('이 게임에 등록되지 않은 상품입니다: ' + code);
+      const fail = (reason) => Object.freeze({ ok: false, reason });
+      if (!player.online) return fail('이미 나간 플레이어입니다');
+      if (player.owns(code)) return fail('이미 가진 상품입니다');
+      const now = Date.now();
+      if (now - (lastPrompt.get(player.id) || 0) < PROMPT_GAP_MS) return fail('구매 창을 너무 자주 띄웠습니다');
+      const err = host.promptPurchase(player.id, code);
+      if (err) return fail(err);
+      lastPrompt.set(player.id, now);
+      return Object.freeze({ ok: true });
+    },
   });
 
   // ---------- 타이머 ----------
@@ -253,6 +280,7 @@
     datastore,
     http,
     korean,
+    market,
     after: (sec, fn) => schedule(sec, fn, false),
     every: (sec, fn) => schedule(sec, fn, true),
     broadcast: (text) => host.broadcast(String(text)),
@@ -271,6 +299,7 @@
         const p = new Player(e.id, e.name);
         playerObjs.set(e.id, p);
         playerStats.set(e.id, {});
+        playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
       }
@@ -280,6 +309,8 @@
         for (const fn of leaveHandlers.slice()) safeCall(fn, p);
         playerObjs.delete(e.id);
         playerStats.delete(e.id);
+        playerOwned.delete(e.id);
+        lastPrompt.delete(e.id);
         break;
       }
       case 'touch': {
@@ -312,6 +343,14 @@
           text: r.text,
           json() { return parse(r.text); },
         }));
+        break;
+      }
+      case 'purchase': {
+        const p = playerObjs.get(e.playerId);
+        // 그 사이 나갔으면 다음에 들어올 때 owned 로 받는다. 같은 알림이 두 번 와도 효과는 한 번만 준다
+        if (!p || p.owns(e.code)) break;
+        playerOwned.get(p.id).add(e.code);
+        for (const fn of purchaseHandlers.slice()) safeCall(fn, p, e.code);
         break;
       }
       case 'vocabulary': {
