@@ -10,6 +10,8 @@ import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.repository.GameVersionRepository;
+import com.back.domain.play.game.sample.GameSample;
+import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.script.ServerScript;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +37,7 @@ public class GameAppService {
 
     private final GameAppRepository gameAppRepository;
     private final GameVersionRepository gameVersionRepository;
+    private final GameSampleService gameSampleService;
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
@@ -61,11 +64,26 @@ public class GameAppService {
 
     @Transactional
     public GameApp create(Member owner, String title, String description, Place place) {
+        return create(owner, title, description, List.of(), place);
+    }
+
+    @Transactional
+    public GameApp create(Member owner, String title, String description, List<String> allowedHosts, Place place) {
         place.normalize();
-        GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
+        GameApp gameApp = new GameApp(owner, title.strip(), description.strip(), place.dimension);
+        gameApp.modify(gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts));
+        gameAppRepository.save(gameApp);
         gameVersionRepository.save(new GameVersion(
                 gameApp, GameVersion.DRAFT, place.dimension, objectMapper.writeValueAsString(place.parts), place.script));
         return gameApp;
+    }
+
+    /** 템플릿의 맵·스크립트·허용 도메인을 복사해 시작한다. 설명을 비우면 템플릿 설명을 쓴다. 비밀키는 복사하지 않는다. */
+    @Transactional
+    public GameApp createFromTemplate(Member owner, String title, String description, String template) {
+        GameSample sample = gameSampleService.findTemplate(template);
+        return create(owner, title, description.isBlank() ? sample.description() : description,
+                sample.allowedHosts(), sample.place());
     }
 
     @Transactional(readOnly = true)

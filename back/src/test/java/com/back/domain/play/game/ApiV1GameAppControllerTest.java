@@ -3,6 +3,8 @@ package com.back.domain.play.game;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.sample.GameSample;
+import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +38,8 @@ class ApiV1GameAppControllerTest {
     MockMvc mvc;
     @Autowired
     GameAppService gameAppService;
+    @Autowired
+    GameSampleService gameSampleService;
     @Autowired
     MemberService memberService;
 
@@ -97,6 +101,48 @@ class ApiV1GameAppControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.msg").value(containsString("title-NotBlank")))
                 .andExpect(jsonPath("$.msg").value(containsString("dimension-Pattern")));
+    }
+
+    @Test
+    @DisplayName("템플릿으로 만들기: 맵·스크립트·허용 도메인이 복사되고, 복사본을 고쳐도 원본은 그대로다")
+    @WithUserDetails("user1")
+    void createFromTemplate() throws Exception {
+        mvc.perform(get(URL + "/templates"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("word-chain"))
+                .andExpect(jsonPath("$.data[0].title").value("끝말잇기 아레나"));
+
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "우리 반 끝말잇기", "template": "word-chain"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.title").value("우리 반 끝말잇기"))
+                .andExpect(jsonPath("$.data.status").value("DRAFT"));
+
+        GameSample original = gameSampleService.load("word-chain");
+        gameId = gameAppService.findMyPage(memberService.findByUsername("user1").get(), 1, 1).getContent().getFirst().getId();
+        mvc.perform(get(URL + "/" + gameId + "/draft"))
+                .andExpect(jsonPath("$.data.place.script").value(original.place().script))
+                .andExpect(jsonPath("$.data.place.parts.length()").value(original.place().parts.size()))
+                .andExpect(jsonPath("$.data.allowedHosts[0]").value("kdict.korean.go.kr"))
+                .andExpect(jsonPath("$.data.scriptError").doesNotExist());
+
+        save("print(1);").andExpect(status().isOk());
+        assertThat(gameSampleService.load("word-chain").place().script).isEqualTo(original.place().script).isNotBlank();
+        assertThat(gameSampleService.load("word-chain").place().parts).hasSameSizeAs(original.place().parts);
+    }
+
+    @Test
+    @DisplayName("템플릿으로 만들기: 목록에 없는 이름이나 시작 맵을 안 고르면 400-1")
+    @WithUserDetails("user1")
+    void createRejectsUnknownTemplate() throws Exception {
+        for (String body : new String[]{
+                "{\"title\": \"a\", \"template\": \"../samples/word-chain\"}",
+                "{\"title\": \"a\", \"template\": \"fade-obby\"}", // 샘플이지만 템플릿으로 공개하지 않음
+                "{\"title\": \"a\"}"}) {
+            mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"));
+        }
     }
 
     @Test

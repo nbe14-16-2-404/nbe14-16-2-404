@@ -15,7 +15,10 @@ export type GameAppPage = {
   pageable: Schemas["PageableDto"];
 };
 
-export type Dimension = "2d" | "3d";
+export type GameTemplateDto = Schemas["GameTemplateDto"];
+
+/** 새 게임의 시작 맵. 빈 맵이거나 템플릿이다. */
+export type StartFrom = { dimension: "2d" | "3d" } | { template: string };
 
 export type Result<T> = { ok: true; data: T } | { ok: false; msg: string };
 
@@ -42,11 +45,18 @@ export function getMyGames(page: number, pageSize: number) {
   );
 }
 
+// GET /api/v1/game-apps/templates
+export function getGameTemplates() {
+  return call<GameTemplateDto[]>(() =>
+    client.GET("/api/v1/game-apps/templates"),
+  );
+}
+
 // POST /api/v1/game-apps
-export function createGame(title: string, dimension: Dimension) {
+export function createGame(title: string, startFrom: StartFrom) {
   return call<GameAppDto>(() =>
     client.POST("/api/v1/game-apps", {
-      body: { title, description: "", dimension },
+      body: { title, ...startFrom },
     }),
   );
 }
