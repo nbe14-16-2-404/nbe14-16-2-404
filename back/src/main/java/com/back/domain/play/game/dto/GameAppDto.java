@@ -2,6 +2,7 @@ package com.back.domain.play.game.dto;
 
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.entity.GameAppStatus;
+import com.back.domain.play.game.entity.GameVersion;
 
 import java.time.LocalDateTime;
 
@@ -20,14 +21,23 @@ public record GameAppDto(
         int maxPlayers
 ) {
     public GameAppDto(GameApp gameApp) {
+        this(gameApp, gameApp.getTitle(), gameApp.getDescription());
+    }
+
+    /** 에디터용. 아직 공개하지 않은 제목·설명을 보여 준다. */
+    public GameAppDto(GameApp gameApp, GameVersion draft) {
+        this(gameApp, draft.getTitle(), draft.getDescription());
+    }
+
+    private GameAppDto(GameApp gameApp, String title, String description) {
         this(
                 gameApp.getId(),
                 gameApp.getCreatedAt(),
                 gameApp.getPublishedAt(),
                 gameApp.getOwner().getId(),
                 gameApp.getOwner().getName(),
-                gameApp.getTitle(),
-                gameApp.getDescription(),
+                title,
+                description,
                 gameApp.getDimension(),
                 gameApp.getStatus(),
                 gameApp.getPublishedVersion(),
