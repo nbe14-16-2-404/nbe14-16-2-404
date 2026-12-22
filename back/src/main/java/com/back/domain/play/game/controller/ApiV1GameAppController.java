@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-// 기획서 7-1의 주소는 /api/v1/games지만, v1 끝말잇기 대전이 이미 그 주소를 쓰고 있어 /play를 붙였다.
+// v1 끝말잇기 대전이 /api/v1/games를 쓰고 있어, 회원이 만든 게임은 /api/v1/game-apps로 나눴다.
 @RestController
 @RequestMapping("/api/v1/game-apps")
 @RequiredArgsConstructor
