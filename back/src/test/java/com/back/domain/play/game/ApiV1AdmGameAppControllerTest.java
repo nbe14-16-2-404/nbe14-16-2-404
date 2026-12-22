@@ -17,6 +17,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -87,13 +89,26 @@ class ApiV1AdmGameAppControllerTest {
     }
 
     @Test
-    @DisplayName("비공개 해제: 발행한 적 없는 게임은 공개되지 않고 발행 전으로 돌아간다. 비공개가 아닌 게임은 그대로다")
+    @DisplayName("비공개 중에 주인이 초안 제목을 고쳐도, 해제하면 마지막으로 공개한 제목이 보인다")
     @WithUserDetails("admin")
-    void unhideDraft() throws Exception {
-        gameAppService.hide(draftId);
+    void unhideKeepsPublishedInfo() throws Exception {
+        gameAppService.hide(publishedId);
+        gameAppService.saveDraft(owner, publishedId, "고친 제목", "", List.of(), Place.template("3d"));
 
-        mvc.perform(post(URL + "/" + draftId + "/unhide")).andExpect(jsonPath("$.data.status").value("DRAFT"));
-        mvc.perform(get("/api/v1/game-apps/" + draftId)).andExpect(status().isNotFound());
+        mvc.perform(post(URL + "/" + publishedId + "/unhide")).andExpect(jsonPath("$.data.title").value("공개 게임"));
+        mvc.perform(get("/api/v1/game-apps/" + publishedId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("공개 게임"));
+    }
+
+    @Test
+    @DisplayName("발행한 적 없는 게임은 비공개로 바꿀 수 없고(400-1) 비공개 목록에도 없다. 비공개가 아닌 게임을 해제하면 그대로다")
+    @WithUserDetails("admin")
+    void hideDraft() throws Exception {
+        mvc.perform(post(URL + "/" + draftId + "/hide"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+        mvc.perform(get(URL).param("hidden", "true")).andExpect(notContains(draftId));
 
         mvc.perform(post(URL + "/" + publishedId + "/unhide")).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
     }
