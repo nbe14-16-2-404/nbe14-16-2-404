@@ -3,6 +3,11 @@
 // 회원 스크립트는 타입이 없는 JS라, 아무 값이나 받는 곳은 일부러 any로 적는다.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+// 서버를 지키려고 막아 둔 것 (넘으면 오류가 나거나 스크립트가 멈춘다)
+//  - 배열 함수(fill, map, sort 등)는 100만 칸까지만 다룬다
+//  - Proxy 는 쓸 수 없다
+//  - 이벤트 하나에서 CPU 2초, 메모리 64MB까지만 쓸 수 있다
+
 /** [x, y, z] */
 type Vec3 = number[];
 
@@ -52,7 +57,8 @@ interface Player {
   getStat(name: string): any;
   /** 이 게임의 상품을 가지고 있는지. 예전에 산 것도 true */
   owns(code: string): boolean;
-  /** 플레이어의 단어장에 저장한다. 게스트이거나 사전에 없는 단어면 ok 가 false 이고 reason 에 이유가 있다 */
+  /** 플레이어의 단어장에 저장한다. 게스트이거나 사전에 없는 단어면 ok 가 false 이고 reason 에 이유가 있다.
+   * onLeave 에서는 await 뒤의 코드가 실행되지 않을 수 있으니, 여러 단어는 await 없이 한 번에 부른다 */
   saveToVocabulary(word: string): Promise<{ ok: boolean; reason?: string }>;
 }
 

@@ -5,6 +5,10 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
+import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.repository.WordRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
@@ -29,8 +34,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -55,6 +65,12 @@ class PlaySocketTest {
     /** 저장소를 연 횟수와 돌려준 횟수를 세려고 진짜 빈을 감싼다 (동작은 그대로) */
     @MockitoSpyBean
     DataStoreService dataStoreService;
+    @Autowired
+    VocabularyService vocabularyService;
+    @Autowired
+    VocabularyRepository vocabularyRepository;
+    @Autowired
+    WordRepository wordRepository;
     @Autowired
     ObjectMapper mapper;
     @Autowired
@@ -184,7 +200,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("스크립트의 단어장 저장 결과가 방으로 돌아온다: 게스트는 저장할 수 없다")
-    void t12() throws Exception {
+    void t27() throws Exception {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin(async (p) => {
@@ -201,8 +217,80 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("단어장 저장을 반복문으로 불러도 정해진 수까지만 기다리고, 결과가 온 뒤에는 다시 저장할 수 있다")
+    void t28() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin(async (p) => {
+                  const saves = [];
+                  for (let i = 0; i < 1000; i++) saves.push(p.saveToVocabulary('사과'));
+                  const over = (await Promise.all(saves)).filter((r) => r.reason.includes('동시에')).length;
+                  const again = await p.saveToVocabulary('사과');
+                  p.message(over + ' / ' + again.reason);
+                });
+                """;
+        long id = gameAppService.create(owner, "단어장 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(connect("/ws/play?game=" + id).next("msg").path("text").asString())
+                .isEqualTo((1000 - Room.MAX_PENDING_SAVES) + " / 로그인한 플레이어만 단어장에 저장할 수 있습니다");
+    }
+
+    @Test
+    @DisplayName("회원이 나갈 때 스크립트가 단어장에 저장할 수 있다. 마지막 사람이 나가 방이 닫혀도 이미 부른 저장은 끝까지 된다")
+    void t29() throws Exception {
+        Member member = memberService.findByUsername("user2").get();
+        Set<Long> wordIdsBefore = wordRepository.findAll().stream().map(Word::getId).collect(Collectors.toSet());
+        Place place = Place.template("3d");
+        place.script = """
+                players.onLeave(async (p) => {
+                  if (players.all().length > 1) { // 나가는 사람도 아직 들어 있다. 남은 사람이 있으면 하나씩 기다려도 된다
+                    await p.saveToVocabulary('사과');
+                    await p.saveToVocabulary('과자');
+                  } else {
+                    for (const word of ['거미', '미소']) p.saveToVocabulary(word);
+                  }
+                });
+                """;
+        long id = gameAppService.create(owner, "단어장 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        try {
+            Client a = connect("/ws/play?game=" + id);
+            a.next("init");
+            Client b = connect("/ws/play?game=" + id);
+            b.next("init");
+            asMember(id, member, "u1", "u2");
+
+            a.session.close();
+            waitUntil(() -> savedWords(member).equals(Set.of("사과", "과자")));
+            b.session.close();
+            waitUntil(() -> savedWords(member).equals(Set.of("사과", "과자", "거미", "미소")));
+        } finally {
+            vocabularyRepository.deleteAll(vocabularyService.findPage(member.getId(), null, null, 1, 100).getContent());
+            wordRepository.deleteAll(wordRepository.findAll().stream().filter(w -> !wordIdsBefore.contains(w.getId())).toList());
+        }
+    }
+
+    /** 아직 회원으로 들어오는 방법이 없어, 방에 회원 번호를 직접 넣는다 */
+    @SuppressWarnings("unchecked")
+    void asMember(long gameId, Member member, String... playerIds) throws Exception {
+        Room room = ((Map<String, Room>) ReflectionTestUtils.getField(roomManager, "rooms")).values().stream()
+                .filter(r -> r.key.startsWith(gameId + ":v")).findFirst().orElseThrow();
+        ExecutorService loop = (ExecutorService) ReflectionTestUtils.getField(room, "loop");
+        Map<String, Long> memberIds = (Map<String, Long>) ReflectionTestUtils.getField(room, "memberIds");
+        loop.submit(() -> List.of(playerIds).forEach(playerId -> memberIds.put(playerId, member.getId()))).get(5, TimeUnit.SECONDS);
+    }
+
+    Set<String> savedWords(Member member) {
+        return vocabularyService.findPage(member.getId(), null, null, 1, 100).getContent().stream()
+                .map(v -> v.getWord().getName()).collect(Collectors.toSet());
+    }
+
+    @Test
     @DisplayName("상품 기능이 생기기 전(WORD-113)까지, 스크립트의 market.prompt는 등록되지 않은 상품이라고 알린다")
-    void t13() throws Exception {
+    void t30() throws Exception {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin((p) => {
@@ -293,12 +381,160 @@ class PlaySocketTest {
         assertThat(roomManager.playerCount(id)).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("순위표 값은 50자까지만 보내고, 너무 오래 도는 스크립트만 멈춘 뒤 방은 계속된다")
+    void t12() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin((p) => { p.setStat('긴값', '가'.repeat(100000)); p.setStat('점수', 7); });
+                players.onChat(() => { /^(a+)+\\1b$/.test('a'.repeat(40)); });
+                """;
+        long id = gameAppService.create(owner, "시간 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+
+        JsonNode stats = a.next("stats").path("rows").get(0).path("stats");
+        assertThat(stats.path("긴값").asString()).isEqualTo("가".repeat(50));
+        assertThat(stats.path("점수").asInt()).isEqualTo(7);
+
+        a.chat("하나");
+        assertThat(a.next("chat").path("text").asString()).isEqualTo("하나");
+        waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").contains("너무 오래")));
+        a.messages.clear();
+        a.next("tick");
+        a.chat("둘");
+        assertThat(a.next("chat").path("text").asString()).isEqualTo("둘");
+    }
+
     /** 이 테스트의 게임에 대해 DataStoreService의 open/close가 불린 횟수 */
     long calls(String method) {
         return mockingDetails(dataStoreService).getInvocations().stream()
                 .filter(i -> i.getMethod().getName().equals(method))
                 .filter(i -> Long.valueOf(gameId).equals(i.getArguments()[0]))
                 .count();
+    }
+
+    @Test
+    @DisplayName("방 인원이 차면 다음 사람은 새 방에 들어가고, 방끼리 서로 보이지 않는다")
+    void t13() throws Exception {
+        setMaxPlayers(2);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+
+        Client c = connect("/ws/play?game=" + gameId + "&name=서연");
+        JsonNode initC = c.next("init");
+
+        assertThat(initC.path("players").size()).isEqualTo(1); // 앞의 두 사람이 없는 새 방
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(3);
+
+        // 새 방의 채팅은 앞 방에 가지 않는다. 두 방은 다른 스레드라 순서가 보장되지 않으므로,
+        // c가 자기 채팅을 받은 것까지 확인한 뒤 잠깐 기다려 b에게 그 채팅이 오지 않았는지 본다
+        c.chat("다른 방");
+        assertThat(c.next("chat").path("text").asString()).isEqualTo("다른 방");
+        a.chat("같은 방");
+        assertThat(b.next("chat").path("text").asString()).isEqualTo("같은 방");
+        Thread.sleep(300);
+        assertThat(b.messages).noneMatch(m -> "chat".equals(m.path("t").asString()) && "다른 방".equals(m.path("text").asString()));
+    }
+
+    @Test
+    @DisplayName("빈자리가 있는 방이 여러 개면 가장 많이 찬 방에 들어간다")
+    void t14() throws Exception {
+        setMaxPlayers(2);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+        Client c = connect("/ws/play?game=" + gameId + "&name=서연");
+        c.next("init");
+
+        // 첫 방에서 한 명이 나가 두 방 모두 1명이 된다. 다음 사람은 둘 중 한 방에 들어가 방이 3개가 되지 않는다
+        b.session.close();
+        waitUntil(() -> roomManager.playerCount(gameId) == 2);
+        Client d = connect("/ws/play?game=" + gameId + "&name=지우");
+        assertThat(d.next("init").path("players").size()).isEqualTo(2);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactlyInAnyOrder(2, 1);
+    }
+
+    @Test
+    @DisplayName("한 방이 비어 닫혀도 같은 게임의 다른 방은 계속된다")
+    void t15() throws Exception {
+        setMaxPlayers(1);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+
+        a.session.close();
+        waitUntil(() -> roomManager.roomCount(gameId) == 1);
+
+        b.chat("아직 있어요");
+        assertThat(b.next("chat").path("text").asString()).isEqualTo("아직 있어요");
+    }
+
+    @Test
+    @DisplayName("여러 명이 동시에 들어와도 어느 방도 인원 상한을 넘지 않고, 모두 나가면 저장소를 연 횟수만큼 돌려준다")
+    void t16() throws Exception {
+        setMaxPlayers(2);
+        // 공용 스레드 풀은 코어 수에 따라 동시에 도는 수가 줄어든다. 전용 스레드 7개를 두고 한꺼번에 출발시킨다
+        ExecutorService pool = Executors.newFixedThreadPool(7);
+        CountDownLatch start = new CountDownLatch(1);
+        List<CompletableFuture<Client>> joins = new ArrayList<>();
+        try {
+            for (int i = 0; i < 7; i++) {
+                int n = i;
+                joins.add(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        start.await();
+                        return connect("/ws/play?game=" + gameId + "&name=p" + n);
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                }, pool));
+            }
+            start.countDown();
+            for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
+        } finally {
+            pool.shutdown();
+        }
+
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(7);
+        assertThat(roomManager.seatsByRoom(gameId)).allMatch(seats -> seats <= 2);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(4);
+
+        for (CompletableFuture<Client> join : joins) join.get().session.close();
+        waitUntil(() -> roomManager.roomCount(gameId) == 0);
+        waitUntil(() -> calls("close") == calls("open"));
+    }
+
+    @Test
+    @DisplayName("들어오자마자 연결을 끊어도 잡아 둔 자리를 돌려주고, 빈 방은 닫힌다")
+    void t17() throws Exception {
+        setMaxPlayers(2);
+        for (int i = 0; i < 5; i++) connect("/ws/play?game=" + gameId + "&name=p" + i).session.close();
+
+        waitUntil(() -> roomManager.playerCount(gameId) == 0);
+        waitUntil(() -> roomManager.roomCount(gameId) == 0);
+
+        // 자리가 남아 있으면 방이 꽉 찬 것으로 남는다. 새로 들어온 사람은 혼자 새 방에 있어야 한다
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        assertThat(a.next("init").path("players").size()).isEqualTo(1);
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactly(1);
+    }
+
+    /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
+    void setMaxPlayers(int maxPlayers) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                entityManager.createQuery("update GameApp g set g.maxPlayers = :max where g.id = :id")
+                        .setParameter("max", maxPlayers)
+                        .setParameter("id", gameId)
+                        .executeUpdate());
     }
 
     long createGame(boolean publish) {

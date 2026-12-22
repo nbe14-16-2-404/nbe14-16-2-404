@@ -24,6 +24,78 @@
   delete globalThis.load;
   delete globalThis.loadWithNewGlobal;
 
+  // 배열 내장 함수는 길이만큼 돌고, 도는 동안 밖에서 멈출 수 없다. { length: 9e15 } 같은 가짜 배열로 방을 세우지 못하게 길이를 막는다.
+  // Proxy 는 검사할 때와 실제로 돌 때 길이를 다르게 답할 수 있어서 없앤다.
+  delete globalThis.Proxy;
+  const MAX_ARRAY = 1000000;
+  const { apply, getOwnPropertyDescriptor, getPrototypeOf } = Reflect;
+  const isArray = Array.isArray;
+  // Uint8Array 같은 타입 배열의 길이는 실제 메모리만큼이라 메모리 제한이 막는다. 바꿔치기만 못 하게 고정한다
+  const typedArray = getPrototypeOf(Uint8Array.prototype);
+  Object.defineProperty(typedArray, 'length', { configurable: false });
+  const checkTotal = (length) => {
+    if (typeof length !== 'number' || length > MAX_ARRAY) throw new RangeError('배열은 ' + MAX_ARRAY + '칸까지만 다룰 수 있습니다');
+  };
+  const checkLength = (target) => {
+    if (target === null || (typeof target !== 'object' && typeof target !== 'function')) return;
+    let owner = target;
+    let d;
+    while (owner && !(d = getOwnPropertyDescriptor(owner, 'length'))) owner = getPrototypeOf(owner);
+    if (!d || owner === typedArray) return;
+    // getter 는 읽을 때마다 다른 길이를 줄 수 있어서 거절한다
+    checkTotal(d.value);
+  };
+  const replace = (owner, name, value) =>
+    Object.defineProperty(owner, name, { value, writable: true, configurable: true, enumerable: false });
+  const { flat, map, push } = Array.prototype;
+  const native = { flat, map, push };
+  for (const name of Object.getOwnPropertyNames(Array.prototype)) {
+    // push, pop, at 등은 길이만큼 돌지 않는다
+    if (['constructor', 'length', 'push', 'pop', 'at', 'keys', 'values', 'entries'].includes(name)) continue;
+    const original = Array.prototype[name];
+    // 자주 불리므로 보통 배열은 여기서 바로 통과시킨다
+    replace(Array.prototype, name, { [name]() {
+      if (!isArray(this) || this.length > MAX_ARRAY) checkLength(this);
+      return apply(original, this, arguments);
+    } }[name]);
+  }
+  // flat, flatMap 은 안쪽 배열의 길이만큼도 돈다. 안쪽 배열이 있을 때만 여기서 직접 돌아 도는 중에 멈출 수 있게 한다.
+  // 원소마다 도는 코드는 실행 문장 수와 메모리를 쓰므로, 안쪽 배열이 없거나 크면 내장 함수에 맡긴다.
+  const flatten = (source, depth) => {
+    checkLength(source);
+    const compact = apply(native.flat, source, [0]); // 빈칸만 빼고, 안쪽 배열은 풀지 않는다
+    checkLength(compact);
+    if (!(depth >= 1)) return compact;
+    // 첫 안쪽 배열을 찾는다. some(isArray) 은 원소마다 메모리를 200바이트쯤 써서, 몸통 없는 반복문으로 문장 수도 아낀다
+    const length = compact.length;
+    let i = 0;
+    for (let v; i < length && (typeof (v = compact[i]) !== 'object' || !isArray(v)); i++);
+    if (i >= length) return compact;
+    const out = [];
+    append(out, compact, depth);
+    return out;
+  };
+  const append = (out, items, depth) => {
+    const length = items.length; // 도는 중에 길이가 바뀌어도 처음 길이까지만 돈다
+    for (let i = 0; i < length; i++) {
+      const v = items[i];
+      if (depth >= 1 && isArray(v)) {
+        if (v.length > 8) {
+          const flat = flatten(v, depth - 1);
+          checkTotal(out.length + flat.length);
+          apply(native.push, out, flat);
+        } else append(out, v, depth - 1);
+      } else if (v !== undefined || i in items) out[out.length] = v;
+    }
+  };
+  replace(Array.prototype, 'flat', { flat(depth = 1) { return flatten(this, Number(depth)); } }.flat);
+  replace(Array.prototype, 'flatMap', { flatMap(fn, thisArg) {
+    checkLength(this);
+    return flatten(apply(native.map, this, [fn, thisArg]), 1);
+  } }.flatMap);
+  const arrayFrom = Array.from;
+  replace(Array, 'from', { from(source) { checkLength(source); return apply(arrayFrom, this, arguments); } }.from);
+
   const describe = (e) => {
     if (e instanceof Error) {
       const m = /server\.js:(\d+)/.exec(String(e.stack || ''));
@@ -160,8 +232,9 @@
       const clean = checkWord(word, '단어');
       return new Promise((resolve) => {
         const id = nextSave++;
+        const err = host.saveToVocabulary(id, this.id, clean);
+        if (err) { resolve(Object.freeze({ ok: false, reason: err })); return; }
         pendingSaves.set(id, resolve);
-        host.saveToVocabulary(id, this.id, clean);
       });
     }
     getStat(name) { return (playerStats.get(this.id) || {})[name]; }
@@ -180,8 +253,7 @@
 
   // ---------- 상품 판매 ----------
   // 스크립트는 "확인 창을 띄워 달라"고만 할 수 있다. 사용자 몰래 코인을 쓰지 못하게, 결제하는 API 는 아예 만들지 않는다.
-  const PROMPT_GAP_MS = 3000; // 닿을 때마다 부르는 스크립트가 창으로 화면을 도배하지 못하게
-  const lastPrompt = new Map(); // 플레이어 id -> 마지막으로 창을 띄운 시각
+  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 HostApi 에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
   const market = Object.freeze({
     /** 게임 주인이 등록한 상품인지. 상품을 등록하기 전에도 게임이 돌아가게 할 때 쓴다 */
     hasProduct(code) { return host.hasProduct(String(code)); },
@@ -192,11 +264,8 @@
       const fail = (reason) => Object.freeze({ ok: false, reason });
       if (!player.online) return fail('이미 나간 플레이어입니다');
       if (player.owns(code)) return fail('이미 가진 상품입니다');
-      const now = Date.now();
-      if (now - (lastPrompt.get(player.id) || 0) < PROMPT_GAP_MS) return fail('구매 창을 너무 자주 띄웠습니다');
       const err = host.promptPurchase(player.id, code);
       if (err) return fail(err);
-      lastPrompt.set(player.id, now);
       return Object.freeze({ ok: true });
     },
   });
@@ -312,7 +381,6 @@
         playerObjs.delete(e.id);
         playerStats.delete(e.id);
         playerOwned.delete(e.id);
-        lastPrompt.delete(e.id);
         break;
       }
       case 'touch': {
