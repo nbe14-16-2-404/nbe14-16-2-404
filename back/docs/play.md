@@ -61,7 +61,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 
 | 순서 | 파일 (`front/public/studio/`) | 볼 것 |
 |---|---|---|
-| 1 | `editor.html` | 화면 틀. Three.js는 CDN에서 받는다 |
+| 1 | `editor.html` | 화면 틀. Three.js는 `lib/`에서 받는다(아래 설명) |
 | 2 | `api.js` | 백엔드 호출. 응답(`RsData`)을 벗겨 `data` 또는 `error`로 돌려준다 |
 | 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
 | 4 | `engine.js` | 블록을 그리는 부분. 플레이 화면도 함께 쓸 예정이다 |
@@ -69,13 +69,15 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 
+**외부 라이브러리는 CDN이 아니라 우리 주소에서 준다.** 로그인 쿠키와 비밀키를 다루는 페이지이기 때문입니다. `three`와 `monaco-editor`를 npm 패키지로 받아 두고, `pnpm dev`·`pnpm build`가 먼저 `front/scripts/copy-studio-libs.mjs`를 돌려 `public/studio/lib/`로 복사합니다(커밋하지 않는 폴더). three의 다른 파일이 더 필요하면 그 스크립트의 목록에 추가합니다.
+
 **주인 확인은 서버가 한다.** 에디터는 초안을 불러올 때 401-1(로그인 필요)이나 403-3(주인 아님)을 받으면 안내만 보여 줍니다.
 
 `runtime.js`의 스크립트 API를 바꾸면 `script-api.d.ts`도 함께 바꿔야 합니다.
 
 ## 방 서버(Room)를 붙일 때
 
-방 서버는 아직 없습니다. 데모의 `RoomManager`/`Room`이 쓰던 것은 이렇게 바뀝니다.
+방 서버는 `room/`에 있습니다 (WORD-87). 데모의 `RoomManager`/`Room`이 쓰던 것은 이렇게 바꿨습니다.
 
 | 데모 | 여기 |
 |---|---|
@@ -84,7 +86,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
 | `secrets.all(id)` | `gameSecretService.decryptAll(id)` (암호화 키가 없고 등록된 비밀키도 없으면 빈 Map) |
 
-`loadPlace`는 권한을 확인하지 않습니다. 초안 방에 들어올 때는 방 서버가 주인인지 먼저 확인해야 합니다.
+`loadPlace`는 권한을 확인하지 않습니다. 초안 방에 들어올 때는 방 서버가 주인인지 먼저 확인해야 합니다. 그래서 지금은 발행된 게임의 방만 열고, 초안 방은 로그인 확인이 생기는 웹소켓 입장권(WORD-88)에서 엽니다.
 
 **붙이기 전에 막아야 하는 것**
 
@@ -93,6 +95,6 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 
 ## 아직 안 한 것
 
-- 방 서버, 플레이 화면. 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
+- 플레이 화면, 웹소켓 입장권과 초안 방 (WORD-88). 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
 - `market` 스크립트 API, `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
 - 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)

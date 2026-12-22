@@ -1,0 +1,125 @@
+package com.back.domain.play.room;
+
+import com.back.domain.play.datastore.DataStore;
+import com.back.domain.play.datastore.DataStoreScope;
+import com.back.domain.play.datastore.DataStoreService;
+import com.back.domain.play.game.entity.GameApp;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.http.HttpGateway;
+import com.back.domain.play.secret.GameSecretService;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.WebSocketSession;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 게임 서버(방)를 필요할 때 만들고, 아무도 없으면 닫는다. 로블록스의 서버 배정을 아주 단순하게 줄인 것.
+ * <p>
+ * 방 키는 "{게임 id}:v{발행 버전}"이다. 같은 버전을 플레이하는 사람은 모두 같은 방에 들어간다.
+ * 새로 발행하면 다음 입장부터 새 방이 열리고, 옛 버전 방은 마지막 사람이 나가면 닫힌다.
+ * <p>
+ * 지금은 발행된 게임만 연다. 테스트 플레이(초안) 방은 들어오는 사람이 게임 주인인지 확인해야 해서,
+ * 로그인 확인이 생기는 WORD-88(웹소켓 입장권)에서 연다.
+ * 게임당 방 여러 개(WORD-104)와 인원·방 수 상한(WORD-105)도 아직 없다.
+ */
+@Component
+public class RoomManager {
+
+    private final Map<String, Room> rooms = new HashMap<>();
+    private final GameAppService gameAppService;
+    private final GameSecretService gameSecretService;
+    private final DataStoreService dataStoreService;
+    private final HttpGateway gateway;
+    private final ObjectMapper mapper;
+
+    public RoomManager(GameAppService gameAppService, GameSecretService gameSecretService, DataStoreService dataStoreService,
+                       HttpGateway gateway, ObjectMapper mapper) {
+        this.gameAppService = gameAppService;
+        this.gameSecretService = gameSecretService;
+        this.dataStoreService = dataStoreService;
+        this.gateway = gateway;
+        this.mapper = mapper;
+    }
+
+    /**
+     * 발행된 게임의 방에 들어간다. 그 버전의 방이 없으면 새로 연다.
+     *
+     * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나, 비공개 처리된 게임
+     */
+    public Room join(long gameAppId, WebSocketSession session, String name) {
+        // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
+        GameApp gameApp = gameAppService.findPublished(gameAppId);
+        int version = gameApp.getPublishedVersion();
+        String key = gameAppId + ":v" + version;
+
+        synchronized (this) {
+            Room room = rooms.get(key);
+            if (room != null && !room.closed) return enter(room, session, name);
+        }
+
+        // 방을 새로 연다. 맵·비밀키·저장소도 DB를 읽으므로 락 밖에서 준비한다.
+        // 락 안에서 읽으면 DB가 느릴 때 다른 게임의 입장까지 모두 기다리게 된다.
+        Place place = gameAppService.loadPlace(gameAppId, version);
+        List<String> allowedHosts = gameAppService.findAllowedHosts(gameAppId, version);
+        HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, allowedHosts, gameSecretService.decryptAll(gameAppId));
+        DataStore store = dataStoreService.open(gameAppId, DataStoreScope.LIVE);
+
+        synchronized (this) {
+            // 준비하는 사이 다른 사람이 같은 방을 먼저 열었으면 그 방에 들어가고, 받아 온 저장소는 돌려준다.
+            Room existing = rooms.get(key);
+            if (existing != null && !existing.closed) {
+                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                return enter(existing, session, name);
+            }
+
+            Room[] holder = new Room[1];
+            Room room;
+            try {
+                room = new Room(key, gameApp.getTitle(), false, place, this,
+                        () -> onClosed(holder[0], gameAppId), mapper, store, gateway, grant);
+            } catch (RuntimeException e) {
+                // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
+                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                throw e;
+            }
+            holder[0] = room;
+            rooms.put(key, room);
+            return enter(room, session, name);
+        }
+    }
+
+    /** 목록 화면의 "플레이 중인 인원"용. 대략적인 값이면 충분하다. */
+    public synchronized int playerCount(long gameAppId) {
+        String prefix = gameAppId + ":v";
+        int count = 0;
+        for (Map.Entry<String, Room> e : rooms.entrySet()) {
+            if (e.getKey().startsWith(prefix)) count += e.getValue().playerCount();
+        }
+        return count;
+    }
+
+    /** 지금 열려 있는 방 수. 테스트와 상한(WORD-105)에서 쓴다. */
+    public synchronized int roomCount() {
+        return rooms.size();
+    }
+
+    /** 락 안에서만 부른다. pendingJoins 를 먼저 올려야, 입장 처리 전에 방이 빈 줄 알고 닫히지 않는다. */
+    private Room enter(Room room, WebSocketSession session, String name) {
+        room.pendingJoins++;
+        room.enqueueJoin(session, name);
+        return room;
+    }
+
+    /** 방의 마지막 사람이 나가 방이 닫힐 때 방 루프에서 불린다. */
+    private void onClosed(Room room, long gameAppId) {
+        synchronized (this) {
+            rooms.remove(room.key, room);
+        }
+        // 남은 저장을 DB에 쓰므로 락 밖에서 한다.
+        dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+    }
+}
