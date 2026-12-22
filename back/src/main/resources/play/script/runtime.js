@@ -55,6 +55,26 @@
       return apply(original, this, arguments);
     } }[name]);
   }
+  // flat, flatMap 은 안쪽 배열의 길이만큼도 돈다. 도는 중에 멈출 수 있게(실행 문장 수에 잡히게) 여기서 다시 만든다.
+  const push = Array.prototype.push;
+  const flatten = (out, source, depth) => {
+    checkLength(source);
+    for (let i = 0; i < source.length; i++) {
+      if (!(i in source)) continue;
+      const v = source[i];
+      if (depth >= 1 && isArray(v)) flatten(out, v, depth - 1);
+      else apply(push, out, [v]);
+    }
+    return out;
+  };
+  replace(Array.prototype, 'flat', { flat(depth = 1) { return flatten([], this, Number(depth) || 0); } }.flat);
+  replace(Array.prototype, 'flatMap', { flatMap(fn, thisArg) {
+    if (typeof fn !== 'function') throw new TypeError('flatMap 에는 함수를 넣어야 합니다');
+    checkLength(this);
+    const mapped = [];
+    for (let i = 0; i < this.length; i++) if (i in this) apply(push, mapped, [apply(fn, thisArg, [this[i], i, this])]);
+    return flatten([], mapped, 1);
+  } }.flatMap);
   const arrayFrom = Array.from;
   replace(Array, 'from', { from(source) { checkLength(source); return apply(arrayFrom, this, arguments); } }.from);
 

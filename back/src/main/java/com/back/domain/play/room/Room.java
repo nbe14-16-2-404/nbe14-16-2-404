@@ -208,7 +208,7 @@ public class Room implements HostApi.Target {
     private void onChat(PlayerState p, String raw) {
         String text = raw.replaceAll("\\p{Cntrl}", " ").strip();
         if (text.isEmpty()) return;
-        if (text.length() > 100) text = text.substring(0, 100);
+        text = clip(text, 100);
         long t = now();
         if (t - p.lastChatAt < CHAT_MIN_INTERVAL_MS) return; // 도배 방지
         p.lastChatAt = t;
@@ -564,8 +564,11 @@ public class Room implements HostApi.Target {
         return new double[] {v.get(0).asDouble(), v.get(1).asDouble(), v.get(2).asDouble()};
     }
 
-    private static String clip(String s, int max) {
-        return s == null ? "" : s.length() > max ? s.substring(0, max) : s;
+    /** 앞에서부터 max자만 남긴다. 이모지처럼 두 칸을 쓰는 글자가 끝에 걸리면 반쪽만 남기지 않고 뺀다 */
+    static String clip(String s, int max) {
+        if (s == null) return "";
+        if (s.length() <= max) return s;
+        return s.substring(0, Character.isHighSurrogate(s.charAt(max - 1)) ? max - 1 : max);
     }
 
     private static double sq(double x) {

@@ -3,6 +3,11 @@
 // 회원 스크립트는 타입이 없는 JS라, 아무 값이나 받는 곳은 일부러 any로 적는다.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+// 서버를 지키려고 막아 둔 것 (넘으면 오류가 나거나 스크립트가 멈춘다)
+//  - 배열 함수(fill, map, sort 등)는 100만 칸까지만 다룬다
+//  - Proxy 는 쓸 수 없다
+//  - 이벤트 하나에서 CPU 2초, 메모리 64MB까지만 쓸 수 있다
+
 /** [x, y, z] */
 type Vec3 = number[];
 

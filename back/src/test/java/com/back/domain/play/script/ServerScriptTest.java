@@ -138,7 +138,9 @@ class ServerScriptTest {
                 "const f = () => {}; Object.defineProperty(f, 'length', { value: 9e15 }); Array.prototype.indexOf.call(f, 1);",
                 "class X extends Uint8Array { get length() { return 9e15; } } Array.prototype.indexOf.call(new X(1), 1);",
                 "const a = []; a.length = 4294967295; a.indexOf(1);",
-                "Array.from({ length: 9e15 });")) {
+                "Array.from({ length: 9e15 });",
+                "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [a].flat();", // 안쪽 배열
+                "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [1].flatMap(() => a);")) {
             Recorder r = new Recorder();
             ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r);
             assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
@@ -154,6 +156,8 @@ class ServerScriptTest {
         try (ServerScript s = new ServerScript("""
                 print([3, 1, 2].sort().map((x) => x * 2), [1, [2]].flat(), [1, 2].concat([3]).join('-'), String([1, 2]));
                 print(Array.from('가나'), Array.from({ length: 3 }, (_, i) => i), Array.from(new Uint8Array(2)), Array.from(new Map([[1, 2]])));
+                print([1, , [2, [3, [4]]]].flat(), [1, [2, [3, [4]]]].flat(Infinity), [[1]].flat(0), [1, 2].flatMap((x, i) => [x, [i]]));
+                print(typeof Proxy);
                 (function () { print(Array.prototype.slice.call(arguments), Array.prototype.slice.call('abc')); })(1, 2);
                 """, PARTS, r)) {
             assertThat(s.isDead()).isFalse();
@@ -161,6 +165,8 @@ class ServerScriptTest {
         assertThat(r.calls).containsExactly(
                 "log info [2,4,6] [1,2] 1-2-3 1,2",
                 "log info [\"가\",\"나\"] [0,1,2] [0,0] [[1,2]]",
+                "log info [1,2,[3,[4]]] [1,2,3,4] [[1]] [1,[0],2,[1]]",
+                "log info undefined",
                 "log info [1,2] [\"a\",\"b\",\"c\"]");
     }
 
@@ -173,6 +179,35 @@ class ServerScriptTest {
             assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
             assertThat(s.isDead()).isFalse();
         }
+    }
+
+    @Test
+    void 한_스크립트가_기본_객체를_바꿔도_다른_스크립트는_메모리를_더_쓰지_않는다() {
+        new ServerScript("Object.prototype[7] = 1; Array.prototype[7] = 1;", PARTS, new Recorder()).close();
+        Recorder r = new Recorder();
+        // 영향을 받으면 이벤트당 약 180MB를 써서 멈춘다
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 10; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            assertThat(r.calls).isEmpty();
+        }
+    }
+
+    @Test
+    void 멈춘_스크립트가_쌓아_둔_메모리는_다음_이벤트를_기다리지_않고_돌려받는다() throws Exception {
+        try (ServerScript s = new ServerScript(
+                "const k = []; players.onChat(() => { k.push(new Array(2e5).fill(1.5)); });", PARTS, new Recorder())) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 60; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 약 90MB
+            long before = usedHeapAfterGc();
+            s.memory.exceed(ScriptMemoryGuard.Reason.MEMORY).join();
+            assertThat(before - usedHeapAfterGc()).isGreaterThan(50L << 20);
+        }
+    }
+
+    static long usedHeapAfterGc() {
+        System.gc();
+        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
     }
 
     @Test

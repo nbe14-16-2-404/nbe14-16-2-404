@@ -45,6 +45,8 @@ final class ScriptMemoryGuard {
 
     static {
         if (OLD_GEN == null) log.warn("오래된 객체 영역을 찾지 못해, 조금씩 쌓는 스크립트는 막지 못합니다. GC 설정을 확인하세요.");
+        if (THREADS.isThreadCpuTimeSupported()) THREADS.setThreadCpuTimeEnabled(true);
+        else log.warn("CPU 시간을 잴 수 없는 환경이라, 오래 도는 스크립트를 시간으로 멈추지 못합니다.");
         Thread t = new Thread(ScriptMemoryGuard::watch, "script-memory-guard");
         t.setDaemon(true);
         t.start();
@@ -173,7 +175,9 @@ final class ScriptMemoryGuard {
         if (usage == null) return;
         log.warn("서버 메모리가 부족해 스크립트 하나를 멈춥니다. 지금까지 쓴 메모리 {}MB", usage.totalBytes >> 20);
         usage.exceed(Reason.MEMORY).join(1000); // 다 닫힌 뒤에 재야 한다. 안 닫히는 스크립트 때문에 감시가 막히지 않게 1초까지만 기다린다
-        System.gc(); // 바로 정리해 다시 재야, 멈춘 효과가 있었는지 알 수 있다
+        // 바로 정리해 다시 재야, 멈춘 효과가 있었는지 알 수 있다.
+        // 1초 안에 안 닫혔어도 그대로 잰다. 판단을 건너뛰면 그 스크립트가 닫히기를 기다리지 않고 20ms마다 정상 스크립트를 하나씩 멈추게 된다.
+        System.gc();
         PRESSURE.stopped(afterGc.getUsed(), OLD_GEN.getCollectionUsage().getUsed(), afterGc.getMax());
     }
 
