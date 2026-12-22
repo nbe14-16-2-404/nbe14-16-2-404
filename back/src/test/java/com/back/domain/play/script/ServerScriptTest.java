@@ -43,7 +43,7 @@ class ServerScriptTest {
         public boolean hasSecret(String name) { return false; }
         public String fetch(int id, String url, String opts) { calls.add("fetch " + id + " " + url + " " + opts); return null; }
 
-        public void saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); }
+        public String saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); return null; }
 
         List<Integer> timerIds() {
             return calls.stream().filter(c -> c.startsWith("timer ")).map(c -> Integer.parseInt(c.split(" ")[1])).toList();

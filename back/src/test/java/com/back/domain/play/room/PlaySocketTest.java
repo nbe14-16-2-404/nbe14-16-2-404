@@ -187,7 +187,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("스크립트의 단어장 저장 결과가 방으로 돌아온다: 게스트는 저장할 수 없다")
-    void t12() throws Exception {
+    void t27() throws Exception {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin(async (p) => {
@@ -201,6 +201,27 @@ class PlaySocketTest {
 
         assertThat(connect("/ws/play?game=" + id).next("msg").path("text").asString())
                 .isEqualTo("저장 false / 로그인한 플레이어만 단어장에 저장할 수 있습니다");
+    }
+
+    @Test
+    @DisplayName("단어장 저장을 반복문으로 불러도 정해진 수까지만 기다리고, 결과가 온 뒤에는 다시 저장할 수 있다")
+    void t28() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin(async (p) => {
+                  const saves = [];
+                  for (let i = 0; i < 1000; i++) saves.push(p.saveToVocabulary('사과'));
+                  const over = (await Promise.all(saves)).filter((r) => r.reason.includes('동시에')).length;
+                  const again = await p.saveToVocabulary('사과');
+                  p.message(over + ' / ' + again.reason);
+                });
+                """;
+        long id = gameAppService.create(owner, "단어장 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(connect("/ws/play?game=" + id).next("msg").path("text").asString())
+                .isEqualTo((1000 - Room.MAX_PENDING_SAVES) + " / 로그인한 플레이어만 단어장에 저장할 수 있습니다");
     }
 
     @Test

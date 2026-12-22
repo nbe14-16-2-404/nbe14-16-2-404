@@ -228,8 +228,9 @@
       const clean = checkWord(word, '단어');
       return new Promise((resolve) => {
         const id = nextSave++;
+        const err = host.saveToVocabulary(id, this.id, clean);
+        if (err) { resolve(Object.freeze({ ok: false, reason: err })); return; }
         pendingSaves.set(id, resolve);
-        host.saveToVocabulary(id, this.id, clean);
       });
     }
     getStat(name) { return (playerStats.get(this.id) || {})[name]; }
