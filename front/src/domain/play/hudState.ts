@@ -3,6 +3,8 @@ import type { ServerMessage, StatRow } from "./messages";
 
 const MAX_CHAT_LINES = 8;
 const MAX_LOG_LINES = 200;
+// 스크립트가 알림을 반복해서 보내도 게임 화면을 다 가리지 않게 최근 것만 남긴다.
+const MAX_TOASTS = 5;
 
 export type HudState = {
   phase: "connecting" | "playing" | "failed";
@@ -76,7 +78,9 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       return {
         ...state,
         nextKey: key + 1,
-        toasts: [...state.toasts, { key, text: action.text }],
+        toasts: [...state.toasts, { key, text: action.text }].slice(
+          -MAX_TOASTS,
+        ),
       };
     case "chat":
       return {

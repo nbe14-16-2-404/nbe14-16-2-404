@@ -1,4 +1,4 @@
-// 방 서버와 주고받는 웹소켓 메시지. 데모(roblox-clone-demo)의 Room.java와 같은 모양이다.
+// 방 서버와 주고받는 웹소켓 메시지. 백엔드의 play/room/Room.java와 같은 모양이다.
 
 export type Vec3 = [number, number, number];
 

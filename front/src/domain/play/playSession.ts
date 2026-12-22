@@ -44,7 +44,7 @@ type Other = { avatar: THREE.Group; target: Vec3; yaw: number };
 type Handlers = {
   /** 서버 메시지. 글자로 보여 줄 것(채팅, 순위표 등)은 화면이 그린다 */
   onMessage: (message: ServerMessage) => void;
-  /** 서버가 끊었거나 연결에 실패했을 때. stop()으로 끊으면 부르지 않는다 */
+  /** 서버가 끊었거나, 연결이나 3D 화면 만들기에 실패했을 때. stop()으로 끊으면 부르지 않는다 */
   onClose: (reason: string) => void;
   /** Enter나 /를 눌렀을 때 */
   onOpenChat: () => void;
@@ -97,7 +97,8 @@ export function startPlaySession(
     (e) => {
       const m = JSON.parse(e.data) as ServerMessage;
       applyToScene(m);
-      onMessage(m);
+      // 장면을 만들지 못해 위에서 끝났으면 화면에 알리지 않는다.
+      if (!signal.aborted) onMessage(m);
     },
     { signal },
   );
@@ -141,7 +142,14 @@ export function startPlaySession(
   function onInit(m: InitMessage) {
     if (view) return;
 
-    view = new SceneView(container, { dimension: m.dimension });
+    try {
+      view = new SceneView(container, { dimension: m.dimension });
+    } catch {
+      // 브라우저가 WebGL을 못 쓰는 경우. 그냥 두면 "연결 중"에 멈춘 채 방의 자리만 차지한다.
+      stop();
+      onClose("이 브라우저에서 3D 화면을 열 수 없어요.");
+      return;
+    }
     for (const part of m.parts) view.upsertPart(part);
     for (const p of m.players) {
       if (p.id !== m.you) {

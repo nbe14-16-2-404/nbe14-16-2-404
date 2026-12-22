@@ -121,7 +121,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 |---|---|---|
 | 1 | `app/play/[gameId]/PlayPage.tsx` | 공개 상세 확인 → 입장권 → 연결. 화면을 떠나면 정리 |
 | 2 | `domain/play/api.ts` | 입장권 받기와 웹소켓 주소 |
-| 3 | `domain/play/messages.ts` | 방 서버와 주고받는 메시지 모양 (데모의 `Room.java`와 같다) |
+| 3 | `domain/play/messages.ts` | 방 서버와 주고받는 메시지 모양 (백엔드의 `room/Room.java`와 같다) |
 | 4 | `domain/play/playSession.ts` | 3D 장면, 키보드 입력, 위치 보내기. React를 쓰지 않는다 |
 | 5 | `domain/play/hudState.ts`, `components/PlayHud.tsx` | 순위표, 채팅, 알림, 스크립트 콘솔 |
 
