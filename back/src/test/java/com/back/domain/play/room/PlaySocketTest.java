@@ -31,6 +31,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -309,10 +312,14 @@ class PlaySocketTest {
         assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
         assertThat(roomManager.playerCount(gameId)).isEqualTo(3);
 
-        // 새 방의 채팅은 앞 방에 가지 않는다. 앞 방의 b가 먼저 받는 채팅은 같은 방 a의 것이어야 한다
+        // 새 방의 채팅은 앞 방에 가지 않는다. 두 방은 다른 스레드라 순서가 보장되지 않으므로,
+        // c가 자기 채팅을 받은 것까지 확인한 뒤 잠깐 기다려 b에게 그 채팅이 오지 않았는지 본다
         c.chat("다른 방");
+        assertThat(c.next("chat").path("text").asString()).isEqualTo("다른 방");
         a.chat("같은 방");
         assertThat(b.next("chat").path("text").asString()).isEqualTo("같은 방");
+        Thread.sleep(300);
+        assertThat(b.messages).noneMatch(m -> "chat".equals(m.path("t").asString()) && "다른 방".equals(m.path("text").asString()));
     }
 
     @Test
@@ -356,18 +363,27 @@ class PlaySocketTest {
     @DisplayName("여러 명이 동시에 들어와도 어느 방도 인원 상한을 넘지 않고, 모두 나가면 저장소를 연 횟수만큼 돌려준다")
     void t16() throws Exception {
         setMaxPlayers(2);
+        // 공용 스레드 풀은 코어 수에 따라 동시에 도는 수가 줄어든다. 전용 스레드 7개를 두고 한꺼번에 출발시킨다
+        ExecutorService pool = Executors.newFixedThreadPool(7);
+        CountDownLatch start = new CountDownLatch(1);
         List<CompletableFuture<Client>> joins = new ArrayList<>();
-        for (int i = 0; i < 7; i++) {
-            int n = i;
-            joins.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    return connect("/ws/play?game=" + gameId + "&name=p" + n);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            }));
+        try {
+            for (int i = 0; i < 7; i++) {
+                int n = i;
+                joins.add(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        start.await();
+                        return connect("/ws/play?game=" + gameId + "&name=p" + n);
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                }, pool));
+            }
+            start.countDown();
+            for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
+        } finally {
+            pool.shutdown();
         }
-        for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
 
         assertThat(roomManager.playerCount(gameId)).isEqualTo(7);
         assertThat(roomManager.seatsByRoom(gameId)).allMatch(seats -> seats <= 2);
@@ -376,6 +392,21 @@ class PlaySocketTest {
         for (CompletableFuture<Client> join : joins) join.get().session.close();
         waitUntil(() -> roomManager.roomCount(gameId) == 0);
         waitUntil(() -> calls("close") == calls("open"));
+    }
+
+    @Test
+    @DisplayName("들어오자마자 연결을 끊어도 잡아 둔 자리를 돌려주고, 빈 방은 닫힌다")
+    void t17() throws Exception {
+        setMaxPlayers(2);
+        for (int i = 0; i < 5; i++) connect("/ws/play?game=" + gameId + "&name=p" + i).session.close();
+
+        waitUntil(() -> roomManager.playerCount(gameId) == 0);
+        waitUntil(() -> roomManager.roomCount(gameId) == 0);
+
+        // 자리가 남아 있으면 방이 꽉 찬 것으로 남는다. 새로 들어온 사람은 혼자 새 방에 있어야 한다
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        assertThat(a.next("init").path("players").size()).isEqualTo(1);
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactly(1);
     }
 
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
