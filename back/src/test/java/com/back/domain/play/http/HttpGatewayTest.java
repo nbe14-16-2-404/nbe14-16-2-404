@@ -6,11 +6,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.back.domain.play.http.HttpGateway.GatewayException;
 import com.back.domain.play.http.HttpGateway.Grant;
+import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -55,6 +62,80 @@ class HttpGatewayTest {
         assertThatThrownBy(() -> HttpGateway.headerValue("a\r\nHost: evil")).isInstanceOf(GatewayException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Host: evil.com", "Host:evil.com", "X-A: 1\\r\\nHost", "Transfer-Encoding: chunked", "X A", "한글", "", "Host", " cookie "})
+    void 막아_둔_헤더는_이름을_꾸며도_보낼_수_없다(String name) {
+        AtomicInteger lookups = new AtomicInteger();
+        HttpGateway gateway = gateway(host -> {
+            lookups.incrementAndGet();
+            throw new UnknownHostException(host);
+        });
+        assertThatThrownBy(() -> gateway.perform(grant, "https://api.example.com/", "{\"headers\":{\"" + name + "\":\"v\"}}"))
+                .isInstanceOf(GatewayException.class).hasMessageContaining("헤더");
+        assertThat(lookups).hasValue(0);
+    }
+
+    @Test
+    void 보통_헤더_이름은_받는다() {
+        assertThatCode(() -> HttpGateway.headerName("X-Api-Key")).doesNotThrowAnyException();
+    }
+
+    /** 바이트가 계속 오면 읽기 제한에는 걸리지 않으므로, 전체 시간으로 끊어야 한다 */
+    @Test
+    void 응답을_조금씩_흘려보내도_5초에_끊는다() throws Exception {
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> sendToLocal(out -> {
+            while (true) {
+                out.write('a');
+                out.flush();
+                Thread.sleep(200);
+            }
+        })).hasMessageContaining("5초 안에 끝나지 않았습니다");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isBetween(Duration.ofMillis(4500), Duration.ofSeconds(9));
+    }
+
+    @Test
+    void 응답이_1MB를_넘으면_끝까지_받지_않고_끊는다() {
+        AtomicLong sent = new AtomicLong();
+        assertThatThrownBy(() -> sendToLocal(out -> {
+            byte[] chunk = new byte[64 * 1024];
+            while (true) {
+                out.write(chunk);
+                sent.addAndGet(chunk.length);
+            }
+        })).hasMessageContaining("응답이 너무 큽니다");
+        assertThat(sent.get()).isLessThan(50L << 20);
+    }
+
+    @Test
+    void 응답이_1MB_이하면_그대로_받는다() throws Exception {
+        String res = sendToLocal(out -> out.write("a".repeat(1024 * 1024).getBytes()));
+        assertThat(JsonMapper.builder().build().readTree(res).path("text").asString()).hasSize(1024 * 1024);
+    }
+
+    interface Body {
+        void write(OutputStream out) throws Exception;
+    }
+
+    /** 로컬 서버를 띄워 요청을 보낸다. 내부망 검사만 풀고 나머지는 운영과 같다 */
+    private String sendToLocal(Body body) throws Exception {
+        HttpGateway gateway = new HttpGateway(JsonMapper.builder().build(), InetAddress::getAllByName, a -> true);
+        try (ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n".getBytes());
+                    body.write(socket.getOutputStream());
+                } catch (Exception ignored) {
+                    // 받는 쪽이 끊으면 여기로 온다
+                }
+            });
+            return gateway.send(new HttpUriRequestBase("GET", URI.create("http://127.0.0.1:" + server.getLocalPort() + "/")), grant);
+        } finally {
+            gateway.close();
+        }
+    }
+
     @Test
     void 허용하지_않은_도메인은_DNS도_조회하지_않는다() {
         AtomicInteger lookups = new AtomicInteger();
@@ -79,6 +160,6 @@ class HttpGatewayTest {
     }
 
     private static HttpGateway gateway(HttpGateway.Lookup lookup) {
-        return new HttpGateway(JsonMapper.builder().build(), lookup);
+        return new HttpGateway(JsonMapper.builder().build(), lookup, HttpGateway::isPublic);
     }
 }
