@@ -114,10 +114,22 @@ class ServerScriptTest {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
-            for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 8MB, 모두 240MB
+            for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 24MB, 모두 700MB
+            assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
             assertThat(s.isDead()).isFalse();
         }
-        assertThat(r.calls).isEmpty();
+    }
+
+    @Test
+    void 한_이벤트에서_쓰고_바로_버리는_정도로는_멈추지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript(
+                "players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", PARTS, r)) { // 약 40MB
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 5; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            assertThat(r.calls).isEmpty();
+            assertThat(s.isDead()).isFalse();
+        }
     }
 
     @Test

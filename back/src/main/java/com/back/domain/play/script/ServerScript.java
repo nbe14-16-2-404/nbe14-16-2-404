@@ -94,6 +94,8 @@ public final class ServerScript implements AutoCloseable {
             } else if (e instanceof PolyglotException p && !p.isResourceExhausted() && !p.isCancelled()) {
                 target.log("error", what + " 중 오류: " + describe(p));
                 // 시작 중 오류면 핸들러가 반쯤만 등록됐을 수 있지만, 데모에서는 등록된 것까지는 그대로 돌린다
+            } else if (e instanceof IllegalStateException) {
+                die("스크립트가 예기치 않게 멈췄습니다."); // 다른 이유로 이미 닫혀 있었음
             } else {
                 die("스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.");
             }
