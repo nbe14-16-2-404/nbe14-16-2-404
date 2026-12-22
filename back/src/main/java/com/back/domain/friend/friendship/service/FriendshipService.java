@@ -8,6 +8,7 @@ import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,15 +74,21 @@ public class FriendshipService {
         );
     }
 
-    // 변경 감지로 저장되므로 트랜잭션 안에서 실행되어야 한다.
+    /**
+     * 받은 요청을 수락한다. 이미 친구면 409-3.
+     * 수락하는 사이에 상대가 요청을 취소했으면 409-5.
+     */
     @Transactional
     public void accept(Friendship friendship) {
         friendship.accept();
+
+        flushOrConflict();
     }
 
     /**
      * 받은 요청을 거절한다. 행을 지우므로, 거절당한 사람이 나중에 다시 요청할 수 있다.
      * 이미 수락한 관계면 409-3. (친구를 끊으려면 삭제를 쓴다)
+     * 거절하는 사이에 상대가 요청을 취소했으면 409-5.
      */
     @Transactional
     public void reject(Friendship friendship) {
@@ -89,14 +96,35 @@ public class FriendshipService {
             throw new ServiceException("409-3", "이미 친구입니다.");
 
         friendshipRepository.delete(friendship);
+
+        flushOrConflict();
     }
 
     /**
      * 관계를 지운다. 친구 삭제, 보낸 요청 취소에 쓴다.
+     * 지우는 사이에 상대가 먼저 지웠으면 409-5.
      */
     @Transactional
     public void delete(Friendship friendship) {
         friendshipRepository.delete(friendship);
+
+        flushOrConflict();
+    }
+
+    /**
+     * 바꾼 내용을 바로 DB에 보내고, 그 사이에 다른 요청이 같은 행을 지웠으면 409-5로 알린다.
+     * <p>
+     * 읽어 둔 행이 이미 지워졌으면 UPDATE·DELETE가 0행이 되어 OptimisticLockingFailureException이 난다.
+     * 커밋 때까지 두면 컨트롤러 밖에서 터져 500-1이 되므로 여기서 미리 보낸다.
+     * <p>
+     * 주의: 409-5가 나면 트랜잭션은 이미 롤백 전용이다. 같은 트랜잭션 안에서 잡고 계속 진행하면 안 된다.
+     */
+    private void flushOrConflict() {
+        try {
+            friendshipRepository.flush();
+        } catch (OptimisticLockingFailureException e) {
+            throw new ServiceException("409-5", "친구 요청 상태가 방금 바뀌었습니다. 다시 확인해 주세요.");
+        }
     }
 
     /**
