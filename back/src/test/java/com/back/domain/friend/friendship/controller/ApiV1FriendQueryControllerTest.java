@@ -237,21 +237,45 @@ public class ApiV1FriendQueryControllerTest {
     void t10() throws Exception {
         Member member = memberService.join("fsearch1", "1234", "100%_확률");
 
-        search("%").andExpect(jsonPath("$.data.content.length()").value(1))
+        search("%_").andExpect(jsonPath("$.data.content.length()").value(1))
                 .andExpect(jsonPath("$.data.content[0].memberId").value(member.getId()));
-        search("_").andExpect(jsonPath("$.data.content.length()").value(1));
         search("0%_확").andExpect(jsonPath("$.data.content.length()").value(1));
+        // %와 _가 아무 글자와 맞는다면 아래 검색에도 회원이 나온다.
+        search("%%").andExpect(jsonPath("$.data.content.length()").value(0));
+        search("__").andExpect(jsonPath("$.data.content.length()").value(0));
         search("0_확").andExpect(jsonPath("$.data.content.length()").value(0));
     }
 
     @Test
-    @DisplayName("회원 검색, 검색어가 없거나 비었거나 너무 길면 400-1")
+    @DisplayName("회원 검색, 운영 계정(관리자·시스템)은 나오지 않는다")
+    @WithUserDetails("user1")
+    void t13() throws Exception {
+        search("관리자").andExpect(status().isOk()).andExpect(jsonPath("$.data.content.length()").value(0));
+        search("시스템").andExpect(status().isOk()).andExpect(jsonPath("$.data.content.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("회원 검색, 검색어 길이는 앞뒤 공백을 빼고 센다")
+    @WithUserDetails("user1")
+    void t14() throws Exception {
+        search(" " + "가".repeat(30) + " ").andExpect(status().isOk());
+        // 공백을 빼면 한 글자
+        search(" 유 ")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+    }
+
+    @Test
+    @DisplayName("회원 검색, 검색어가 없거나 비었거나 한 글자거나 너무 길면 400-1")
     @WithUserDetails("user1")
     void t11() throws Exception {
         mvc.perform(get("/api/v1/friends/search")).andDo(print())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
         search("   ")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+        search("유")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-1"));
         search("가".repeat(31))

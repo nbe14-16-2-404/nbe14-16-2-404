@@ -7,6 +7,7 @@ import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.friend.friendship.entity.Friendship;
 import com.back.domain.friend.friendship.service.FriendshipService;
 import com.back.domain.member.member.entity.Member;
+import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import com.back.standard.dto.PageDto;
@@ -19,7 +20,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
@@ -117,16 +117,22 @@ public class ApiV1FriendController {
 
     @GetMapping("/search")
     @Transactional(readOnly = true)
-    @Operation(summary = "친구로 추가할 회원 검색", description = "닉네임에 검색어가 들어간 회원(본인 제외). 검색어와 똑같은 닉네임이 먼저 나온다. relation은 나와의 관계(NONE, FRIEND, REQUEST_SENT, REQUEST_RECEIVED), friendshipId는 관계가 없으면 null")
+    @Operation(summary = "친구로 추가할 회원 검색", description = "닉네임에 검색어가 들어간 일반 회원(본인·운영 계정 제외). 검색어는 2~30자. 검색어와 똑같은 닉네임이 먼저 나온다. relation은 나와의 관계(NONE, FRIEND, REQUEST_SENT, REQUEST_RECEIVED), friendshipId는 관계가 없으면 null")
     public RsData<PageDto<FriendCandidateDto>> search(
-            // 비어 있으면 모든 회원이 나오므로 막는다. 길이 상한은 아주 긴 검색어가 DB까지 가지 않게 하려는 것이다.
-            @RequestParam @NotBlank @Size(max = 30) String nickname,
+            @RequestParam @NotBlank String nickname,
             @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
     ) {
         long actorId = rq.getActor().getId();
 
-        Page<Member> members = friendshipService.searchMembers(actorId, nickname.strip(), page, pageSize);
+        // 길이는 앞뒤 공백을 뺀 뒤에 센다. (닉네임을 복사할 때 공백이 붙어도 되게)
+        // 한 글자 검색은 흔한 글자로 회원 목록을 통째로 모을 수 있어 막고, 상한은 가입할 때의 닉네임 길이와 같다.
+        String keyword = nickname.strip();
+
+        if (keyword.length() < 2 || keyword.length() > 30)
+            throw new ServiceException("400-1", "검색어는 2자 이상 30자 이하로 입력해 주세요.");
+
+        Page<Member> members = friendshipService.searchMembers(actorId, keyword, page, pageSize);
 
         // 찾은 회원마다 따로 묻지 않고, 이 쪽에 나온 회원과의 관계를 한 번에 가져온다.
         Map<Long, Friendship> relations = friendshipService.findRelations(

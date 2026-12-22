@@ -21,6 +21,7 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     /**
      * 닉네임에 검색어가 들어간 회원을 찾는다. (친구 추가용, 대소문자 구분 없음)
      * 검색어와 닉네임이 똑같은(대소문자만 다른 것 포함) 회원을 먼저, 그다음 닉네임 순으로 준다.
+     * 운영 계정(관리자·시스템)은 친구로 추가할 대상이 아니라 일반 회원만 찾는다.
      *
      * @param excludedId 결과에서 뺄 회원 ID (검색하는 본인)
      * @param pattern    like에 쓸 검색어. %, _, !는 !로 이스케이프해서 넘긴다.
@@ -30,12 +31,14 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
             value = """
                     select m from Member m
                     where m.id <> :excludedId
+                      and m.role = com.back.domain.member.member.entity.MemberRole.USER
                       and lower(m.nickname) like lower(concat('%', :pattern, '%')) escape '!'
                     order by case when lower(m.nickname) = lower(:nickname) then 0 else 1 end, m.nickname asc, m.id asc
                     """,
             countQuery = """
                     select count(m) from Member m
                     where m.id <> :excludedId
+                      and m.role = com.back.domain.member.member.entity.MemberRole.USER
                       and lower(m.nickname) like lower(concat('%', :pattern, '%')) escape '!'
                     """
     )
