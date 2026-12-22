@@ -82,7 +82,17 @@ public class GameApp extends BaseEntity {
         this.dimension = version.getDimension();
     }
 
+    /** 비공개를 푼다. 마지막 공개 버전이 다시 보인다. 예전에 발행 전인 채로 숨겨진 게임은 발행 전으로 돌아간다. */
+    public void unhide() {
+        if (status != GameAppStatus.HIDDEN) return;
+        this.status = publishedVersion > 0 ? GameAppStatus.PUBLISHED : GameAppStatus.DRAFT;
+    }
+
+    /** 비공개로 바꾼다. 발행 전 게임은 원래 주인에게만 보이므로 숨길 것이 없다. */
     public void hide() {
+        if (publishedVersion == 0)
+            throw new ServiceException("400-1", "발행한 적이 없는 게임은 비공개로 바꿀 수 없습니다.");
+
         this.status = GameAppStatus.HIDDEN;
     }
 
