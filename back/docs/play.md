@@ -51,6 +51,10 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 **외부 호출은 검사한 IP로만 연결한다.** 도메인을 한 번 조회해 검사하고 연결할 때 또 조회하면, 그 사이에 DNS 답을 내부망 주소로 바꿔치기할 수 있습니다(DNS 리바인딩).
 그래서 연결할 때 쓰는 조회(`PublicOnlyResolver`) 안에서 검사합니다. JDK `HttpClient`는 조회를 바꿔 끼울 수 없어 Apache HttpClient 5를 씁니다.
 
+**템플릿은 파일이 원본이다.** 새 게임을 만들 때 `template`을 보내면 `resources/play/samples/`의 맵·스크립트·허용 도메인을 복사합니다. (`game/sample/GameSampleService`)
+운영 DB에는 샘플 게임이 없으므로 DB의 게임을 원본으로 삼지 않습니다. 비밀키는 복사하지 않습니다.
+템플릿을 추가하려면 `{이름}.json`을 넣고 `GameSampleService.TEMPLATES`에 이름을 적습니다. 화면 목록은 `GET /api/v1/game-apps/templates`를 읽어 저절로 늘어납니다.
+
 ## 기획서와 다른 점
 
 | 기획서 | 여기 | 이유 |
@@ -118,4 +122,5 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 
 - 플레이 화면, 웹소켓 입장권과 초안 방 (WORD-88). 그래서 에디터의 "테스트 플레이" 버튼은 막아 뒀다
 - `market` 스크립트 API, `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
+- 초성 퀴즈 템플릿. 공식 게임이 만들어지면 샘플 파일로 추가한다
 - 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)

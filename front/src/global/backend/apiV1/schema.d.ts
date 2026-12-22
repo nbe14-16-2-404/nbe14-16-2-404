@@ -202,7 +202,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 만들기
-         * @description 바닥판과 스폰 지점이 놓인 초안으로 시작한다.
+         * @description template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없으면 400-1
          */
         post: operations["create_1"];
         delete?: never;
@@ -521,6 +521,26 @@ export interface paths {
          * @description 주인이 아니면 403-3
          */
         get: operations["getNames"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/game-apps/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 새 게임 템플릿 목록
+         * @description 게임을 만들 때 name을 template으로 보낸다.
+         */
+        get: operations["getTemplates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -904,7 +924,8 @@ export interface components {
         GameCreateReqBody: {
             title: string;
             description?: string;
-            dimension: string;
+            dimension?: string;
+            template?: string;
         };
         RsDataGameAppDto: {
             resultCode: string;
@@ -1028,6 +1049,17 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoGameAppDto"];
+        };
+        GameTemplateDto: {
+            name: string;
+            title: string;
+            description: string;
+            dimension: string;
+        };
+        RsDataListGameTemplateDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameTemplateDto"][];
         };
         FriendDto: {
             /** Format: int64 */
@@ -2082,6 +2114,35 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataListString"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListGameTemplateDto"];
                 };
             };
             /** @description Bad Request */
