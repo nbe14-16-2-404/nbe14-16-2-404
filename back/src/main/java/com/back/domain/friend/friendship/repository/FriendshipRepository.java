@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
@@ -34,4 +36,60 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
                     """
     )
     Page<Friendship> findFriends(@Param("memberId") long memberId, Pageable pageable);
+
+    /**
+     * 회원이 받은 친구 요청(아직 수락하지 않은 것)을 최근에 받은 순으로 찾는다.
+     * 목록에서 보낸 사람을 쓰므로 함께 가져온다.
+     */
+    @Query(
+            value = """
+                    select f from Friendship f
+                    join fetch f.requester r
+                    where f.status = com.back.domain.friend.friendship.entity.FriendshipStatus.PENDING
+                      and r.id <> :memberId
+                      and (f.memberLow.id = :memberId or f.memberHigh.id = :memberId)
+                    order by f.id desc
+                    """,
+            countQuery = """
+                    select count(f) from Friendship f
+                    where f.status = com.back.domain.friend.friendship.entity.FriendshipStatus.PENDING
+                      and f.requester.id <> :memberId
+                      and (f.memberLow.id = :memberId or f.memberHigh.id = :memberId)
+                    """
+    )
+    Page<Friendship> findReceivedRequests(@Param("memberId") long memberId, Pageable pageable);
+
+    /**
+     * 회원이 보낸 친구 요청(상대가 아직 수락하지 않은 것)을 최근에 보낸 순으로 찾는다.
+     * 목록에서 받는 사람을 쓰는데 low·high 어느 쪽인지 모르므로 둘 다 함께 가져온다.
+     */
+    @Query(
+            value = """
+                    select f from Friendship f
+                    join fetch f.memberLow
+                    join fetch f.memberHigh
+                    where f.status = com.back.domain.friend.friendship.entity.FriendshipStatus.PENDING
+                      and f.requester.id = :memberId
+                    order by f.id desc
+                    """,
+            countQuery = """
+                    select count(f) from Friendship f
+                    where f.status = com.back.domain.friend.friendship.entity.FriendshipStatus.PENDING
+                      and f.requester.id = :memberId
+                    """
+    )
+    Page<Friendship> findSentRequests(@Param("memberId") long memberId, Pageable pageable);
+
+    /**
+     * 회원과 넘긴 회원들 사이의 관계(요청 포함)를 한 번에 찾는다. 회원 검색 결과에 관계를 붙일 때 쓴다.
+     */
+    @Query("""
+            select f from Friendship f
+            where (f.memberLow.id = :memberId and f.memberHigh.id in :otherIds)
+               or (f.memberHigh.id = :memberId and f.memberLow.id in :otherIds)
+            """)
+    List<Friendship> findAllByMemberAndOthers(
+            @Param("memberId") long memberId,
+            @Param("otherIds") Collection<Long> otherIds
+    );
 }
