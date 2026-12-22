@@ -1,6 +1,8 @@
 package com.back.domain.friend.friendship.controller;
 
+import com.back.domain.friend.friendship.dto.FriendCandidateDto;
 import com.back.domain.friend.friendship.dto.FriendDto;
+import com.back.domain.friend.friendship.dto.FriendRequestDto;
 import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.friend.friendship.entity.Friendship;
 import com.back.domain.friend.friendship.service.FriendshipService;
@@ -14,8 +16,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,7 +30,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 친구 목록과 친구 요청·수락·거절·삭제 API.
+ * 친구 목록, 받은·보낸 요청 목록, 회원 검색과 친구 요청·수락·거절·삭제 API.
  * 경로의 requestId와 friendshipId는 모두 Friendship의 id다. 요청이 수락되면 같은 행이 친구 관계가 된다.
  */
 @RestController
@@ -70,6 +74,75 @@ public class ApiV1FriendController {
                 )
         );
     }
+
+    @GetMapping("/requests/received")
+    @Transactional(readOnly = true)
+    @Operation(summary = "받은 친구 요청 목록", description = "아직 수락하지 않은 요청만, 최근에 받은 순. memberId·nickname은 요청을 보낸 사람")
+    public RsData<PageDto<FriendRequestDto>> getReceivedRequests(
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        long actorId = rq.getActor().getId();
+
+        return new RsData<>(
+                "200-1",
+                "받은 친구 요청 목록입니다.",
+                new PageDto<>(
+                        friendshipService.findReceivedRequests(actorId, page, pageSize)
+                                .map(friendship -> new FriendRequestDto(friendship, friendship.getOtherMember(actorId)))
+                )
+        );
+    }
+
+
+    @GetMapping("/requests/sent")
+    @Transactional(readOnly = true)
+    @Operation(summary = "보낸 친구 요청 목록", description = "상대가 아직 수락하지 않은 요청만, 최근에 보낸 순. memberId·nickname은 요청을 받는 사람")
+    public RsData<PageDto<FriendRequestDto>> getSentRequests(
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        long actorId = rq.getActor().getId();
+
+        return new RsData<>(
+                "200-1",
+                "보낸 친구 요청 목록입니다.",
+                new PageDto<>(
+                        friendshipService.findSentRequests(actorId, page, pageSize)
+                                .map(friendship -> new FriendRequestDto(friendship, friendship.getOtherMember(actorId)))
+                )
+        );
+    }
+
+
+    @GetMapping("/search")
+    @Transactional(readOnly = true)
+    @Operation(summary = "친구로 추가할 회원 검색", description = "닉네임에 검색어가 들어간 회원(본인 제외). 검색어와 똑같은 닉네임이 먼저 나온다. relation은 나와의 관계(NONE, FRIEND, REQUEST_SENT, REQUEST_RECEIVED), friendshipId는 관계가 없으면 null")
+    public RsData<PageDto<FriendCandidateDto>> search(
+            // 비어 있으면 모든 회원이 나오므로 막는다. 길이 상한은 아주 긴 검색어가 DB까지 가지 않게 하려는 것이다.
+            @RequestParam @NotBlank @Size(max = 30) String nickname,
+            @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        long actorId = rq.getActor().getId();
+
+        Page<Member> members = friendshipService.searchMembers(actorId, nickname.strip(), page, pageSize);
+
+        // 찾은 회원마다 따로 묻지 않고, 이 쪽에 나온 회원과의 관계를 한 번에 가져온다.
+        Map<Long, Friendship> relations = friendshipService.findRelations(
+                actorId,
+                members.getContent().stream().map(Member::getId).toList()
+        );
+
+        return new RsData<>(
+                "200-1",
+                "회원 검색 결과입니다.",
+                new PageDto<>(
+                        members.map(member -> new FriendCandidateDto(member, relations.get(member.getId()), actorId))
+                )
+        );
+    }
+
 
     public record FriendRequestReqBody(
             @NotNull

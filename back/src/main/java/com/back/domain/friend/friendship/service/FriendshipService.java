@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -92,6 +93,58 @@ public class FriendshipService {
     @Transactional(readOnly = true)
     public Page<Friendship> findFriends(long memberId, int page, int pageSize) {
         return friendshipRepository.findFriends(memberId, PageRequest.of(page - 1, pageSize));
+    }
+
+    /**
+     * 회원이 받은 친구 요청(아직 수락하지 않은 것) 목록. 최근에 받은 순.
+     *
+     * @param page 1부터 센다.
+     */
+    @Transactional(readOnly = true)
+    public Page<Friendship> findReceivedRequests(long memberId, int page, int pageSize) {
+        return friendshipRepository.findReceivedRequests(memberId, PageRequest.of(page - 1, pageSize));
+    }
+
+    /**
+     * 회원이 보낸 친구 요청(상대가 아직 수락하지 않은 것) 목록. 최근에 보낸 순.
+     *
+     * @param page 1부터 센다.
+     */
+    @Transactional(readOnly = true)
+    public Page<Friendship> findSentRequests(long memberId, int page, int pageSize) {
+        return friendshipRepository.findSentRequests(memberId, PageRequest.of(page - 1, pageSize));
+    }
+
+    /**
+     * 친구로 추가할 회원을 닉네임으로 찾는다. 닉네임에 검색어가 들어가면 찾고, 본인은 빼고, 대소문자는 가리지 않는다.
+     * 닉네임은 겹칠 수 있어 한 명으로 정하지 않고 목록으로 준다. 검색어와 똑같은 닉네임이 먼저 나온다.
+     *
+     * @param nickname 검색어. 비어 있으면 안 된다. (비어 있으면 모든 회원이 나온다)
+     * @param page     1부터 센다.
+     */
+    @Transactional(readOnly = true)
+    public Page<Member> searchMembers(long memberId, String nickname, int page, int pageSize) {
+        return memberRepository.searchByNickname(
+                memberId,
+                escapeLike(nickname),
+                nickname,
+                PageRequest.of(page - 1, pageSize)
+        );
+    }
+
+    /**
+     * 회원과 넘긴 회원들 사이의 관계(요청 포함)를 찾는다. (상대 회원 ID → 관계) 관계가 없는 회원은 키가 없다.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, Friendship> findRelations(long memberId, Collection<Long> otherIds) {
+        if (otherIds.isEmpty()) return Map.of();
+
+        Map<Long, Friendship> relations = new HashMap<>();
+
+        for (Friendship friendship : friendshipRepository.findAllByMemberAndOthers(memberId, otherIds))
+            relations.put(friendship.getOtherMember(memberId).getId(), friendship);
+
+        return relations;
     }
 
     /**
@@ -183,6 +236,17 @@ public class FriendshipService {
         }
 
         return false;
+    }
+
+    /**
+     * like 검색어에서 뜻이 있는 글자(%, _)와 이스케이프 글자(!)를 그 글자 그대로 찾게 바꾼다.
+     * 바꾸지 않으면 "%"만 넣어 모든 회원을 볼 수 있다. 쿼리의 escape '!'와 짝이다.
+     */
+    static String escapeLike(String keyword) {
+        return keyword
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 
     private static ServiceException alreadyExists(Friendship friendship, Member requester) {
