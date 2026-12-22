@@ -212,7 +212,11 @@ const { ok, reason } = await player.saveToVocabulary('사과')  // 게스트면 
 broadcast('모두에게')
 after(초, fn)   every(초, fn)   // 취소 함수 반환
 datastore.get(key) / datastore.set(key, 값)
-print(...)  // 테스트 플레이 콘솔에 출력</pre>
+print(...)  // 테스트 플레이 콘솔에 출력
+
+// 제한 (넘으면 오류가 나거나 스크립트가 멈춤)
+// 이벤트 하나에 CPU 2초, 메모리 64MB까지
+// 배열 함수는 100만 칸까지, Proxy는 사용 불가</pre>
         </div>
       </div>
     </section>

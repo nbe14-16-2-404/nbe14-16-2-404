@@ -69,6 +69,7 @@ public class GameAppService {
 
     @Transactional
     public GameApp create(Member owner, String title, String description, List<String> allowedHosts, Place place) {
+        checkLimits(place);
         place.normalize();
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
@@ -98,11 +99,7 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.checkOwner(actor);
 
-        if (place.parts != null && place.parts.size() > Place.MAX_PARTS)
-            throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
-        if (place.script != null && place.script.length() > Place.MAX_SCRIPT_CHARS)
-            throw new ServiceException("400-1", "스크립트는 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
-
+        checkLimits(place);
         place.normalize();
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
@@ -185,6 +182,13 @@ public class GameAppService {
         place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
         });
         return place;
+    }
+
+    private static void checkLimits(Place place) {
+        if (place.parts != null && place.parts.size() > Place.MAX_PARTS)
+            throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
+        if (place.script != null && place.script.length() > Place.MAX_SCRIPT_CHARS)
+            throw new ServiceException("400-1", "스크립트는 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
     }
 
     /** 주소를 붙여 넣어도 도메인만 남긴다. 도메인이 아니면 조용히 버리지 않고 400-1로 알린다. */
