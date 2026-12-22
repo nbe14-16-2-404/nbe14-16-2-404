@@ -44,4 +44,17 @@ public interface DictionaryService {
      * @return 그 글자로 시작하는 명사들. 순서는 구현마다 다를 수 있다. 없으면 빈 리스트.
      */
     List<DictionaryEntry> findNounsStartingWith(char firstChar);
+
+    /**
+     * 여러 글자 중 하나로 시작하는 명사를 모두 찾는다. 두음법칙으로 이을 수 있는 글자가 둘일 때 쓴다. (예: "력"·"역")
+     * 기본 구현은 글자마다 findNounsStartingWith를 차례로 부른다. 실제 사전은 글자별 검색을 동시에 해서 기다리는 시간을 줄인다.
+     *
+     * @param firstChars 단어의 첫 글자들. 결과는 이 순서대로 이어 붙인다.
+     * @return 그 글자들로 시작하는 명사들. 없으면 빈 리스트.
+     */
+    default List<DictionaryEntry> findNounsStartingWithAny(List<Character> firstChars) {
+        return firstChars.stream()
+                .flatMap(firstChar -> findNounsStartingWith(firstChar).stream())
+                .toList();
+    }
 }

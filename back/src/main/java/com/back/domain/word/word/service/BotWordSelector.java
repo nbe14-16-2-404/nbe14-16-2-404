@@ -46,8 +46,8 @@ public class BotWordSelector {
     public List<DictionaryEntry> fetchCandidates(char lastChar) {
         // 두음법칙으로 허용되는 글자까지 후보에 넣는다. (예: "리"로 끝난 단어 뒤에 "이"로 시작하는 단어도 후보)
         // 사용자에게 허용한 규칙을 봇도 똑같이 적용.
-        return DueumRule.allowedFirstChars(lastChar).stream()
-                .flatMap(firstChar -> dictionaryService.findNounsStartingWith(firstChar).stream())
+        // 글자가 둘이면 실제 사전은 글자별 검색을 동시에 한다. (WORD-72)
+        return dictionaryService.findNounsStartingWithAny(DueumRule.allowedFirstChars(lastChar)).stream()
                 // 실제 사전에는 한 글자 명사도 있다. 사용자에게 막은 단어를 봇이 내면 안 되므로, 봇도 최소 글자 수 규칙을 지킨다.
                 .filter(entry -> entry.name().length() >= WordRuleValidator.MIN_LENGTH)
                 // 사용자에게 적용하는 400-5(한글 음절만 허용)도 봇이 지킨다.

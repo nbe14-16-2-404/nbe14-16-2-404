@@ -63,7 +63,8 @@ public class DictionaryConfig {
 
         // 키 자체는 로그에 남기지 않는다.
         log.info("사전 API 키가 있어 표준국어대사전 Open API(StdictDictionaryService)를 씁니다.");
-        // 봇 후보의 무작위 쪽을 응답과 상관없이 받는 실행기. 사전 응답을 기다리는 동안 스레드가 노는 작업이라 가상 스레드를 쓴다.
+        // 사전 호출을 다른 스레드에서 하는 실행기 (무작위 쪽 받기, 두음법칙 글자별 동시 조회).
+        // 사전 응답을 기다리는 동안 스레드가 노는 작업이라 가상 스레드를 쓴다.
         // 가상 스레드는 기다리는 동안 OS 스레드를 붙잡지 않아서, 공용 풀(ForkJoinPool.commonPool)처럼 다른 작업을 막지 않는다.
         // 빈으로 등록하지 않고 사전에게만 넘긴다. 다른 곳에서 주입받아 섞어 쓰지 않게 하려는 것이다. 닫는 것도 사전이 한다.
         return new StdictDictionaryService(restClient, apiKey, wordRepository, objectMapper,

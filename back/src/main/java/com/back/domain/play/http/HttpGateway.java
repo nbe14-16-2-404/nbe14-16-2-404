@@ -1,5 +1,6 @@
 package com.back.domain.play.http;
 
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
@@ -25,6 +26,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.hc.client5.http.DnsResolver;
@@ -51,7 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
  *   <li>HTTPS 만, 게임 설정에 등록한 도메인만 (로블록스 HttpService 를 켜는 것과 같은 개념)</li>
  *   <li>도메인이 내부망 IP 로 풀리면 차단 (SSRF 방지: 게임 스크립트가 우리 서버 내부를 찌르지 못하게).
  *       검사한 IP 로 그대로 연결하므로, 검사 뒤에 DNS 답을 바꾸는 방법(DNS 리바인딩)도 통하지 않는다</li>
- *   <li>리다이렉트를 따라가지 않음, 요청당 5초, 응답 1MB, 게임당 분당 120회</li>
+ *   <li>리다이렉트를 따라가지 않음, 요청당 5초(DNS 조회 시간은 빼고), 응답 1MB, 게임당 분당 120회</li>
  *   <li>비밀키는 {{secret:NAME}} 자리표시자를 요청 직전에 실제 값으로 바꾸고, 응답에 그대로 나오면 다시 가린다</li>
  * </ul>
  */
@@ -63,6 +65,7 @@ public class HttpGateway {
     static final int MAX_REQUESTS_PER_MINUTE = 120;
     static final Set<String> METHODS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
     private static final Pattern SECRET = Pattern.compile("\\{\\{secret:([A-Z][A-Z0-9_]{0,39})}}");
+    private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+"); // RFC 9110 token
     private static final Set<String> BLOCKED_HEADERS = Set.of(
             "host", "cookie", "connection", "content-length", "transfer-encoding", "upgrade", "expect",
             "te", "trailer", "keep-alive", "proxy-authorization", "proxy-connection", "forwarded", "x-forwarded-for");
@@ -98,18 +101,20 @@ public class HttpGateway {
 
     @Autowired
     public HttpGateway(ObjectMapper json) {
-        this(json, InetAddress::getAllByName);
+        this(json, InetAddress::getAllByName, HttpGateway::isPublic);
     }
 
-    HttpGateway(ObjectMapper json, Lookup lookup) {
+    /** @param allowed 연결해도 되는 IP. 테스트에서 로컬 서버에 연결할 때만 바꾼다 */
+    HttpGateway(ObjectMapper json, Lookup lookup, Predicate<InetAddress> allowed) {
         this.json = json;
         Timeout timeout = Timeout.ofSeconds(TIMEOUT_SECONDS);
         this.http = HttpClients.custom()
                 .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
-                        .setDnsResolver(new PublicOnlyResolver(lookup))
+                        .setDnsResolver(new PublicOnlyResolver(lookup, allowed))
                         .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(timeout).setSocketTimeout(timeout).build())
-                        .setMaxConnPerRoute(20)
-                        .setMaxConnTotal(100)
+                        // 넘치면 빈 연결이 날 때까지 기다리다 5초 제한에 걸린다. 여러 게임이 같은 API(사전 등)를 쓰므로 한 도메인에 넉넉히 준다
+                        .setMaxConnPerRoute(100)
+                        .setMaxConnTotal(200)
                         .build())
                 .disableRedirectHandling()
                 .disableAutomaticRetries()
@@ -123,7 +128,7 @@ public class HttpGateway {
      * HTTP 클라이언트가 연결할 때 쓰는 DNS 조회. 여기서 돌려준 IP 로만 연결하므로 "검사한 주소 = 연결한 주소"가 된다.
      * 내부망 주소가 하나라도 섞여 있으면 거절한다.
      */
-    private record PublicOnlyResolver(Lookup lookup) implements DnsResolver {
+    private record PublicOnlyResolver(Lookup lookup, Predicate<InetAddress> allowed) implements DnsResolver {
         @Override
         public InetAddress[] resolve(String host) throws UnknownHostException {
             InetAddress[] addresses;
@@ -133,7 +138,7 @@ public class HttpGateway {
                 throw new UnknownHostException("도메인을 찾을 수 없습니다: " + host);
             }
             for (InetAddress a : addresses) {
-                if (!isPublic(a)) throw new UnknownHostException("내부망 주소로 연결되는 도메인은 호출할 수 없습니다: " + host);
+                if (!allowed.test(a)) throw new UnknownHostException("내부망 주소로 연결되는 도메인은 호출할 수 없습니다: " + host);
             }
             return addresses;
         }
@@ -142,6 +147,13 @@ public class HttpGateway {
         public String resolveCanonicalHostname(String host) {
             return host;
         }
+    }
+
+    @PreDestroy
+    void close() throws IOException {
+        executor.shutdownNow();
+        timeouts.shutdownNow();
+        http.close();
     }
 
     public static String placeholder(String name) {
@@ -188,7 +200,7 @@ public class HttpGateway {
         HttpUriRequestBase req = new HttpUriRequestBase(method, uri);
         JsonNode headers = opts.path("headers");
         for (Map.Entry<String, JsonNode> h : headers.properties()) {
-            String name = h.getKey().trim();
+            String name = headerName(h.getKey().trim());
             String lower = name.toLowerCase(Locale.ROOT);
             if (BLOCKED_HEADERS.contains(lower) || lower.startsWith("sec-")) throw new GatewayException("설정할 수 없는 헤더입니다: " + name);
             req.setHeader(name, headerValue(substitute(h.getValue().asString(""), grant)));
@@ -202,6 +214,10 @@ public class HttpGateway {
             }
         }
 
+        return send(req, grant);
+    }
+
+    String send(HttpUriRequestBase req, Grant grant) throws GatewayException, IOException {
         // 응답을 조금씩 흘려보내며 붙잡아 두는 서버도 있으므로, 연결부터 본문까지 전체 시간을 제한한다
         ScheduledFuture<?> timer = timeouts.schedule(req::cancel, TIMEOUT_SECONDS, TimeUnit.SECONDS);
         try {
@@ -230,6 +246,12 @@ public class HttpGateway {
         if (entity == null) return new byte[0];
         InputStream in = entity.getContent();
         return in == null ? new byte[0] : in.readNBytes(MAX_RESPONSE_BYTES + 1);
+    }
+
+    /** "Host: evil" 처럼 이름에 콜론을 넣으면 막아 둔 헤더를 보낼 수 있다. Apache HttpClient 는 이름을 검사하지 않는다 */
+    static String headerName(String name) throws GatewayException {
+        if (!HEADER_NAME.matcher(name).matches()) throw new GatewayException("잘못된 헤더 이름입니다: " + name);
+        return name;
     }
 
     /** 줄바꿈이 섞이면 헤더를 하나 더 끼워 넣을 수 있으므로 막는다 */
