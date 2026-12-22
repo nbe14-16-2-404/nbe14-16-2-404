@@ -124,6 +124,8 @@
   // ---------- 플레이어 ----------
   const playerObjs = new Map(); // id -> Player
   const playerStats = new Map(); // id -> { 이름: 값 }
+  const pendingSaves = new Map(); // 단어장 저장 id -> resolve
+  let nextSave = 1;
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [];
 
   class Player {
@@ -145,6 +147,18 @@
       if (typeof value !== 'number' && typeof value !== 'string') throw new TypeError('stat 값은 숫자나 문자열이어야 합니다');
       playerStats.get(this.id)[name] = value;
       host.setStat(this.id, String(name), toJson(value));
+    }
+    /**
+     * v1 단어장에 저장한다. { ok, reason } 을 돌려준다. 게스트이거나 사전에 없는 단어면 ok 가 false.
+     * 예외로 알리지 않는 이유: 게스트는 흔한데, 예외면 await 뒤의 점수 올리기 같은 코드까지 멈춘다.
+     */
+    saveToVocabulary(word) {
+      const clean = checkWord(word, '단어');
+      return new Promise((resolve) => {
+        const id = nextSave++;
+        pendingSaves.set(id, resolve);
+        host.saveToVocabulary(id, this.id, clean);
+      });
     }
     getStat(name) { return (playerStats.get(this.id) || {})[name]; }
     toString() { return 'Player(' + this.name + ')'; }
@@ -298,6 +312,13 @@
           text: r.text,
           json() { return parse(r.text); },
         }));
+        break;
+      }
+      case 'vocabulary': {
+        const resolve = pendingSaves.get(e.id);
+        if (!resolve) break;
+        pendingSaves.delete(e.id);
+        resolve(Object.freeze(e.error ? { ok: false, reason: e.error } : { ok: true }));
         break;
       }
       case 'timer': {
