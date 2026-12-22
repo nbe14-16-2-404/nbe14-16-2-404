@@ -216,4 +216,33 @@ public class ApiV1FriendListControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].profileImgUrl").value("https://example.com/user2.png"));
     }
+
+    @Test
+    @DisplayName("친구 목록, 방 서버가 실패해도 게임 정보 없이 목록은 나온다")
+    @WithUserDetails("user1")
+    void t11() throws Exception {
+        makeFriends(user1, user2);
+
+        when(playingGameFinder.findByMemberIds(any())).thenThrow(new IllegalStateException("방 서버 오류"));
+
+        getFriends("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].nickname").value("유저2"))
+                .andExpect(jsonPath("$.data.content[0].playingGame").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("친구 목록, 방 서버가 null을 돌려줘도 게임 정보 없이 목록은 나온다")
+    @WithUserDetails("user1")
+    void t12() throws Exception {
+        makeFriends(user1, user2);
+
+        when(playingGameFinder.findByMemberIds(any())).thenReturn(null);
+
+        getFriends("")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(1))
+                .andExpect(jsonPath("$.data.content[0].playingGame").doesNotExist());
+    }
 }

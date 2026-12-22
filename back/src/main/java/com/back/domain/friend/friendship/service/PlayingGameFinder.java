@@ -19,7 +19,7 @@ public interface PlayingGameFinder {
      * <p>
      * 테스트 플레이 방(에디터에서 여는 방)은 남에게 보이면 안 되므로 넣지 않는다.
      *
-     * @return 회원 ID → 플레이 중인 게임. 방에 없는 회원은 키가 없다.
+     * @return 회원 ID → 플레이 중인 게임. 방에 없는 회원은 키가 없다. 아무도 없으면 null이 아니라 빈 맵
      */
     Map<Long, PlayingGameDto> findByMemberIds(Collection<Long> memberIds);
 }
