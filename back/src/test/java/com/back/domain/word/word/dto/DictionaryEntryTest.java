@@ -79,6 +79,10 @@ public class DictionaryEntryTest {
         assertThat(generalWord("과문", "신라의 승려(?~?).").isObscure()).isTrue();
         assertThat(generalWord("과하", "고대 그리스의 철학자(B.C.384~B.C.322).").isObscure()).isTrue();
         assertThat(generalWord("과로", "미국의 가수(1946~ ).").isObscure()).isTrue();
+        // 연도 뒤에 물음표가 붙은 추정 연도
+        assertThat(generalWord("과민", "조선 중기의 화가(1564?~1615).").isObscure()).isTrue();
+        assertThat(generalWord("과민", "조선 중기의 화가(1538~1593?).").isObscure()).isTrue();
+        assertThat(generalWord("과민", "고대의 종교가(B.C.4?~A.D.30).").isObscure()).isTrue();
     }
 
     @Test
