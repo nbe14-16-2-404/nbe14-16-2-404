@@ -112,4 +112,24 @@ public class DictionaryEntryTest {
         assertThat(generalWord("이이", "조선 중기의 문신ㆍ학자(1536~1584).").isEasy()).isFalse();
         assertThat(generalWord("설겆이", "→ 설거지.").isEasy()).isFalse();
     }
+
+    @Test
+    @DisplayName("isObscure - 괄호 안의 범위가 연도가 아니면 인명으로 보지 않는다")
+    void t9() {
+        assertThat(generalWord("과기", "정해진 기간(1~10일)을 넘김.").isObscure()).isFalse();
+        assertThat(generalWord("과실", "한 가지에 여러 개(3~4개)씩 달리는 열매.").isObscure()).isFalse();
+        // 앞이 세 자리 수여도 뒤에 단위가 붙으면 연도가 아니다.
+        assertThat(generalWord("과반", "여러 사람(100~200명)이 모인 무리.").isObscure()).isFalse();
+        // 기원전에 태어나 기원후에 죽은 사람
+        assertThat(generalWord("과두", "고대 로마의 황제(B.C.63~A.D.14).").isObscure()).isTrue();
+    }
+
+    @Test
+    @DisplayName("isObscure - 알려진 한계: 인명이 아니어도 연도 기간이 있으면 낯선 단어로 친다")
+    void t10() {
+        // 생몰년과 모양이 같아서 구분하지 못한다. 정규식을 바꿔 이 동작이 달라지면 여기서 알아챈다.
+        assertThat(generalWord("과란", "두 나라 사이에 벌어진 전쟁(1950~1953).").isObscure()).isTrue();
+        // 기원후 두 자리 연도의 생몰년은 놓친다.
+        assertThat(generalWord("과로", "고대 로마의 황제(37~68).").isObscure()).isFalse();
+    }
 }
