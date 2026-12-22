@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -46,11 +47,17 @@ public class SecretCipher {
     }
 
     public String decrypt(String stored, String context) {
-        ByteBuffer buffer = ByteBuffer.wrap(Base64.getDecoder().decode(stored));
         byte[] iv = new byte[IV_BYTES];
-        buffer.get(iv);
-        byte[] encrypted = new byte[buffer.remaining()];
-        buffer.get(encrypted);
+        byte[] encrypted;
+        try {
+            ByteBuffer buffer = ByteBuffer.wrap(Base64.getDecoder().decode(stored));
+            buffer.get(iv);
+            encrypted = new byte[buffer.remaining()];
+            buffer.get(encrypted);
+        } catch (IllegalArgumentException | BufferUnderflowException e) {
+            // 저장된 값의 형식이 깨진 경우. 원인 메시지도 붙이지 않는다.
+            throw new IllegalStateException("비밀키를 처리하지 못했습니다.");
+        }
         return new String(run(Cipher.DECRYPT_MODE, iv, encrypted, context), StandardCharsets.UTF_8);
     }
 

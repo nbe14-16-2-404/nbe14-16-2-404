@@ -26,6 +26,14 @@ class SecretCipherTest {
     }
 
     @Test
+    @DisplayName("형식이 깨진 값도 다른 복호화 실패와 같은 예외로 알린다")
+    void malformed() {
+        for (String broken : new String[]{"base64 아님!", "AAAA", ""}) {
+            assertThatThrownBy(() -> cipher.decrypt(broken, "1:KEY")).isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
     @DisplayName("암호화 키가 없으면 평문으로 저장하지 않고 503-2")
     void noKey() {
         assertThatThrownBy(() -> new SecretCipher("").encrypt("값", "1:KEY"))
