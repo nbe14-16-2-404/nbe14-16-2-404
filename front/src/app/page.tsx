@@ -22,7 +22,7 @@ const MENUS = [
 // 메인 화면(①)
 export default function Page() {
   const router = useRouter();
-  const { isLogin, loginMember } = useAuthContext();
+  const { isLogin, isAdmin, loginMember } = useAuthContext();
 
   const guideLogin = () => {
     alert("회원만 이용할 수 있어요. 로그인 화면으로 이동할게요.");
@@ -97,6 +97,11 @@ export default function Page() {
               {label}
             </Link>
           ),
+        )}
+        {isAdmin && (
+          <Link href="/adm/games" className="rounded p-2 hover:bg-gray-100">
+            게임 관리
+          </Link>
         )}
       </nav>
     </div>
