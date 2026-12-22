@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -34,7 +35,7 @@ import java.util.stream.Collectors;
  * API 명세: https://kdict.korean.go.kr/standard/openapi/openApiInfo.do
  */
 @Slf4j // log 필드를 만들어 준다
-public class StdictDictionaryService implements DictionaryService {
+public class StdictDictionaryService implements DictionaryService, AutoCloseable {
     // 사전 API가 품사 이름으로 돌려주는 값. 끝말잇기는 명사만 쓴다.
     private static final String NOUN = "명사";
     // 검색 API의 pos 값 중 명사
@@ -87,7 +88,8 @@ public class StdictDictionaryService implements DictionaryService {
      * @param apiKey             사전 Open API 인증 키
      * @param wordRepository     찾은 단어를 저장하고 다시 찾는 데 쓴다
      * @param objectMapper       응답 JSON을 읽는 데 쓴다
-     * @param randomPageExecutor 봇 후보의 무작위 쪽을 응답과 상관없이 받는 데 쓴다 (WORD-72)
+     * @param randomPageExecutor 봇 후보의 무작위 쪽을 응답과 상관없이 받는 데 쓴다 (WORD-72).
+     *                           ExecutorService면 이 사전이 닫을 때 함께 닫는다(close 참고).
      */
     public StdictDictionaryService(
             RestClient restClient,
@@ -101,6 +103,21 @@ public class StdictDictionaryService implements DictionaryService {
         this.wordRepository = wordRepository;
         this.objectMapper = objectMapper;
         this.randomPageExecutor = randomPageExecutor;
+    }
+
+    /**
+     * 서버가 내려갈 때 스프링이 부른다. (@Bean의 destroyMethod 기본값이 빈의 close 메서드를 찾아 부른다)
+     * 무작위 쪽 실행기가 ExecutorService면 닫는다. close는 이미 시작한 받기가 끝날 때까지(최대 사전 타임아웃만큼) 기다린다.
+     * <p>
+     * 실행기를 설정 클래스가 아니라 여기서 닫는 이유: 이 빈은 WordRepository를 받아 만들어져서, 스프링은 JPA를 닫기 전에
+     * 이 빈을 먼저 정리한다. 그래서 닫히기를 기다리는 동안 뒤에서 하는 저장이 닫힌 DB 연결 때문에 실패하지 않는다.
+     */
+    @Override
+    public void close() {
+        if (randomPageExecutor instanceof ExecutorService executorService) {
+            log.info("사전 무작위 쪽 실행기를 닫습니다.");
+            executorService.close();
+        }
     }
 
     /**
@@ -213,14 +230,15 @@ public class StdictDictionaryService implements DictionaryService {
      */
     private void fetchRandomPage(String firstCharText, Map<String, Object> params) {
         try {
-            // 첫 쪽과 따로 저장하므로, 첫 쪽에 이미 있는 글자의 단어(동음이의어)는 뺀다.
+            // 첫 쪽과 따로 저장하므로, 이미 DB에 있는 단어와 글자는 같고 번호가 다른 항목(동음이의어)은 뺀다.
             // 모두 저장하면 봇이 무작위로 고를 때 그 단어가 더 자주 뽑힌다.
-            Set<String> savedNames = wordRepository.findByFirstChar(firstCharText).stream()
-                    .map(Word::getName)
-                    .collect(Collectors.toSet());
+            // 번호까지 같은 항목은 같은 단어라 남긴다. saveIfAbsent가 범주 없이 저장돼 있던 단어의 범주를 채운다.
+            List<Word> saved = wordRepository.findByFirstChar(firstCharText);
+            Set<String> savedNames = saved.stream().map(Word::getName).collect(Collectors.toSet());
+            Set<String> savedCodes = saved.stream().map(Word::getDictionaryCode).collect(Collectors.toSet());
 
             saveIfAbsent(distinctByName(search(params).entries()).stream()
-                    .filter(entry -> !savedNames.contains(entry.name()))
+                    .filter(entry -> savedCodes.contains(entry.dictionaryCode()) || !savedNames.contains(entry.name()))
                     .toList());
         } catch (RuntimeException e) {
             // 사전 호출 실패(503-1)는 search가 원인을 이미 남겼다. 여기서는 무작위 쪽을 못 받았다는 것만 남긴다.

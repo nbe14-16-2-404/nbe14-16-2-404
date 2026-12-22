@@ -512,4 +512,32 @@ public class StdictDictionaryServiceTest {
         assertThat(deferring.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).containsExactly("늑대");
         server.verify();
     }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 뒤에서 받은 무작위 쪽에 범주 없이 저장돼 있던 단어가 있으면 범주를 채운다")
+    void t22() {
+        List<Runnable> queued = new ArrayList<>();
+        StdictDictionaryService deferring = dictionaryDeferringTo(queued);
+        // 범주를 저장하기 전에 쌓인 단어. 무작위 쪽에 같은 번호로 다시 온다.
+        wordRepository.save(new Word("980002", "늑골", "가슴을 구성하는 뼈.", "명사"));
+
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(25, item("980001", "늑대", "명사", "갯과의 포유류.")),
+                        MediaType.APPLICATION_JSON
+                ));
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        searchResult(25, item("980002", "늑골", "명사", "가슴을 구성하는 뼈.")),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        deferring.findNounsStartingWith('늑');
+        queued.forEach(Runnable::run);
+
+        // 이름이 DB에 이미 있어도 번호가 같으면 같은 단어다. 거르지 않고 넘겨야 범주가 채워진다.
+        // (범주를 모르면 쉬움 난이도의 봇이 이 단어를 쉬운 후보로 고르지 못한다)
+        assertThat(wordRepository.findByDictionaryCode("980002")).get().extracting(Word::getCategory).isEqualTo("일반어");
+        server.verify();
+    }
 }

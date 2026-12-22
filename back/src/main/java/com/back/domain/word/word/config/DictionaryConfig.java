@@ -4,7 +4,6 @@ import com.back.domain.word.word.repository.WordRepository;
 import com.back.domain.word.word.service.DictionaryService;
 import com.back.domain.word.word.service.FakeDictionaryService;
 import com.back.domain.word.word.service.StdictDictionaryService;
-import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -15,7 +14,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -34,19 +32,6 @@ public class DictionaryConfig {
     // 한 번의 단어 제출이 응답 전에 사전을 최대 3번 부르므로(단어 확인 1번 + 봇 후보 2글자 × 첫 쪽), 이 값이 곧 요청 하나가 연결을 잡는 시간을 정한다.
     // (무작위 쪽은 응답을 기다리지 않고 뒤에서 받는다. WORD-72)
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(3);
-
-    // 봇 후보의 무작위 쪽을 응답과 상관없이 받는 실행기. 사전 응답을 기다리는 동안 스레드가 노는 작업이라 가상 스레드를 쓴다.
-    // 가상 스레드는 기다리는 동안 OS 스레드를 붙잡지 않아서, 공용 풀(ForkJoinPool.commonPool)처럼 다른 작업을 막지 않는다.
-    // 빈으로 등록하지 않고 여기서만 쓴다. 다른 곳에서 주입받아 섞어 쓰지 않게 하려는 것이다. (DataStoreService와 같은 방식)
-    private final ExecutorService randomPageExecutor = Executors.newVirtualThreadPerTaskExecutor();
-
-    /**
-     * 서버가 내려갈 때 실행기를 닫는다. close는 이미 시작한 무작위 쪽 받기가 끝날 때까지(최대 사전 타임아웃만큼) 기다린다.
-     */
-    @PreDestroy
-    void closeRandomPageExecutor() {
-        randomPageExecutor.close();
-    }
 
     /**
      * 사전 API 키가 비어 있으면 가짜 사전을, 있으면 표준국어대사전 Open API를 부르는 실제 사전을 쓴다.
@@ -78,7 +63,11 @@ public class DictionaryConfig {
 
         // 키 자체는 로그에 남기지 않는다.
         log.info("사전 API 키가 있어 표준국어대사전 Open API(StdictDictionaryService)를 씁니다.");
-        return new StdictDictionaryService(restClient, apiKey, wordRepository, objectMapper, randomPageExecutor);
+        // 봇 후보의 무작위 쪽을 응답과 상관없이 받는 실행기. 사전 응답을 기다리는 동안 스레드가 노는 작업이라 가상 스레드를 쓴다.
+        // 가상 스레드는 기다리는 동안 OS 스레드를 붙잡지 않아서, 공용 풀(ForkJoinPool.commonPool)처럼 다른 작업을 막지 않는다.
+        // 빈으로 등록하지 않고 사전에게만 넘긴다. 다른 곳에서 주입받아 섞어 쓰지 않게 하려는 것이다. 닫는 것도 사전이 한다.
+        return new StdictDictionaryService(restClient, apiKey, wordRepository, objectMapper,
+                Executors.newVirtualThreadPerTaskExecutor());
     }
 
     /**
