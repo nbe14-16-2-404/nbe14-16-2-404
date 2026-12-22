@@ -70,11 +70,10 @@ public class GameAppService {
     @Transactional
     public GameApp create(Member owner, String title, String description, List<String> allowedHosts, Place place) {
         place.normalize();
-        GameApp gameApp = new GameApp(owner, title.strip(), description.strip(), place.dimension);
-        gameApp.modify(gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts));
-        gameAppRepository.save(gameApp);
+        GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
-                gameApp, GameVersion.DRAFT, place.dimension, objectMapper.writeValueAsString(place.parts), place.script));
+                gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
+                place.dimension, objectMapper.writeValueAsString(place.parts), place.script));
         return gameApp;
     }
 
@@ -105,9 +104,10 @@ public class GameAppService {
             throw new ServiceException("400-1", "스크립트는 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
 
         place.normalize();
-        gameApp.modify(title.strip(), description.strip(), cleanHosts(allowedHosts));
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
-        draft.overwriteDraft(place.dimension, objectMapper.writeValueAsString(place.parts), place.script);
+        draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
+                place.dimension, objectMapper.writeValueAsString(place.parts), place.script);
+        gameApp.draftSaved(draft);
 
         return toDraftDto(gameApp, draft);
     }
@@ -123,7 +123,7 @@ public class GameAppService {
         if (scriptError != null)
             throw new ServiceException("400-9", "스크립트 문법 오류가 있어 발행할 수 없습니다: " + scriptError);
 
-        gameVersionRepository.save(draft.copyAs(gameApp.publish(draft.getDimension())));
+        gameVersionRepository.save(draft.copyAs(gameApp.publish(draft)));
         return gameApp;
     }
 
@@ -141,15 +141,21 @@ public class GameAppService {
         return toPlace(findVersion(id, version));
     }
 
+    /** 그 버전의 스크립트가 부를 수 있는 도메인. 방 서버가 {@link #loadPlace}와 같은 version으로 부른다. */
+    @Transactional(readOnly = true)
+    public List<String> findAllowedHosts(long id, int version) {
+        return List.copyOf(findVersion(id, version).getAllowedHosts());
+    }
+
     private GameVersion findVersion(long gameAppId, int version) {
         return gameVersionRepository.findByGameAppIdAndVersion(gameAppId, version).get();
     }
 
     private GameDraftDto toDraftDto(GameApp gameApp, GameVersion draft) {
         return new GameDraftDto(
-                new GameAppDto(gameApp),
+                new GameAppDto(gameApp, draft),
                 toPlace(draft),
-                List.copyOf(gameApp.getAllowedHosts()),
+                List.copyOf(draft.getAllowedHosts()),
                 draft.getSavedAt(),
                 ServerScript.checkSyntax(draft.getScript())
         );
