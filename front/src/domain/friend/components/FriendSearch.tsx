@@ -86,6 +86,8 @@ export default function FriendSearch({
 
   const clear = () => {
     setKw("");
+    // 응답을 기다리는 중에 닫으면 그 응답은 버려져서 "검색 중"을 풀어 줄 곳이 없다. 여기서 직접 푼다.
+    setIsSearching(false);
     setSearchedKw(null);
     setResults(null);
     setErrorMsg("");
