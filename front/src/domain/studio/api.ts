@@ -1,0 +1,56 @@
+// 게임 제작(회원이 만든 게임) API 호출. 화면 컴포넌트는 client를 직접 쓰지 않고 이 함수들만 쓴다.
+// 에디터(public/studio/editor.html)는 React 밖의 정적 파일이라 public/studio/api.js를 따로 쓴다.
+import type { components } from "@/global/backend/apiV1/schema";
+import client from "@/global/backend/client";
+
+type Schemas = components["schemas"];
+
+// 생성된 타입은 모든 필드를 필수로 만들어서, 발행 전에는 publishedAt이 null이라는 것을 모른다. 그래서 여기서 고친다.
+export type GameAppDto = Omit<Schemas["GameAppDto"], "publishedAt"> & {
+  publishedAt: string | null;
+};
+
+export type GameAppPage = {
+  content: GameAppDto[];
+  pageable: Schemas["PageableDto"];
+};
+
+export type Dimension = "2d" | "3d";
+
+export type Result<T> = { ok: true; data: T } | { ok: false; msg: string };
+
+async function call<T>(
+  request: () => Promise<{ data?: { data: unknown }; error?: { msg: string } }>,
+): Promise<Result<T>> {
+  try {
+    const res = await request();
+    if (res.error || !res.data)
+      return { ok: false, msg: res.error?.msg ?? "요청을 처리하지 못했어요." };
+
+    return { ok: true, data: res.data.data as T };
+  } catch {
+    return { ok: false, msg: "서버에 연결할 수 없어요." };
+  }
+}
+
+// GET /api/v1/game-apps/mine
+export function getMyGames(page: number, pageSize: number) {
+  return call<GameAppPage>(() =>
+    client.GET("/api/v1/game-apps/mine", {
+      params: { query: { page, pageSize } },
+    }),
+  );
+}
+
+// POST /api/v1/game-apps
+export function createGame(title: string, dimension: Dimension) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps", {
+      body: { title, description: "", dimension },
+    }),
+  );
+}
+
+// 에디터는 Next.js 화면이 아니라 정적 파일이다. <Link>·router가 아니라 일반 이동(<a>, location)으로 연다.
+export const editorUrl = (gameId: number) =>
+  `/studio/editor.html?game=${gameId}`;
