@@ -16,6 +16,7 @@ const MENUS = [
   { href: "/games", label: "게임", memberOnly: false },
   { href: "/vocabularies", label: "단어장", memberOnly: true },
   { href: "/rankings", label: "랭킹", memberOnly: true },
+  { href: "/studio", label: "만들기", memberOnly: true },
 ];
 
 // 메인 화면(①)

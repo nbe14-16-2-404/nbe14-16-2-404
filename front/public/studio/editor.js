@@ -1,0 +1,467 @@
+// 웹 에디터 (로블록스 Studio 에 해당).
+//
+//  - 가운데: 3D/2D 뷰. 블록 클릭으로 선택, 기즈모(화살표)로 이동·크기 조절
+//  - 왼쪽: 탐색기(블록 목록 + 서버 스크립트), 오른쪽: 속성 패널, 아래: 스크립트 편집기
+//  - 저장 = 초안 저장, 발행 = 초안을 공개 버전으로 복사. 테스트 플레이는 플레이 화면(WORD-86)이 생기면 연결한다
+//
+// 에디터는 렌더링을 engine.js 의 SceneView 와 함께 쓴다. 그래서 에디터에서 보이는 모습 = 플레이 화면 모습.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+
+import * as api from "./api.js";
+import { focusCode, mountCodeEditor } from "./code-editor.js";
+import { SceneView } from "./engine.js";
+
+const $ = (id) => document.getElementById(id);
+
+let view, orbit, gizmo, grid;
+let dimension = "3d";
+let selected = null;
+let gizmoMode = "translate";
+let dirty = false;
+let edits = 0; // 고친 횟수. 저장하는 동안 또 고쳤는지 알아내는 데 쓴다
+
+const round = (v) => Math.round(v * 100) / 100;
+const newId = () =>
+  "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+// ---------------------------------------------------------------- 불러오기
+const loaded = api.hasGameId
+  ? await api.getDraft()
+  : { error: { resultCode: "404-1", msg: "주소에 게임 번호가 없습니다." } };
+if (loaded.error) {
+  $("blocked-msg").textContent = loaded.error.msg;
+  $("blocked-login").hidden = !loaded.error.resultCode.startsWith("401");
+  $("blocked").hidden = false;
+  throw new Error("에디터를 열 수 없음: " + loaded.error.resultCode);
+}
+const { game, place, allowedHosts } = loaded.data;
+dimension = place.dimension;
+$("title").value = game.title;
+$("description").value = game.description || "";
+$("script").value = place.script || "";
+mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
+$("dimension").value = dimension;
+document.title = game.title + " - 에디터";
+
+view = new SceneView($("viewport"), { dimension, background: "#cfd8e3" });
+for (const p of place.parts) upsert(p);
+setupControls();
+renderTree();
+setStatus(
+  game.publishedVersion > 0
+    ? `공개 v${game.publishedVersion}`
+    : "아직 발행 안 됨",
+);
+showScriptError(loaded.data.scriptError);
+
+(function loop() {
+  orbit.update();
+  view.render();
+  requestAnimationFrame(loop);
+})();
+
+// ---------------------------------------------------------------- 장면 / 카메라 / 기즈모
+/** 에디터에서는 완전히 투명한 블록도 흐릿하게 보여서 선택할 수 있게 한다 */
+function upsert(part) {
+  const mesh = view.upsertPart(part);
+  if ((part.transparency || 0) >= 1) {
+    mesh.visible = true;
+    mesh.userData.base.transparent = true;
+    mesh.userData.base.opacity = 0.15;
+  }
+  return mesh;
+}
+
+function setupControls() {
+  const dom = view.renderer.domElement;
+  const is2d = dimension === "2d";
+  if (orbit) orbit.dispose();
+  if (gizmo) {
+    gizmo.detach();
+    view.scene.remove(gizmo.getHelper());
+    gizmo.dispose();
+  }
+  if (grid) view.scene.remove(grid);
+
+  orbit = new OrbitControls(view.camera, dom);
+  if (is2d) {
+    // 2D: 회전 없이 옆에서만. 드래그 = 화면 이동, 휠 = 줌
+    orbit.enableRotate = false;
+    orbit.screenSpacePanning = true;
+    orbit.mouseButtons = {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+    view.ortho.position.set(0, 5, 100);
+    orbit.target.set(0, 5, 0);
+  } else {
+    // 3D: 왼쪽 드래그 = 회전, 오른쪽 드래그 = 이동, 휠 = 줌
+    view.persp.position.set(30, 30, 40);
+    orbit.target.set(0, 0, -10);
+  }
+
+  gizmo = new TransformControls(view.camera, dom);
+  gizmo.setTranslationSnap(0.5);
+  gizmo.setScaleSnap(0.5);
+  gizmo.setMode(gizmoMode);
+  gizmo.showZ = !is2d;
+  gizmo.addEventListener("dragging-changed", (e) => {
+    orbit.enabled = !e.value;
+  });
+  gizmo.addEventListener("objectChange", onGizmoChange);
+  view.scene.add(gizmo.getHelper());
+
+  grid = new THREE.GridHelper(200, 100, "#7f8c8d", "#b2bec3");
+  if (is2d) grid.rotation.x = Math.PI / 2;
+  view.scene.add(grid);
+
+  if (selected && view.meshes.has(selected))
+    gizmo.attach(view.meshes.get(selected));
+}
+
+/** 기즈모로 끌 때: 메시의 위치·크기(scale)를 블록 데이터에 반영 */
+function onGizmoChange() {
+  const part = view.parts.get(selected);
+  const mesh = view.meshes.get(selected);
+  if (!part || !mesh) return;
+  part.position = mesh.position.toArray().map(round);
+  part.size = mesh.scale
+    .toArray()
+    .map((v) => Math.max(0.5, round(Math.abs(v))));
+  if (dimension === "2d") part.position[2] = 0;
+  upsert(part);
+  fillProps(part);
+  markDirty();
+}
+
+// 클릭으로 선택 (드래그로 카메라를 돌린 경우는 제외)
+let downAt = null;
+view.renderer.domElement.addEventListener("pointerdown", (e) => {
+  downAt = [e.clientX, e.clientY];
+});
+view.renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4)
+    return;
+  if (gizmo.dragging || gizmo.axis) return; // 기즈모 손잡이를 누른 것
+  const rect = view.renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, view.camera);
+  const hit = ray.intersectObjects([...view.meshes.values()], false)[0];
+  select(hit ? hit.object.userData.partId : null);
+});
+
+// ---------------------------------------------------------------- 선택 / 탐색기 / 속성
+function select(id) {
+  selected = id;
+  if (id && view.meshes.has(id)) gizmo.attach(view.meshes.get(id));
+  else gizmo.detach();
+  const part = id && view.parts.get(id);
+  $("props").hidden = !part;
+  $("props-empty").hidden = !!part;
+  if (part) fillProps(part);
+  renderTree();
+}
+
+function renderTree() {
+  const ul = $("tree");
+  ul.replaceChildren();
+  for (const part of view.parts.values()) {
+    const li = document.createElement("li");
+    li.className = "tree-item" + (part.id === selected ? " selected" : "");
+    li.textContent = (part.kind === "Spawn" ? "🚩 " : "🟫 ") + part.name;
+    li.onclick = () => select(part.id);
+    ul.appendChild(li);
+  }
+}
+
+const form = $("props");
+function fillProps(p) {
+  form.name.value = p.name;
+  form.kind.value = p.kind || "Part";
+  ["px", "py", "pz"].forEach((k, i) => {
+    form[k].value = p.position[i];
+  });
+  ["sx", "sy", "sz"].forEach((k, i) => {
+    form[k].value = p.size[i];
+  });
+  form.color.value = p.color;
+  form.transparency.value = p.transparency || 0;
+  form.canCollide.checked = p.canCollide !== false;
+  form.text.value = p.text || "";
+  form.pz.disabled = dimension === "2d";
+}
+
+form.addEventListener("input", () => {
+  const p = view.parts.get(selected);
+  if (!p) return;
+  const num = (v, fallback) =>
+    Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
+  p.name = form.name.value || "Part";
+  p.kind = form.kind.value;
+  p.position = ["px", "py", "pz"].map((k, i) =>
+    num(form[k].value, p.position[i]),
+  );
+  p.size = ["sx", "sy", "sz"].map((k, i) =>
+    Math.max(0.1, num(form[k].value, p.size[i])),
+  );
+  p.color = form.color.value;
+  p.transparency = Math.min(1, Math.max(0, num(form.transparency.value, 0)));
+  p.canCollide = form.canCollide.checked;
+  p.text = form.text.value;
+  if (dimension === "2d") p.position[2] = 0;
+  upsert(p);
+  renderTree();
+  markDirty();
+});
+form.addEventListener("submit", (e) => e.preventDefault());
+
+// ---------------------------------------------------------------- 툴바
+function addPart(kind) {
+  const t = orbit.target;
+  const is2d = dimension === "2d";
+  const part = {
+    id: newId(),
+    name: kind === "Spawn" ? "SpawnLocation" : "Part",
+    kind,
+    position: is2d
+      ? [Math.round(t.x), Math.round(t.y), 0]
+      : [Math.round(t.x), 0.5, Math.round(t.z)],
+    size: kind === "Spawn" ? [6, 0.5, is2d ? 4 : 6] : [4, 1, is2d ? 6 : 4],
+    color: kind === "Spawn" ? "#dfe6e9" : "#a3a3a3",
+    transparency: 0,
+    canCollide: true,
+  };
+  upsert(part);
+  select(part.id);
+  markDirty();
+}
+
+function duplicate() {
+  const src = view.parts.get(selected);
+  if (!src) return;
+  const copy = structuredClone(src);
+  copy.id = newId();
+  copy.position[0] += src.size[0] + 1;
+  upsert(copy);
+  select(copy.id);
+  markDirty();
+}
+
+function remove() {
+  if (!selected) return;
+  view.removePart(selected);
+  select(null);
+  markDirty();
+}
+
+function setMode(mode) {
+  gizmoMode = mode;
+  gizmo.setMode(mode);
+  $("mode-move").classList.toggle("on", mode === "translate");
+  $("mode-scale").classList.toggle("on", mode === "scale");
+}
+
+$("add-part").onclick = () => addPart("Part");
+$("add-spawn").onclick = () => addPart("Spawn");
+$("dup").onclick = duplicate;
+$("del").onclick = remove;
+$("mode-move").onclick = () => setMode("translate");
+$("mode-scale").onclick = () => setMode("scale");
+$("tree-script").onclick = focusCode;
+
+$("dimension").onchange = (e) => {
+  const next = e.target.value;
+  if (
+    next === "2d" &&
+    !confirm(
+      "2D 모드로 바꾸면 모든 블록이 z=0 평면으로 옮겨집니다.\n" +
+        "3D로 다시 바꿔도 원래 z 위치는 돌아오지 않습니다. (저장하기 전이면 새로고침해서 마지막 저장 상태로 되돌릴 수 있어요)\n" +
+        "계속할까요?",
+    )
+  ) {
+    e.target.value = dimension;
+    return;
+  }
+  dimension = next;
+  if (dimension === "2d")
+    for (const p of view.parts.values()) {
+      p.position[2] = 0;
+      upsert(p);
+    }
+  view.setDimension(dimension);
+  setupControls();
+  if (selected) fillProps(view.parts.get(selected));
+  markDirty();
+};
+
+for (const id of ["title", "description", "script", "hosts"])
+  $(id).addEventListener("input", markDirty);
+
+// ---------------------------------------------------------------- 게임 설정: 허용 도메인 + 비밀키
+$("hosts").value = allowedHosts.join("\n");
+
+function renderSecrets(names) {
+  const ul = $("secret-list");
+  ul.replaceChildren();
+  if (!names.length)
+    ul.innerHTML = '<li class="muted small">등록된 비밀키 없음</li>';
+  for (const name of names) {
+    const li = document.createElement("li");
+    li.innerHTML = `<code></code> <span class="muted small">설정됨</span> <button class="btn small" type="button">삭제</button>`;
+    li.querySelector("code").textContent = name;
+    li.querySelector("button").onclick = async () => {
+      if (!confirm(`비밀키 ${name} 을(를) 삭제할까요?`)) return;
+      const r = await api.deleteSecret(name);
+      if (r.error) alert("삭제 실패: " + r.error.msg);
+      else renderSecrets(r.data);
+    };
+    ul.appendChild(li);
+  }
+}
+api.getSecrets().then((r) => {
+  if (r.error) $("secret-list").textContent = r.error.msg;
+  else renderSecrets(r.data);
+});
+
+$("secret-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const r = await api.putSecret(f.secretName.value.trim(), f.secretValue.value);
+  if (r.error) {
+    alert("저장 실패: " + r.error.msg);
+    return;
+  }
+  f.secretValue.value = "";
+  renderSecrets(r.data);
+  // 맵이 아직 저장 안 됐으면 그 표시를 덮지 않는다
+  if (!dirty) setStatus("비밀키 저장됨 (새로 열리는 방부터 적용)", "ok");
+};
+
+// 기본 입력칸(Monaco 를 못 불러왔을 때): Tab 은 들여쓰기
+$("script").addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return;
+  e.preventDefault();
+  const ta = e.target;
+  const s = ta.selectionStart;
+  ta.setRangeText("  ", s, ta.selectionEnd, "end");
+  markDirty();
+});
+
+addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(
+    document.activeElement.tagName,
+  );
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+    e.preventDefault();
+    save();
+    return;
+  }
+  if (typing) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === "d") {
+    e.preventDefault();
+    duplicate();
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    // 되돌리기가 없으니, 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
+    if (document.activeElement === document.body) remove();
+  } else if (e.key === "1") setMode("translate");
+  else if (e.key === "2") setMode("scale");
+});
+
+addEventListener("beforeunload", (e) => {
+  if (dirty) e.preventDefault();
+});
+
+// ---------------------------------------------------------------- 저장 / 테스트 / 발행
+function markDirty() {
+  dirty = true;
+  edits++;
+  setStatus("저장 안 됨");
+}
+
+function setStatus(text, cls = "") {
+  $("status").textContent = $("status").title = text; // 길면 잘려 보이니 마우스를 올리면 전체가 보이게
+  $("status").className = "status " + cls;
+}
+
+function showScriptError(message) {
+  $("script-error").textContent = $("script-error").title = message
+    ? "문법 오류: " + message
+    : "";
+}
+
+/** @returns 저장한 초안. 실패하면 null */
+async function save() {
+  if (!$("title").value.trim()) {
+    setStatus("게임 이름을 입력해 주세요", "error");
+    $("title").focus();
+    return null;
+  }
+  const savedEdits = edits;
+  const body = {
+    title: $("title").value,
+    description: $("description").value,
+    place: {
+      dimension,
+      parts: [...view.parts.values()],
+      script: $("script").value,
+    },
+    allowedHosts: $("hosts")
+      .value.split("\n")
+      .map((h) => h.trim())
+      .filter(Boolean),
+  };
+  const r = await api.saveDraft(body);
+  if (r.error) {
+    setStatus("저장 실패: " + r.error.msg, "error");
+    return null;
+  }
+  const { scriptError } = r.data;
+  showScriptError(scriptError);
+  if (edits !== savedEdits) {
+    // 저장하는 동안 또 고쳤다. 그 부분은 아직 저장되지 않았다
+    setStatus("저장 안 됨");
+    return r.data;
+  }
+  dirty = false;
+  setStatus(
+    scriptError ? "저장됨 (스크립트 오류 있음)" : "저장됨",
+    scriptError ? "error" : "ok",
+  );
+  return r.data;
+}
+
+$("save").onclick = save;
+
+$("publish").onclick = async () => {
+  $("publish").disabled = true; // 두 번 눌러 버전이 두 개 생기지 않게
+  await saveAndPublish();
+  $("publish").disabled = false;
+};
+
+async function saveAndPublish() {
+  const draft = await save();
+  if (!draft) return;
+  if (draft.scriptError) {
+    alert(
+      "스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + draft.scriptError,
+    );
+    return;
+  }
+  const r = await api.publish();
+  if (r.error) {
+    setStatus("발행 실패: " + r.error.msg, "error");
+    return;
+  }
+  setStatus(
+    `v${r.data.publishedVersion} 발행됨` +
+      (dirty ? " (이후 고친 내용은 저장 안 됨)" : ""),
+    "ok",
+  );
+}
