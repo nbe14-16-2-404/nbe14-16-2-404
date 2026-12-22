@@ -55,13 +55,15 @@
 
 | 순서 | 파일 (`front/public/studio/`) | 볼 것 |
 |---|---|---|
-| 1 | `editor.html` | 화면 틀. Three.js는 CDN에서 받는다 |
+| 1 | `editor.html` | 화면 틀. Three.js는 `lib/`에서 받는다(아래 설명) |
 | 2 | `api.js` | 백엔드 호출. 응답(`RsData`)을 벗겨 `data` 또는 `error`로 돌려준다 |
 | 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
 | 4 | `engine.js` | 블록을 그리는 부분. 플레이 화면도 함께 쓸 예정이다 |
 | 5 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
+
+**외부 라이브러리는 CDN이 아니라 우리 주소에서 준다.** 로그인 쿠키와 비밀키를 다루는 페이지이기 때문입니다. `three`와 `monaco-editor`를 npm 패키지로 받아 두고, `pnpm dev`·`pnpm build`가 먼저 `front/scripts/copy-studio-libs.mjs`를 돌려 `public/studio/lib/`로 복사합니다(커밋하지 않는 폴더). three의 다른 파일이 더 필요하면 그 스크립트의 목록에 추가합니다.
 
 **주인 확인은 서버가 한다.** 에디터는 초안을 불러올 때 401-1(로그인 필요)이나 403-3(주인 아님)을 받으면 안내만 보여 줍니다.
 
