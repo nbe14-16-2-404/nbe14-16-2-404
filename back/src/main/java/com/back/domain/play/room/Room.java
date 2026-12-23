@@ -417,6 +417,11 @@ public class Room implements HostApi.Target {
         }
         broadcast(msg);
 
+        for (PlayerState p : players.values()) {
+            if (p.newMovement == null) continue;
+            send(p, p.newMovement);
+            p.newMovement = null;
+        }
         if (statsDirty) {
             statsDirty = false;
             ObjectNode stats = mapper.createObjectNode();
@@ -528,6 +533,13 @@ public class Room implements HostApi.Target {
     public void respawn(String playerId) {
         PlayerState p = players.get(playerId);
         if (p != null) teleport(p, spawnPosition());
+    }
+
+    /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
+    @Override
+    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
+        PlayerState p = players.get(playerId);
+        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower);
     }
 
     @Override
@@ -850,6 +862,8 @@ public class Room implements HostApi.Target {
         /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
         final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
         long lastChatAt;
+        /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
+        ObjectNode newMovement;
         Set<String> touching = new HashSet<>();
         Map<String, JsonNode> stats = new LinkedHashMap<>();
         /** 가진 이 게임 상품의 코드 */

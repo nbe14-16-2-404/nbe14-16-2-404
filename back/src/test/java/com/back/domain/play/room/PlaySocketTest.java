@@ -914,6 +914,43 @@ class PlaySocketTest {
                 .map(DataStoreEntry::getKey).collect(Collectors.toSet());
     }
 
+    @Test
+    @DisplayName("속도 바꾸기: 그 플레이어에게만 마지막 값을 한 번 보내고, 가장 빠르게 걷고 뛰어도 서버가 되돌리지 않는다")
+    void movement() throws Exception {
+        long id = publishScript("""
+                players.onChat((player) => {
+                  player.walkSpeed = 10;
+                  player.walkSpeed = 50;
+                  player.jumpPower = 60;
+                  players.all().find((other) => other !== player).message('확인');
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        JsonNode init = a.next("init");
+        b.next("init");
+
+        a.send(Map.of("t", "chat", "text", "빠르게"));
+        JsonNode movement = a.next("movement");
+        assertThat(movement.path("walkSpeed").asDouble()).isEqualTo(50);
+        assertThat(movement.path("jumpPower").asDouble()).isEqualTo(60);
+
+        // 화면처럼 0.05초마다 위치를 보낸다. 텔레포트가 오지 않으면 받아들인 것이다
+        double[] pos = {0, 0, 0};
+        for (JsonNode player : init.path("players"))
+            if (player.path("id").asString().equals(init.path("you").asString()))
+                for (int i = 0; i < 3; i++) pos[i] = player.path("p").get(i).asDouble();
+        for (int i = 0; i < 12; i++) {
+            Thread.sleep(50);
+            pos[0] += 50 * 0.05;
+            pos[1] += 60 * 0.05;
+            a.send(Map.of("t", "pos", "n", init.path("n").asInt(), "p", pos, "r", 0));
+        }
+        Thread.sleep(150);
+        assertThat(a.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("teleport", "movement");
+        assertThat(b.messages).extracting(m -> m.path("t").asString()).contains("msg").doesNotContain("movement");
+    }
+
     long publishScript(String script) {
         Place place = Place.template("3d");
         place.script = script;
@@ -1613,7 +1650,7 @@ class PlaySocketTest {
             send(Map.of("t", "chat", "text", text));
         }
 
-        void send(Map<String, String> message) throws Exception {
+        void send(Map<String, ?> message) throws Exception {
             session.sendMessage(new TextMessage(mapper.writeValueAsString(message)));
         }
 

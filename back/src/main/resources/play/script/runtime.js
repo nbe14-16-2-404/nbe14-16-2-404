@@ -13,6 +13,7 @@
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
+//  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
 //  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
@@ -205,6 +206,18 @@
   const pendingSaves = new Map(); // 단어장 저장 id -> resolve
   let nextSave = 1;
   const playerOwned = new Map(); // id -> 가진 상품 코드 Set
+  const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
+  // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
+  const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
+  // 가장 큰 값. 가장 빠르게 걸으며 뛰어도 Room.MAX_SPEED 를 넘지 않아야 서버가 되돌리지 않는다
+  const MAX_MOVE = Object.freeze({ walkSpeed: 50, jumpPower: 60 });
+  const setMove = (id, key, value) => {
+    if (typeof value !== 'number' || !(value >= 0 && value <= MAX_MOVE[key])) throw new TypeError(key + ' 는 0~' + MAX_MOVE[key] + ' 숫자여야 합니다');
+    const move = playerMoves.get(id);
+    if (!move) return; // 이미 나간 플레이어
+    move[key] = value;
+    host.setMovement(id, move.walkSpeed, move.jumpPower);
+  };
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
   class Player {
@@ -219,6 +232,11 @@
       if (!isVec(position)) throw new TypeError('position 은 [x, y, z] 숫자 배열이어야 합니다');
       host.teleportPlayer(this.id, toJson(position));
     }
+    /** 걷는 속도(1초에 가는 거리)와 뛰어오르는 힘. 0이면 움직이지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
+    get walkSpeed() { return (playerMoves.get(this.id) || DEFAULT_MOVE).walkSpeed; }
+    set walkSpeed(value) { setMove(this.id, 'walkSpeed', value); }
+    get jumpPower() { return (playerMoves.get(this.id) || DEFAULT_MOVE).jumpPower; }
+    set jumpPower(value) { setMove(this.id, 'jumpPower', value); }
     /** 이 플레이어 화면에만 메시지 */
     message(text) { host.message(this.id, String(text)); }
     /** 순위표(리더보드)에 보이는 값 */
@@ -418,6 +436,7 @@
         const p = new Player(e.id, e.name);
         playerObjs.set(e.id, p);
         playerStats.set(e.id, {});
+        playerMoves.set(e.id, { ...DEFAULT_MOVE });
         playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
@@ -428,6 +447,7 @@
         for (const fn of leaveHandlers.slice()) safeCall(fn, p);
         playerObjs.delete(e.id);
         playerStats.delete(e.id);
+        playerMoves.delete(e.id);
         playerOwned.delete(e.id);
         break;
       }

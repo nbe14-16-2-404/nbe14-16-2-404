@@ -9,6 +9,7 @@ import * as THREE from "three";
 /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 서버 Room.PLAYER_HALF 와 같아야 한다 */
 export const PLAYER_HALF = [1, 2, 1];
 export const GRAVITY = 60;
+// 처음 속도와 뛰는 힘. 서버 runtime.js 의 DEFAULT_MOVE 와 같아야 한다. 스크립트가 플레이어마다 바꿀 수 있다
 export const WALK_SPEED = 16;
 export const JUMP_SPEED = 22;
 

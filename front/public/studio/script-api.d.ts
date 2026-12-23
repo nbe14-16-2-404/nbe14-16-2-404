@@ -50,6 +50,10 @@ interface Player {
   respawn(): void;
   /** 원하는 위치로 순간이동 */
   teleport(position: Vec3): void;
+  /** 걷는 속도. 0~50, 처음 값은 16. 0이면 걷지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
+  walkSpeed: number;
+  /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
+  jumpPower: number;
   /** 이 플레이어 화면에만 메시지를 보여 준다 */
   message(text: any): void;
   /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */

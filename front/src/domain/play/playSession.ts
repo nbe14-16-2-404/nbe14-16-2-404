@@ -35,6 +35,8 @@ type Me = {
   vel: Vec3;
   n: number;
   grounded: boolean;
+  walkSpeed: number;
+  jumpPower: number;
   yaw: number;
   avatar: THREE.Group;
 };
@@ -139,6 +141,11 @@ export function startPlaySession(
         me.pos = [...m.p];
         me.vel = [0, 0, 0];
         me.n = m.n;
+        return;
+      case "movement":
+        if (!me) return;
+        me.walkSpeed = m.walkSpeed;
+        me.jumpPower = m.jumpPower;
     }
   }
 
@@ -165,6 +172,8 @@ export function startPlaySession(
         vel: [0, 0, 0],
         n: m.n,
         grounded: false,
+        walkSpeed: WALK_SPEED,
+        jumpPower: JUMP_SPEED,
         yaw: 0,
         avatar: createAvatar(p.name, p.color),
       };
@@ -292,10 +301,10 @@ export function startPlaySession(
         iz /= len;
       }
     }
-    me.vel[0] = ix * WALK_SPEED;
-    me.vel[2] = iz * WALK_SPEED;
+    me.vel[0] = ix * me.walkSpeed;
+    me.vel[2] = iz * me.walkSpeed;
     if (ix !== 0 || iz !== 0) me.yaw = Math.atan2(-ix, -iz);
-    if (keys.has("Space") && me.grounded) me.vel[1] = JUMP_SPEED;
+    if (keys.has("Space") && me.grounded) me.vel[1] = me.jumpPower;
     me.vel[1] = Math.max(-80, me.vel[1] - GRAVITY * dt);
 
     me.grounded = moveAndCollide(

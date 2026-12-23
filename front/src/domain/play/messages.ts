@@ -53,6 +53,8 @@ export type ServerMessage =
   | { t: "join"; player: RoomPlayer }
   | { t: "leave"; id: string }
   | { t: "teleport"; p: Vec3; n: number }
+  /** 스크립트가 내 걷는 속도나 뛰는 힘을 바꿨다 */
+  | { t: "movement"; walkSpeed: number; jumpPower: number }
   | { t: "msg"; text: string }
   /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
   | ({ t: "purchase" } & PurchaseOffer)
