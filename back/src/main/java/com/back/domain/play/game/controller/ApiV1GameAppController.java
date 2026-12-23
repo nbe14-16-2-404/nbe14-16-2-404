@@ -4,6 +4,7 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.play.game.dto.GameAppDto;
 import com.back.domain.play.game.dto.GameDraftDto;
 import com.back.domain.play.game.dto.GameTemplateDto;
+import com.back.domain.play.game.dto.GameVersionDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.sample.GameSampleService;
@@ -110,6 +111,18 @@ public class ApiV1GameAppController {
     @Operation(summary = "초안 조회 (에디터)", description = "맵·스크립트·허용 도메인. 주인이 아니면 403-3")
     public RsData<GameDraftDto> getDraft(@PathVariable long id) {
         return new RsData<>("200-1", "초안입니다.", gameAppService.findDraft(rq.getActor(), id));
+    }
+
+    @GetMapping("/{id}/versions")
+    @Operation(summary = "발행한 버전 목록 (에디터)", description = "최근 발행한 것부터 50개까지. 주인이 아니면 403-3")
+    public RsData<List<GameVersionDto>> getVersions(@PathVariable long id) {
+        return new RsData<>("200-1", "발행한 버전 목록입니다.", gameAppService.findPublishedVersions(rq.getActor(), id));
+    }
+
+    @GetMapping("/{id}/versions/{version}")
+    @Operation(summary = "발행한 버전 내용 (에디터)", description = "초안 조회와 같은 모양. 없는 버전이면 404-1, 주인이 아니면 403-3")
+    public RsData<GameDraftDto> getVersion(@PathVariable long id, @PathVariable int version) {
+        return new RsData<>("200-1", "버전 %d입니다.".formatted(version), gameAppService.findPublishedVersion(rq.getActor(), id, version));
     }
 
     public record GameDraftSaveReqBody(

@@ -3,6 +3,7 @@ package com.back.domain.play.game.service;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.play.game.dto.GameAppDto;
 import com.back.domain.play.game.dto.GameDraftDto;
+import com.back.domain.play.game.dto.GameVersionDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.entity.GameAppStatus;
 import com.back.domain.play.game.entity.GameVersion;
@@ -18,6 +19,7 @@ import com.back.domain.play.script.ServerScript;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -32,6 +34,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Set;
 
 /** 게임 만들기 → 초안 저장 → 발행. 없는 게임은 모두 404-1, 주인이 아니면 403-3. */
@@ -39,6 +42,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class GameAppService {
     static final int MAX_ALLOWED_HOSTS = 10;
+    static final int MAX_LISTED_VERSIONS = 50;
 
     private final GameAppRepository gameAppRepository;
     private final GameVersionRepository gameVersionRepository;
@@ -98,6 +102,22 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.findById(id).get();
         gameApp.checkOwner(actor);
         return toDraftDto(gameApp, findVersion(id, GameVersion.DRAFT));
+    }
+
+    /** 주인이 발행한 버전들. 최근 {@value #MAX_LISTED_VERSIONS}개까지 */
+    @Transactional(readOnly = true)
+    public List<GameVersionDto> findPublishedVersions(Member actor, long id) {
+        gameAppRepository.findById(id).get().checkOwner(actor);
+        return gameVersionRepository.findPublished(id, Limit.of(MAX_LISTED_VERSIONS));
+    }
+
+    /** 주인이 발행한 버전 하나의 내용. 없는 버전이면 NoSuchElementException. 초안(0)은 findDraft로 본다 */
+    @Transactional(readOnly = true)
+    public GameDraftDto findPublishedVersion(Member actor, long id, int version) {
+        GameApp gameApp = gameAppRepository.findById(id).get();
+        gameApp.checkOwner(actor);
+        if (version == GameVersion.DRAFT) throw new NoSuchElementException();
+        return toDraftDto(gameApp, findVersion(id, version));
     }
 
     /** 스크립트에 문법 오류가 있어도 저장은 하고, 오류를 함께 돌려준다. (쓰던 코드를 잃지 않게) */
