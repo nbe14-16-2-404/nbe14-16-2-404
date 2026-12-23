@@ -41,6 +41,8 @@ export class SceneView {
     this.parts = new Map();
     /** id -> Mesh */
     this.meshes = new Map();
+    /** 지금 쓰고 있는 글자 그림의 픽셀 수 합 */
+    this.textPixels = 0;
 
     this.setDimension(dimension);
     // 화면 크기가 바뀌면 다시 맞춘다. dispose()에서 해제하려고 들고 있는다.
@@ -121,25 +123,45 @@ export class SceneView {
     if (mesh.userData.textKey === key) return;
     mesh.userData.textKey = key;
     const base = mesh.userData.base;
-    if (mesh.userData.textMat) {
-      mesh.userData.textMat.map.dispose();
-      mesh.userData.textMat.dispose();
-      mesh.userData.textMat = null;
-    }
+    this.removeText(mesh);
     if (!text) {
       mesh.material = base;
+      mesh.userData.textScale = null;
       return;
     }
+    // 전광판은 글자가 자주 바뀐다. 바뀔 때마다 흐려지지 않게, 블록 크기가 그대로면 처음 정한 해상도를 계속 쓴다
+    const sizeKey = `${part.size[0]}|${part.size[1]}`;
+    if (!mesh.userData.textScale || mesh.userData.textSizeKey !== sizeKey) {
+      mesh.userData.textScale = textScale(this.textPixels);
+      mesh.userData.textSizeKey = sizeKey;
+    }
     const tm = new THREE.MeshStandardMaterial({
-      map: makeTextTexture(text, part.color, part.size[0], part.size[1]),
+      map: makeTextTexture(
+        text,
+        part.color,
+        part.size[0],
+        part.size[1],
+        mesh.userData.textScale,
+      ),
       roughness: 0.8,
       transparent: base.transparent,
       opacity: base.opacity,
       depthWrite: base.depthWrite,
     });
     mesh.userData.textMat = tm;
+    this.textPixels += pixelsOf(tm.map);
     // BoxGeometry 면 순서: +x, -x, +y, -y, +z, -z
     mesh.material = [base, base, base, base, tm, tm];
+  }
+
+  /** 블록의 글자 그림을 지우고, 쓰던 만큼 textPixels 에서 뺀다 */
+  removeText(mesh) {
+    const tm = mesh.userData.textMat;
+    if (!tm) return;
+    this.textPixels -= pixelsOf(tm.map);
+    tm.map.dispose();
+    tm.dispose();
+    mesh.userData.textMat = null;
   }
 
   removePart(id) {
@@ -147,10 +169,7 @@ export class SceneView {
     if (mesh) {
       this.scene.remove(mesh);
       mesh.userData.base.dispose();
-      if (mesh.userData.textMat) {
-        mesh.userData.textMat.map.dispose();
-        mesh.userData.textMat.dispose();
-      }
+      this.removeText(mesh);
     }
     this.meshes.delete(id);
     this.parts.delete(id);
@@ -256,26 +275,46 @@ function makeLabel(text) {
   return sprite;
 }
 
+// 글자 그림은 블록마다 하나씩이라, 글자 블록이 수백 개면 브라우저가 메모리를 GB 단위로 쓴다.
+// 그래서 지금까지 만든 그림의 픽셀 수가 이 값을 넘으면, 그다음 그림부터 해상도를 낮춘다.
+const FULL_TEXT_PIXELS = 16 * 1024 * 1024; // 512x512 그림 64개
+const HALF_TEXT_PIXELS = 24 * 1024 * 1024;
+
+/** 새로 만들 글자 그림의 해상도 배율 */
+function textScale(usedPixels) {
+  if (usedPixels < FULL_TEXT_PIXELS) return 1;
+  return usedPixels < HALF_TEXT_PIXELS ? 1 / 2 : 1 / 4;
+}
+
+function pixelsOf(texture) {
+  return texture.image.width * texture.image.height;
+}
+
 /** 블록 면 비율에 맞춘 캔버스에 글자를 가운데 정렬로 그린다. 배경은 블록 색, 글자색은 밝기에 따라 흑/백 */
-function makeTextTexture(text, bg, w, h) {
+function makeTextTexture(text, bg, w, h, scale) {
   const W = 512;
   const H = Math.max(48, Math.min(1024, Math.round((W * h) / w)));
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = W * scale;
+  canvas.height = Math.round(H * scale);
   const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
   const c = new THREE.Color(bg);
   ctx.fillStyle =
     0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.55 ? "#111111" : "#ffffff";
   const lines = text.split("\n");
-  let size = Math.floor(H / (lines.length * 1.3));
-  const fits = () => {
-    ctx.font = `bold ${size}px -apple-system, "Apple SD Gothic Neo", sans-serif`;
-    return lines.every((l) => ctx.measureText(l).width <= W * 0.92);
-  };
-  while (size > 10 && !fits()) size -= 2;
+  const font = (px) =>
+    `bold ${px}px -apple-system, "Apple SD Gothic Neo", sans-serif`;
+  // 글자 폭은 크기에 비례하므로 한 번만 재서 계산한다. 크기를 바꿔 가며 재면 블록이 많을 때 몇십 초가 걸린다
+  ctx.font = font(100);
+  const widest = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
+  const byHeight = H / (lines.length * 1.3);
+  // 폭에 맞추느라 10px보다 작아지지는 않게 한다. 줄이 많을 때는 더 작아져도 모두 넣는다
+  const byWidth = Math.max(10, (100 * W * 0.92) / widest);
+  const size = Math.floor(Math.min(byHeight, byWidth));
+  ctx.font = font(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const lineH = size * 1.25;
