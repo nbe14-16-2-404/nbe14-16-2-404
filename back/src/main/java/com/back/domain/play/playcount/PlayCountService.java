@@ -28,7 +28,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class PlayCountService {
-    /** 마지막 입장에서 이만큼 지나지 않은 재입장(새로고침, 끊겼다 다시 연결)은 새 플레이로 세지 않는다 */
+    /**
+     * 방에서 나간 지 이만큼 지나지 않은 재입장(새로고침, 끊겼다 다시 연결)은 새 플레이로 세지 않는다.
+     * 신호 없이 끊긴 사람이 서버가 알아채기 전에 돌아오면 나간 때를 아직 몰라 마지막 입장부터 잰다. 드물어서 그대로 둔다.
+     */
     static final Duration REENTRY_WINDOW = Duration.ofMinutes(10);
     /** 서버를 내릴 때 밀린 기록을 기다리는 시간. DB가 느려도 종료가 오래 걸리지 않게 한다 */
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(5);
@@ -45,10 +48,20 @@ public class PlayCountService {
     /** 회원이 발행본 방에 들어왔을 때 부른다. DB를 기다리지 않고, 예외도 던지지 않는다. */
     public void record(long gameAppId, long memberId) {
         LocalDateTime playedAt = LocalDateTime.now();
+        execute(gameAppId, () -> write(gameAppId, memberId, playedAt));
+    }
+
+    /** 회원이 발행본 방에서 나갔을 때 부른다. {@link #record}와 같이 기다리지 않고, 예외도 던지지 않는다. */
+    public void recordLeave(long gameAppId, long memberId) {
+        LocalDateTime leftAt = LocalDateTime.now();
+        execute(gameAppId, () -> gamePlayRepository.recordLeave(gameAppId, memberId, leftAt));
+    }
+
+    private void execute(long gameAppId, Runnable write) {
         try {
             executor.execute(() -> {
                 try {
-                    write(gameAppId, memberId, playedAt);
+                    write.run();
                 } catch (RuntimeException e) {
                     log.warn("게임 {}의 플레이 기록을 저장하지 못해 버립니다.", gameAppId, e);
                 }

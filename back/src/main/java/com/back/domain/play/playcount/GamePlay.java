@@ -31,7 +31,7 @@ public class GamePlay extends BaseEntity {
     @Column(nullable = false)
     private long playCount;
 
-    /** 마지막으로 들어온 시각. 횟수에 넣지 않은 재입장도 포함한다 */
+    /** 마지막으로 방에 있던 시각. 들어올 때와 나갈 때 바꾼다. 횟수에 넣지 않은 재입장도 포함한다 */
     @Column(nullable = false)
     private LocalDateTime lastPlayedAt;
 

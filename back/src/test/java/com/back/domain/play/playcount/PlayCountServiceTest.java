@@ -80,6 +80,25 @@ class PlayCountServiceTest {
     }
 
     @Test
+    @DisplayName("10분 넘게 플레이하다 새로고침하면 세지 않고, 나간 지 10분이 지나면 센다")
+    void reentryAfterLongPlay() {
+        LocalDateTime leftAt = START.plusMinutes(30);
+        playCountService.write(gameId, playerId, START);
+        gamePlayRepository.recordLeave(gameId, playerId, leftAt);
+
+        playCountService.write(gameId, playerId, leftAt.plusSeconds(1));
+        assertThat(count().plays()).isEqualTo(1);
+
+        // 다른 탭이 먼저 기록한 뒤의 시각을 늦게 온 퇴장이 되돌리지 않는다
+        gamePlayRepository.recordLeave(gameId, playerId, START);
+        playCountService.write(gameId, playerId, leftAt.plus(PlayCountService.REENTRY_WINDOW));
+        assertThat(count().plays()).isEqualTo(1);
+
+        playCountService.write(gameId, playerId, leftAt.plus(PlayCountService.REENTRY_WINDOW.multipliedBy(2)));
+        assertThat(count()).isEqualTo(new PlayCount(gameId, 2, 1));
+    }
+
+    @Test
     @DisplayName("같은 회원이 동시에 여러 번 들어와도 한 번만 센다. 처음 들어올 때도, 나중에 다시 들어올 때도 같다")
     void concurrentEntries() throws Exception {
         writeAtOnce(START);

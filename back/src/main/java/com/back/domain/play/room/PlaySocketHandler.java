@@ -41,6 +41,8 @@ public class PlaySocketHandler extends TextWebSocketHandler {
     static final CloseStatus ROOM_FULL = CloseStatus.BAD_DATA.withReason("방이 꽉 찼습니다");
 
     private static final String ROOM = "room";
+    /** 플레이 횟수를 세는 연결(발행본)에만 넣는 입장권 */
+    private static final String COUNTED_TICKET = "countedTicket";
 
     private final RoomManager rooms;
     private final PlayTicketService tickets;
@@ -93,7 +95,10 @@ public class PlaySocketHandler extends TextWebSocketHandler {
             return;
         }
         session.getAttributes().put(ROOM, room);
-        if (!ticket.draft()) playCountService.record(ticket.gameAppId(), ticket.memberId());
+        if (!ticket.draft()) {
+            session.getAttributes().put(COUNTED_TICKET, ticket);
+            playCountService.record(ticket.gameAppId(), ticket.memberId());
+        }
     }
 
     @Override
@@ -111,6 +116,9 @@ public class PlaySocketHandler extends TextWebSocketHandler {
             } catch (RuntimeException ignored) {
                 // 방이 이미 닫혔다
             }
+        }
+        if (session.getAttributes().get(COUNTED_TICKET) instanceof PlayTicket ticket) {
+            playCountService.recordLeave(ticket.gameAppId(), ticket.memberId());
         }
     }
 
