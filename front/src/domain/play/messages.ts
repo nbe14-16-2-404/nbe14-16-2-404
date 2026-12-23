@@ -33,6 +33,15 @@ export type InitMessage = {
   players: RoomPlayer[];
 };
 
+/** 구매 확인 창에 보여 줄 상품 */
+export type PurchaseOffer = {
+  /** 이 방에서 플레이하는 내 회원 번호 */
+  buyerId: number;
+  productId: number;
+  name: string;
+  price: number;
+};
+
 export type ServerMessage =
   | InitMessage
   | {
@@ -45,10 +54,14 @@ export type ServerMessage =
   | { t: "leave"; id: string }
   | { t: "teleport"; p: Vec3; n: number }
   | { t: "msg"; text: string }
+  /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
+  | ({ t: "purchase" } & PurchaseOffer)
   | { t: "stats"; rows: StatRow[] }
   /** 스크립트의 print와 오류. 테스트 플레이 방에만 온다 */
   | { t: "log"; level: string; text: string }
   | { t: "chat"; id: string; name: string; text: string };
 
 export type ClientMessage =
-  { t: "pos"; n: number; p: Vec3; r: number } | { t: "chat"; text: string };
+  | { t: "pos"; n: number; p: Vec3; r: number }
+  | { t: "chat"; text: string }
+  | { t: "purchaseClosed" };

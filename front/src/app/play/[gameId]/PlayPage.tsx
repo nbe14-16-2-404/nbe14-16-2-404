@@ -6,13 +6,18 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { gameAppUrl, getPublicGame } from "@/domain/gameApp/api";
-import { issuePlayTicket, playSocketUrl } from "@/domain/play/api";
+import {
+  issuePlayTicket,
+  normalizeRoomCode,
+  playSocketUrl,
+} from "@/domain/play/api";
 import {
   ChatInput,
   Leaderboard,
   ScriptConsole,
   Toast,
 } from "@/domain/play/components/PlayHud";
+import { PurchaseDialog } from "@/domain/play/components/PurchaseDialog";
 import { hudReducer, initialHud } from "@/domain/play/hudState";
 import type { PlaySession } from "@/domain/play/playSession";
 import { editorUrl } from "@/domain/studio/api";
@@ -23,6 +28,7 @@ const HUD_BUTTON =
 
 // 회원이 만든 게임을 하는 화면. /play/3은 발행본, /play/3?draft=1은 만드는 중인 초안(테스트 플레이)이다.
 // /play/3?room={방 ID}는 같이 하기로, 친구가 있는 그 방에 들어간다.
+// /play/3?code={방 코드}는 수업용 비공개 방에 들어간다.
 // 3D 장면과 웹소켓은 playSession이 맡고, 여기서는 연결 순서와 그 위의 글자(HUD)만 다룬다.
 export default function PlayPage() {
   const params = useParams<{ gameId: string }>();
@@ -31,6 +37,8 @@ export default function PlayPage() {
   const draft = searchParams.get("draft") === "1";
   // 같이 하기: 친구가 있는 방 (친구 화면에서 넘어옴)
   const roomId = searchParams.get("room");
+  // 수업용 비공개 방: 선생님이 나눠 준 방 코드 (게임 상세에서 입력하거나 링크로 들어옴)
+  const roomCode = searchParams.get("code");
   // 로그인한 뒤 이 화면으로 돌아오게 지금 주소를 넘긴다. 공유받은 링크로 들어온 사람이 로그인하고 바로 플레이하게 한다.
   const query = searchParams.toString();
   const loginHref = loginUrl(
@@ -67,7 +75,12 @@ export default function PlayPage() {
         dispatch({ t: "game", title, official });
       }
 
-      const issued = await issuePlayTicket(gameId, draft, roomId);
+      const issued = await issuePlayTicket(
+        gameId,
+        draft,
+        roomId,
+        roomCode && normalizeRoomCode(roomCode),
+      );
       if (ignore || !containerRef.current) return;
       if (!issued.ok) {
         const needsLogin = issued.resultCode?.startsWith("401") ?? false;
@@ -100,7 +113,12 @@ export default function PlayPage() {
       sessionRef.current?.stop();
       sessionRef.current = null;
     };
-  }, [gameId, draft, roomId, attempt]);
+  }, [gameId, draft, roomId, roomCode, attempt]);
+
+  const closePurchase = () => {
+    dispatch({ t: "closePurchase" });
+    sessionRef.current?.sendPurchaseClosed();
+  };
 
   return (
     // 게임은 화면 전체를 쓴다. 공통 머리말과 좁은 폭(ClientLayout)을 덮는다.
@@ -132,6 +150,12 @@ export default function PlayPage() {
         {draft && (
           <span className="rounded-full bg-amber-200 px-2 text-xs text-amber-900">
             테스트 플레이
+          </span>
+        )}
+        {/* 선생님이 화면을 띄워 둔 채 코드를 다시 불러 줄 수 있게 보여 준다 */}
+        {roomCode && (
+          <span className="rounded-full bg-violet-200 px-2 text-xs text-violet-900">
+            비공개 방 {normalizeRoomCode(roomCode)}
           </span>
         )}
       </div>
@@ -179,6 +203,17 @@ export default function PlayPage() {
                 : "W A S D 이동 · Space 점프 · 드래그 카메라 회전 · 휠 줌 · Enter 채팅"}
             </p>
           </div>
+
+          {hud.purchase && (
+            <PurchaseDialog
+              offer={hud.purchase}
+              onBought={() => {
+                dispatch({ t: "msg", text: `${hud.purchase?.name} 구매 완료` });
+                closePurchase();
+              }}
+              onClose={closePurchase}
+            />
+          )}
 
           {draft && hud.isConsoleOpen && (
             <div className="absolute right-3 bottom-3">

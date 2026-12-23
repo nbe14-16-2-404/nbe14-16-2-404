@@ -40,6 +40,8 @@ async function call(method, path, body) {
 export const getDraft = () => call("GET", "/draft");
 export const saveDraft = (draft) => call("PUT", "/draft", draft);
 export const publish = () => call("POST", "/publish");
+export const getVersions = () => call("GET", "/versions");
+export const getVersion = (version) => call("GET", `/versions/${version}`);
 export const getSecrets = () => call("GET", "/secrets");
 export const putSecret = (name, value) =>
   call("PUT", `/secrets/${encodeURIComponent(name)}`, { value });

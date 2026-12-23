@@ -35,6 +35,14 @@ public class PlayTicketService {
      * 그 방에 친구가 있는지, 자리가 있는지는 부르는 쪽에서 확인한 뒤 부른다.
      */
     public String issue(long memberId, String nickname, Long gameAppId, boolean draft, String roomId) {
+        return issue(memberId, nickname, gameAppId, draft, roomId, false);
+    }
+
+    /**
+     * 입장권을 발급한다. privateRoom 이 true 면 roomId 는 방 코드로 찾은 비공개 방이다.
+     * 코드가 맞는지, 자리가 있는지는 부르는 쪽에서 확인한 뒤 부른다.
+     */
+    public String issue(long memberId, String nickname, Long gameAppId, boolean draft, String roomId, boolean privateRoom) {
         long now = clock.getAsLong();
         // 쓰지 않고 버려진 입장권이 메모리에 쌓이지 않게, 발급할 때마다 만료된 것을 지운다
         tickets.values().removeIf(ticket -> ticket.expiresAt() <= now);
@@ -42,7 +50,7 @@ public class PlayTicketService {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        tickets.put(token, new PlayTicket(memberId, nickname, gameAppId, draft, roomId, now + TTL_MILLIS));
+        tickets.put(token, new PlayTicket(memberId, nickname, gameAppId, draft, roomId, privateRoom, now + TTL_MILLIS));
         return token;
     }
 
