@@ -442,10 +442,10 @@ $("save").onclick = save;
 // 문법 오류가 있어도 막지 않는다. 플레이 화면의 스크립트 콘솔에 오류가 나온다.
 $("test").onclick = async () => {
   $("test").disabled = true;
-  await save();
+  const saved = await save();
   $("test").disabled = false; // 뒤로 가기로 돌아왔을 때 잠겨 있지 않게
   // 저장에 실패했거나 저장하는 동안 또 고쳤으면 떠나지 않는다
-  if (!dirty) location.href = `/play/${game.id}?draft=1`;
+  if (saved && !dirty) location.href = `/play/${game.id}?draft=1`;
 };
 
 $("publish").onclick = async () => {

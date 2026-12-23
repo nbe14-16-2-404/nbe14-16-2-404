@@ -904,6 +904,31 @@ class PlaySocketTest {
         assertThat(typesBefore("msg", live)).doesNotContain("log");
     }
 
+    @Test
+    @DisplayName("print를 아주 많이 해도 그 뒤에 난 오류는 콘솔에 온다")
+    void t39() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onChat(() => { for (let i = 0; i < 30; i++) print('채팅' + i); 없는함수(); });
+                for (let i = 0; i < 60; i++) print('시작' + i);
+                없는함수();
+                """;
+        long id = gameAppService.create(owner, "로그 많은 방", "", place).getId();
+        createdGameIds.add(id);
+
+        Client a = join(id, true, owner, "하준");
+        for (int i = 0; i < Room.MAX_EARLY_LOGS; i++) {
+            assertThat(a.next("log").path("text").asString()).isEqualTo("시작" + i);
+        }
+        assertThat(a.next("log").path("level").asString()).isEqualTo("error");
+
+        a.chat("안녕");
+        for (int i = 0; i < Room.MAX_LOGS_PER_SEC; i++) {
+            assertThat(a.next("log").path("text").asString()).isEqualTo("채팅" + i);
+        }
+        assertThat(a.next("log").path("level").asString()).isEqualTo("error");
+    }
+
     /** 채팅을 보내고, last 종류의 메시지가 올 때까지 받은 메시지의 종류 */
     List<String> typesBefore(String last, Client client) throws Exception {
         client.chat("안녕");
