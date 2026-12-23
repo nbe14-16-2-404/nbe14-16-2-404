@@ -118,7 +118,7 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @DisplayName("만들기: 비로그인 401-1, 잘못된 차원·빈 제목 400-1")
+    @DisplayName("만들기·내 게임 목록·초안 조회: 비로그인 401-1")
     @WithAnonymousUser
     void createRequiresLogin() throws Exception {
         mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
@@ -130,6 +130,7 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("만들기: 잘못된 차원·빈 제목 400-1")
     @WithUserDetails("user1")
     void createValidatesInput() throws Exception {
         mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
