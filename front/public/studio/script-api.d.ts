@@ -57,7 +57,7 @@ interface Player {
   getStat(name: string): any;
   /** 이 게임의 상품을 가지고 있는지. 예전에 산 것도 true */
   owns(code: string): boolean;
-  /** 플레이어의 단어장에 저장한다. 게스트이거나 사전에 없는 단어면 ok 가 false 이고 reason 에 이유가 있다.
+  /** 플레이어의 단어장에 저장한다. 게스트이거나, 잘못된 단어이거나, 사전에 없는 단어면 ok 가 false 이고 reason 에 이유가 있다.
    * onLeave 에서는 await 뒤의 코드가 실행되지 않을 수 있으니, 여러 단어는 await 없이 한 번에 부른다 */
   saveToVocabulary(word: string): Promise<{ ok: boolean; reason?: string }>;
 }
@@ -119,7 +119,7 @@ declare const http: {
   hasSecret(name: string): boolean;
 };
 
-/** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있다 */
+/** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있고, 플레이어는 같은 상품을 한 번만 살 수 있다 */
 declare const market: {
   /** 게임 주인이 등록한 상품인지 */
   hasProduct(code: string): boolean;

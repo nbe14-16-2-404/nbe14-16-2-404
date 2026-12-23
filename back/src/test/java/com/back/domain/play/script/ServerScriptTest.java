@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -475,6 +477,31 @@ class ServerScriptTest {
     }
 
     @Test
+    void market_구매_창은_3초가_지나면_다시_띄울_수_있고_거절된_요청은_세지_않는다() {
+        Recorder r = new Recorder();
+        AtomicLong clock = new AtomicLong();
+        AtomicReference<String> rejection = new AtomicReference<>("창이 이미 열려 있습니다");
+        HostApi api = new HostApi(new Recorder() {
+            @Override
+            public String promptPurchase(String playerId, String code) {
+                return rejection.get() != null ? rejection.get() : r.promptPurchase(playerId, code);
+            }
+        }, clock::get);
+
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("창이 이미 열려 있습니다");
+        rejection.set(null);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull(); // 거절된 직후에도 바로 띄울 수 있다
+
+        clock.addAndGet(ofSeconds(3).toNanos() - 1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("구매 창을 너무 자주 띄웠습니다");
+        assertThat(api.promptPurchase("u2", "CHECKPOINT")).isNull(); // 다른 플레이어는 따로 센다
+
+        clock.addAndGet(1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull();
+        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT", "prompt u2 CHECKPOINT", "prompt u1 CHECKPOINT");
+    }
+
+    @Test
     void market_예전에_산_상품은_들어올_때부터_가지고_있다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("players.onJoin((p) => p.message(p.owns('CHECKPOINT')));", PARTS, r)) {
@@ -573,6 +600,25 @@ class ServerScriptTest {
         assertThat(r.calls)
                 .contains("setPart shop-sign text \"체크포인트 이용권\\n준비 중\"", "message u1 아직 판매를 준비하고 있어요", "stat u1 클리어 1")
                 .noneMatch(c -> c.startsWith("prompt") || c.startsWith("log error"));
+    }
+
+    @Test
+    void 단어장에_잘못된_단어를_저장해도_예외가_아니라_결과로_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  for (const word of [text.split(' ')[1], '', 3, '가'.repeat(101)]) {
+                    const { ok, reason } = await player.saveToVocabulary(word);
+                    player.message(ok + ' ' + reason);
+                  }
+                  player.setStat('점수', 1);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+        }
+        String empty = "message u1 false 단어 은(는) 빈 문자열이 아닌 문자열이어야 합니다";
+        assertThat(r.calls).containsExactly(empty, empty, empty, "message u1 false 단어 은(는) 100자까지입니다", "stat u1 점수 1");
     }
 
     @Test

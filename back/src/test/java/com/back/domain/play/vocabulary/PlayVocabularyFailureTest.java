@@ -1,0 +1,145 @@
+package com.back.domain.play.vocabulary;
+
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
+import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.service.WordService;
+import com.back.global.exception.ServiceException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** 사전이 느리거나 고장 났을 때. 실제 사전으로는 만들 수 없는 상황이라 가짜 서비스를 쓴다. */
+@Timeout(30)
+class PlayVocabularyFailureTest {
+    static final int CALLS_PER_DAY = 3;
+
+    MemberService memberService = mock(MemberService.class);
+    WordService wordService = mock(WordService.class);
+    VocabularyService vocabularyService = mock(VocabularyService.class);
+    PlayVocabularyService service = new PlayVocabularyService(memberService, wordService, vocabularyService, CALLS_PER_DAY);
+    CountDownLatch dictionary = new CountDownLatch(1);
+
+    @BeforeEach
+    void setUp() {
+        when(memberService.findById(anyLong())).thenReturn(Optional.of(mock(Member.class)));
+        when(wordService.findNoun("사과")).thenReturn(Optional.of(mock(Word.class)));
+        when(wordService.findNoun("느림")).thenAnswer(call -> {
+            dictionary.await();
+            return Optional.empty();
+        });
+    }
+
+    @AfterEach
+    void tearDown() {
+        dictionary.countDown();
+        service.shutdown(Duration.ofSeconds(1));
+    }
+
+    CompletableFuture<Optional<String>> save(long gameId, Long memberId, String word) {
+        CompletableFuture<Optional<String>> result = new CompletableFuture<>();
+        service.save(gameId, memberId, word, error -> result.complete(Optional.ofNullable(error)));
+        return result;
+    }
+
+    static Optional<String> get(CompletableFuture<Optional<String>> result) throws Exception {
+        return result.get(3, TimeUnit.SECONDS);
+    }
+
+    @Test
+    @DisplayName("한 게임의 사전 조회가 멈춰 있어도 다른 게임의 저장과 게스트 거절은 기다리지 않는다")
+    void slowGame() throws Exception {
+        for (int i = 0; i < 5; i++) save(1, 1L, "느림");
+
+        assertThat(get(save(1, null, "사과")).orElseThrow()).contains("로그인");
+        assertThat(get(save(2, 1L, "사과"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 게임의 저장은 부른 순서대로 끝난다")
+    void order() throws Exception {
+        List<String> finished = new ArrayList<>();
+        service.save(1, 1L, "느림", error -> finished.add("느림"));
+        CompletableFuture<Optional<String>> last = save(1, 1L, "사과");
+        dictionary.countDown();
+
+        assertThat(get(last)).isEmpty();
+        assertThat(finished).containsExactly("느림");
+    }
+
+    @Test
+    @DisplayName("사전 장애(503-1)와 예상 밖 예외도 이유를 돌려주고, 다음 저장은 계속된다")
+    void failures() throws Exception {
+        when(wordService.findNoun("장애")).thenThrow(new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다"));
+        when(wordService.findNoun("오류")).thenThrow(new IllegalStateException("비밀 정보"));
+
+        assertThat(get(save(1, 1L, "장애"))).contains("사전 서비스에 연결할 수 없습니다");
+        assertThat(get(save(1, 1L, "오류"))).contains("단어장에 저장하지 못했습니다");
+        assertThat(get(save(1, 1L, "사과"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사전에 없던 단어를 또 저장하면 사전을 다시 부르지 않는다. 한글이 아니면 아예 부르지 않는다")
+    void unknownWord() throws Exception {
+        for (int i = 0; i < 5; i++) assertThat(get(save(i, 1L, "뷁뷁")).orElseThrow()).contains("사전에 없는");
+        verify(wordService, times(1)).findNoun("뷁뷁");
+
+        assertThat(get(save(1, 1L, "apple")).orElseThrow()).contains("사전에 없는");
+        verify(wordService, times(1)).findNoun(anyString());
+    }
+
+    @Test
+    @DisplayName("모든 게임을 합쳐 하루 한도만큼만 사전을 부르고, 넘어도 DB에 있는 단어는 저장된다")
+    void dailyLimit() throws Exception {
+        for (int i = 0; i < CALLS_PER_DAY; i++) assertThat(get(save(i, 1L, "사과"))).isEmpty();
+        assertThat(get(save(99, 1L, "사과")).orElseThrow()).contains("오늘은");
+
+        when(wordService.findSaved("과자")).thenReturn(Optional.of(mock(Word.class)));
+        assertThat(get(save(99, 1L, "과자"))).isEmpty();
+        verify(wordService, times(CALLS_PER_DAY)).findNoun(anyString());
+    }
+
+    @Test
+    @DisplayName("서버를 내릴 때 정한 시간까지만 기다리고, 끝내지 못한 저장과 그 뒤의 저장은 실패로 알린다")
+    void shutdown() throws Exception {
+        List<CompletableFuture<Optional<String>>> waiting = List.of(save(1, 1L, "느림"), save(1, 1L, "사과"), save(2, 1L, "느림"));
+
+        CompletableFuture<Void> closed = CompletableFuture.runAsync(() -> service.shutdown(Duration.ofMillis(200)));
+        closed.get(3, TimeUnit.SECONDS);
+
+        for (var result : waiting) assertThat(get(result)).isPresent();
+        assertThat(get(save(3, 1L, "사과"))).isPresent();
+    }
+
+    @Test
+    @DisplayName("서버를 내릴 때 금방 끝나는 저장은 기다려서 끝낸다")
+    void shutdownWaits() throws Exception {
+        CompletableFuture<Optional<String>> slow = save(1, 1L, "느림");
+        CompletableFuture<Optional<String>> next = save(1, 1L, "사과");
+        CompletableFuture.delayedExecutor(200, TimeUnit.MILLISECONDS).execute(dictionary::countDown);
+
+        service.shutdown(Duration.ofSeconds(5));
+
+        assertThat(get(slow).orElseThrow()).contains("사전에 없는");
+        assertThat(get(next)).isEmpty();
+    }
+}
