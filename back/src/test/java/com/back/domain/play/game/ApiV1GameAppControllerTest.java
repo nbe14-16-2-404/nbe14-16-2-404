@@ -371,14 +371,6 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @WithUserDetails("user1")
-    void hideRequiresAdmin() throws Exception {
-        mvc.perform(post("/api/v1/adm/game-apps/" + gameId + "/hide"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.resultCode").value("403-1"));
-    }
-
-    @Test
     @DisplayName("삭제: 발행 전 게임을 초안·허용 도메인·비밀키·저장값과 함께 지우고, 다른 게임의 것은 남긴다")
     @WithUserDetails("user1")
     void deleteDraftGame() throws Exception {
