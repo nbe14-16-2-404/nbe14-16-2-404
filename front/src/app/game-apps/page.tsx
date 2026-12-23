@@ -102,9 +102,14 @@ export default function Page() {
 
       {games && (
         <Pagination
-          page={page}
+          // 강조는 실제로 받은 쪽에 맞춘다. 불러오기에 실패하면 목록이 이전 쪽 그대로라서다.
+          page={games.pageable.pageNumber}
           totalPages={games.pageable.totalPages}
-          onChange={setPage}
+          // 실패한 쪽을 다시 눌러도 불러오게 한다. page만 바꾸면 같은 값이라 아무 일도 일어나지 않는다.
+          onChange={(nextPage) => {
+            setPage(nextPage);
+            setRetryCount((count) => count + 1);
+          }}
         />
       )}
     </div>
