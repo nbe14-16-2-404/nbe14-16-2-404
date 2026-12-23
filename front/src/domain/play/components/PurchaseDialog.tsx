@@ -5,6 +5,9 @@ import { formatCoin, getWallet } from "@/domain/wallet/api";
 import { purchaseProduct } from "../api";
 import type { PurchaseOffer } from "../messages";
 
+// 창이 뜨는 순간 게임을 하려고 누른 클릭으로 사지 않게, 그동안 구매 버튼을 막는다.
+const BUY_DELAY_MS = 1000;
+
 // 게임 안 상품의 구매 확인 창. 스크립트는 이 창을 띄워 달라고만 할 수 있고, 사는 것은 여기서 구매를 눌러야만 된다.
 export function PurchaseDialog({
   offer,
@@ -19,6 +22,7 @@ export function PurchaseDialog({
   // 창 하나에 키 하나. 응답을 못 받아 다시 눌러도 서버가 한 번만 처리한다.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [balance, setBalance] = useState<number | null>(null);
+  const [canBuy, setCanBuy] = useState(false);
   const [isBuying, setIsBuying] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,11 +31,13 @@ export function PurchaseDialog({
     // 버튼 대신 창에 포커스를 둔다. 점프하려고 누른 Space로 버튼이 눌리지 않게 한다.
     dialogRef.current?.focus();
 
+    const timer = setTimeout(() => setCanBuy(true), BUY_DELAY_MS);
     let ignore = false;
     getWallet().then((res) => {
       if (!ignore && res.ok) setBalance(res.data.balance);
     });
     return () => {
+      clearTimeout(timer);
       ignore = true;
     };
   }, []);
@@ -39,7 +45,7 @@ export function PurchaseDialog({
   const handleBuy = async () => {
     setIsBuying(true);
     setError("");
-    const res = await purchaseProduct(offer.productId, idempotencyKey);
+    const res = await purchaseProduct(offer, idempotencyKey);
     setIsBuying(false);
     if (res.ok) onBought();
     else setError(res.msg);
@@ -82,7 +88,7 @@ export function PurchaseDialog({
         </button>
         <button
           className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-          disabled={isBuying}
+          disabled={!canBuy || isBuying}
           onClick={handleBuy}
         >
           {isBuying ? "구매 중..." : "구매"}

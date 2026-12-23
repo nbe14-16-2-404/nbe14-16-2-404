@@ -80,6 +80,7 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       return {
         ...state,
         purchase: {
+          buyerId: action.buyerId,
           productId: action.productId,
           name: action.name,
           price: action.price,

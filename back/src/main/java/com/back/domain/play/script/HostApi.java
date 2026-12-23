@@ -71,7 +71,7 @@ public final class HostApi {
          * runtime.js 의 검사는 스크립트가 내장 기능을 바꿔 피할 수 있다. 방에 있는 플레이어인지, 등록된 상품인지,
          * 이미 가졌는지를 구현하는 쪽에서도 확인해야 한다.
          *
-         * @return 창을 띄웠으면 null, 아니면 이유 (예: 게스트)
+         * @return 창을 띄웠으면 null, 아니면 이유 (예: 이미 가진 상품)
          */
         String promptPurchase(String playerId, String code);
     }

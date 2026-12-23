@@ -3,6 +3,8 @@ import { call } from "@/domain/studio/api";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
+import type { PurchaseOffer } from "./messages";
+
 type WsTicketDto = components["schemas"]["WsTicketDto"];
 
 type PurchaseDto = components["schemas"]["PurchaseDto"];
@@ -32,13 +34,26 @@ export const playWithFriendUrl = (gameId: number, roomId: string) =>
 
 // POST /api/v1/purchases — 게임 안 상품을 산다. 같은 키로 다시 보내면 한 번만 처리한다.
 // 잔액이 부족하면 400-8, 자기 게임의 상품이면 403-6, 이미 가진 상품이면 409-10.
-export function purchaseProduct(productId: number, idempotencyKey: string) {
-  return call<PurchaseDto>(() =>
-    client.POST("/api/v1/purchases", {
+export function purchaseProduct(
+  { buyerId, productId }: PurchaseOffer,
+  idempotencyKey: string,
+) {
+  return call<PurchaseDto>(async () => {
+    // 플레이 중에 다른 탭에서 계정을 바꿨으면 그 계정의 코인으로 사게 되므로 막는다.
+    const me = await client.GET("/api/v1/members/me");
+    if (!me.data) return { error: me.error };
+    if (me.data.id !== buyerId)
+      return {
+        error: {
+          msg: "플레이 중인 계정과 로그인한 계정이 달라요. 게임에 다시 들어와 주세요.",
+        },
+      };
+
+    return client.POST("/api/v1/purchases", {
       params: { header: { "Idempotency-Key": idempotencyKey } },
       body: { productId },
-    }),
-  );
+    });
+  });
 }
 
 // 웹소켓은 백엔드에 직접 연결한다. Vercel의 rewrites는 웹소켓을 넘겨 주지 않는다.

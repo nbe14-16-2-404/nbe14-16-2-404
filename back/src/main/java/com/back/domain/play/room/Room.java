@@ -642,7 +642,8 @@ public class Room implements HostApi.Target {
         if (p.purchaseOpen) return "구매 창이 이미 열려 있습니다";
         if (now() < p.nextPurchaseAt) return "잠시 뒤에 다시 시도해 주세요";
         p.purchaseOpen = true;
-        send(p, mapper.createObjectNode().put("t", "purchase")
+        // 구매 API는 그때 로그인한 계정으로 산다. 화면이 플레이 중인 회원과 같은지 확인할 수 있게 회원 번호도 보낸다
+        send(p, mapper.createObjectNode().put("t", "purchase").put("buyerId", memberIds.get(playerId))
                 .put("productId", product.getId()).put("name", product.getName()).put("price", product.getPrice()));
         return null;
     }

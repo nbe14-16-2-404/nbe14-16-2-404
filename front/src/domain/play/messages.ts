@@ -34,7 +34,13 @@ export type InitMessage = {
 };
 
 /** 구매 확인 창에 보여 줄 상품 */
-export type PurchaseOffer = { productId: number; name: string; price: number };
+export type PurchaseOffer = {
+  /** 이 방에서 플레이하는 내 회원 번호 */
+  buyerId: number;
+  productId: number;
+  name: string;
+  price: number;
+};
 
 export type ServerMessage =
   | InitMessage

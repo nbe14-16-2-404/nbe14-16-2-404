@@ -442,6 +442,7 @@ class PlaySocketTest {
 
         a.chat("살래");
         JsonNode offer = a.next("purchase");
+        assertThat(offer.path("buyerId").asLong()).isEqualTo(buyer.getId());
         assertThat(offer.path("productId").asLong()).isEqualTo(product.getId());
         assertThat(offer.path("name").asString()).isEqualTo("체크포인트 이용권");
         assertThat(offer.path("price").asLong()).isEqualTo(50);
