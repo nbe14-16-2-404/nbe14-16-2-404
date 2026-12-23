@@ -635,7 +635,7 @@ class PlaySocketTest {
             assertThat(init.path("t").asString()).isEqualTo("init");
             assertThat(init.path("parts").size()).isEqualTo(Place.MAX_PARTS);
             assertThat(received.getFirst().getBytes(StandardCharsets.UTF_8).length).isGreaterThan(Outbox.MAX_PENDING_BYTES);
-            assertThat(received.getLast()).contains("tick");
+            assertThat(List.copyOf(received)).anyMatch(m -> m.startsWith("{\"t\":\"tick\""));
         } finally {
             slow.abort();
         }

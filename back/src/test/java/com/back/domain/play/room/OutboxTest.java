@@ -83,6 +83,18 @@ class OutboxTest {
     }
 
     @Test
+    @DisplayName("작은 메시지를 보내는 중에 한도보다 큰 메시지가 와도, 기다리는 것이 없으면 넣는다")
+    void queuesLargeMessageBehindSmallOne() throws Exception {
+        blockSending();
+        outbox.send(new TextMessage("a"));
+        outbox.send(new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES + 1)));
+
+        verify(session, after(200).never()).close(any());
+        blocked.countDown();
+        verify(session, timeout(1000).times(2)).sendMessage(any());
+    }
+
+    @Test
     @DisplayName("보내다 실패하면 남은 메시지를 버리고 연결을 끊는다")
     void stopsAfterFailure() throws Exception {
         doThrow(new IOException("끊김")).when(session).sendMessage(any());
