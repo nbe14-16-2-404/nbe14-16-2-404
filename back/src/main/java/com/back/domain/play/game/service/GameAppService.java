@@ -120,12 +120,6 @@ public class GameAppService {
         return toDraftDto(gameApp, findVersion(id, version));
     }
 
-    /** 그사이 바뀌었는지 보지 않고 초안을 덮어쓴다. */
-    @Transactional
-    public GameDraftDto saveDraft(Member actor, long id, String title, String description, List<String> allowedHosts, Place place) {
-        return saveDraft(actor, id, title, description, allowedHosts, place, null);
-    }
-
     /**
      * 스크립트에 문법 오류가 있어도 저장은 하고, 오류를 함께 돌려준다. (쓰던 코드를 잃지 않게)
      *

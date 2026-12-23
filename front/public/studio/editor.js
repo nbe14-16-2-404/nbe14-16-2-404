@@ -551,16 +551,29 @@ function showScriptError(message) {
 }
 
 let savedAt = loaded.data.savedAt; // 이 에디터가 마지막으로 불러오거나 저장한 초안의 저장 시각
-let saving = Promise.resolve();
+let isSaveUnknown = false; // 앞의 저장이 됐는지 알 수 없는지 (응답을 받지 못했다)
+let running = null; // 진행 중인 저장 { edits, result }
+let next = null; // 그 저장이 끝나면 시작할 저장
 
 /**
- * 앞의 저장이 끝난 뒤에 저장한다. 겹쳐 보내면 뒤의 요청이 옛 savedAt을 들고 가 자기 저장과 부딪친다.
+ * 저장은 한 번에 하나만 보낸다. 겹쳐 보내면 뒤의 요청이 옛 savedAt을 들고 가 자기 저장과 부딪친다.
+ * 저장하는 동안 고친 것이 없으면 새로 저장하지 않고 그 결과를 함께 쓴다.
  * @returns 저장한 초안. 실패하면 null
  */
 function save() {
-  const result = saving.then(saveNow);
-  saving = result.catch(() => {}); // 한 번 실패해도 다음 저장은 되게
-  return result;
+  if (!running) {
+    const result = saveNow().finally(() => (running = null));
+    running = { edits, result };
+    return result;
+  }
+  if (running.edits === edits) return running.result;
+  next ??= running.result
+    .catch(() => {}) // 앞의 저장이 실패해도 다음 저장은 되게
+    .then(() => {
+      next = null;
+      return save();
+    });
+  return next;
 }
 
 async function saveNow() {
@@ -584,12 +597,15 @@ async function saveNow() {
       .map((h) => h.trim())
       .filter(Boolean),
   };
+  setStatus("저장 중...");
   let r = await api.saveDraft({ ...body, baseSavedAt: savedAt });
   if (r.error?.resultCode === "409-11") {
     const shouldOverwrite = confirm(
-      "이 게임이 다른 탭이나 다른 컴퓨터에서 먼저 저장됐습니다.\n" +
-        "지금 화면의 내용으로 덮어쓸까요? 먼저 저장된 내용은 사라집니다.\n\n" +
-        "취소하면 저장하지 않습니다. 먼저 저장된 내용은 이 게임을 새 탭에서 열면 볼 수 있습니다.",
+      (isSaveUnknown
+        ? "조금 전 저장의 결과를 받지 못했습니다. 그때 저장됐거나, 다른 탭이나 다른 컴퓨터에서 먼저 저장된 내용이 있습니다.\n"
+        : "이 게임이 다른 탭이나 다른 컴퓨터에서 먼저 저장됐습니다.\n") +
+        "지금 화면의 내용으로 덮어쓸까요? 저장돼 있던 내용은 사라집니다.\n\n" +
+        "취소하면 저장하지 않습니다. 저장돼 있던 내용은 이 게임을 새 탭에서 열면 볼 수 있습니다.",
     );
     if (!shouldOverwrite) {
       setStatus("저장 안 됨: 다른 곳에서 먼저 저장했습니다", "error");
@@ -597,6 +613,8 @@ async function saveNow() {
     }
     r = await api.saveDraft(body);
   }
+  // 서버가 답한 오류가 아니면(api.js) 저장됐는지 알 수 없다
+  isSaveUnknown = ["500-0", "503-0"].includes(r.error?.resultCode);
   if (r.error) {
     setStatus("저장 실패: " + r.error.msg, "error");
     return null;
