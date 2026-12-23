@@ -8,6 +8,7 @@ import {
   Reconnector,
   isRejected,
   isTemporary,
+  watchSilence,
   withTimeout,
 } from "../../src/domain/play/reconnect.ts";
 
@@ -73,19 +74,54 @@ test("다시 들어가 오래 플레이했으면 횟수를 처음부터 센다",
 
 test("서버가 거절한 것만 다시 연결하지 않는다", () => {
   // 1001: 서버 종료, 1006: 네트워크 끊김, 1011: 서버 오류
-  assert.deepEqual([1001, 1006, 1011].map(isRejected), [false, false, false]);
+  // 4001: 입장권 만료(배포 중 서버가 바뀜), 4002: 방이 꽉 참(내 옛 연결이 아직 자리를 차지함)
+  for (const code of [1001, 1006, 1011, 4001, 4002])
+    assert.equal(isRejected(code), false, code);
   assert.deepEqual([1007, 1008].map(isRejected), [true, true]);
 
-  assert.deepEqual([undefined, "500-1", "503-1"].map(isTemporary), [
-    true,
-    true,
-    true,
-  ]);
-  assert.deepEqual(["401-1", "404-1", "409-7"].map(isTemporary), [
-    false,
-    false,
-    false,
-  ]);
+  for (const code of [undefined, "500-1", "503-1", "409-7"])
+    assert.equal(isTemporary(code), true, code);
+  for (const code of ["401-1", "403-5", "404-1"])
+    assert.equal(isTemporary(code), false, code);
+});
+
+test("맵을 받기 전에는 30초, 받은 뒤에는 10초 동안 조용하면 끊긴 것으로 보고 한 번만 알린다", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  for (const [hasInit, seconds] of [
+    [false, 30],
+    [true, 10],
+  ]) {
+    let count = 0;
+    watchSilence(
+      () => hasInit,
+      () => count++,
+    );
+
+    t.mock.timers.tick((seconds - 1) * 1000);
+    assert.equal(count, 0);
+    t.mock.timers.tick(1000);
+    assert.equal(count, 1);
+    t.mock.timers.tick(100_000);
+    assert.equal(count, 1);
+  }
+});
+
+test("메시지를 받으면 처음부터 다시 세고, 멈춘 뒤에는 알리지 않는다", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let count = 0;
+  const watch = watchSilence(
+    () => true,
+    () => count++,
+  );
+
+  t.mock.timers.tick(9000);
+  watch.heard();
+  t.mock.timers.tick(9000);
+  assert.equal(count, 0);
+
+  watch.stop();
+  t.mock.timers.tick(100_000);
+  assert.equal(count, 0);
 });
 
 test("다시 연결하는 동안 제목과 채팅은 남기고 순위표와 알림은 비운다", () => {

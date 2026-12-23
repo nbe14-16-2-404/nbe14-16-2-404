@@ -12,16 +12,52 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const STABLE_MS = 30_000;
 
 // 방 서버가 이유를 알리고 거절할 때 쓰는 종료 코드 (백엔드의 PlaySocketHandler, RoomManager.GAME_HIDDEN).
-// 방이 꽉 참, 비공개 처리 등이라 다시 연결해도 들어갈 수 없다.
+// 비공개 처리, 방이 닫힘 등이라 다시 연결해도 들어갈 수 없다.
+// 다시 하면 될 수도 있는 4001(입장권 만료)과 4002(방이 꽉 참)는 넣지 않는다.
 // 이유 글이 있는지로는 가릴 수 없다. 서버가 꺼질 때도 이유가 붙어 온다.
 const REJECTED_CODES = [1007, 1008];
 
 export const isRejected = (closeCode: number) =>
   REJECTED_CODES.includes(closeCode);
 
-/** API가 실패한 까닭이 서버가 잠시 답하지 못해서인지. 서버가 거절한 것이면 false */
+// 방이 꽉 참. 신호 없이 끊기면 서버가 알아챌 때까지 내 옛 연결이 자리를 차지하고 있을 수 있다.
+const ROOM_FULL = "409-7";
+
+/**
+ * API가 실패했을 때 다시 해 보면 될 수도 있는지. 서버가 잠시 답하지 못했거나 방이 꽉 찬 것이면 true.
+ * 처음 들어갈 때는 true여도 Reconnector가 다시 시도하지 않으므로, 꽉 찼다고 바로 알린다.
+ */
 export const isTemporary = (resultCode?: string) =>
-  !resultCode || resultCode.startsWith("5");
+  !resultCode || resultCode.startsWith("5") || resultCode === ROOM_FULL;
+
+// 서버는 초당 20번 tick을 보낸다. 이만큼(초) 아무것도 오지 않으면 끊긴 것으로 본다.
+const MAX_SILENCE = 10;
+// 처음에는 서버가 방을 열고 맵을 통째로 보내느라 오래 걸릴 수 있어서 더 기다린다.
+const MAX_SILENCE_BEFORE_INIT = 30;
+
+/**
+ * 공유기가 꺼지는 등 신호 없이 끊기면 close 이벤트가 몇 분 뒤에나 온다. 그동안 멈춘 화면만 보이지 않게 직접 알아낸다.
+ * 시각을 비교하지 않고 횟수를 센다. 노트북을 덮었다 열면 시각은 크게 벌어지지만 연결은 살아 있을 수 있다.
+ * @param hasInit 맵을 받았는지
+ * @param onSilent 너무 오래 조용할 때 한 번만 부른다
+ */
+export function watchSilence(hasInit: () => boolean, onSilent: () => void) {
+  let silence = 0;
+  const timer = setInterval(() => {
+    silence++;
+    if (silence < (hasInit() ? MAX_SILENCE : MAX_SILENCE_BEFORE_INIT)) return;
+    clearInterval(timer);
+    onSilent();
+  }, 1000);
+
+  return {
+    /** 메시지를 받을 때마다 부른다 */
+    heard: () => {
+      silence = 0;
+    },
+    stop: () => clearInterval(timer),
+  };
+}
 
 /** 요청이 제때 끝나지 않으면 기다리지 않고 실패로 본다. 다시 시도할 수 있게 resultCode는 넣지 않는다 */
 export function withTimeout<T>(

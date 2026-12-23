@@ -26,13 +26,9 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
-import { isRejected } from "./reconnect";
+import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
-// 서버는 초당 20번 tick을 보낸다. 이만큼(초) 아무것도 오지 않으면 끊긴 것으로 본다.
-const MAX_SILENCE = 10;
-// 처음에는 서버가 방을 열고 맵을 통째로 보내느라 오래 걸릴 수 있어서 더 기다린다.
-const MAX_SILENCE_BEFORE_INIT = 30;
 
 type Me = {
   id: string;
@@ -93,7 +89,7 @@ export function startPlaySession(
   const stop = () => {
     listeners.abort();
     cancelAnimationFrame(frameId);
-    window.clearInterval(silenceTimer);
+    silenceWatch.stop();
     ws.close();
     for (const id of [...others.keys()]) removeOther(id);
     if (me) disposeAvatar(me.avatar);
@@ -102,21 +98,19 @@ export function startPlaySession(
     view = null;
   };
 
-  // 공유기가 꺼지는 등 신호 없이 끊기면 close 이벤트가 몇 분 뒤에나 온다. 그동안 멈춘 화면만 보이지 않게 직접 알아낸다.
-  // 시각을 비교하지 않고 횟수를 센다. 노트북을 덮었다 열면 시각은 크게 벌어지지만 연결은 살아 있을 수 있다.
-  let silence = 0;
-  const silenceTimer = window.setInterval(() => {
-    silence++;
-    if (silence < (view ? MAX_SILENCE : MAX_SILENCE_BEFORE_INIT)) return;
-    stop();
-    onClose("", true);
-  }, 1000);
+  const silenceWatch = watchSilence(
+    () => view !== null,
+    () => {
+      stop();
+      onClose("", true);
+    },
+  );
 
   // ---------------------------------------------------------------- 서버 메시지
   ws.addEventListener(
     "message",
     (e) => {
-      silence = 0;
+      silenceWatch.heard();
       const m = JSON.parse(e.data) as ServerMessage;
       applyToScene(m);
       // tick은 장면에만 쓴다. 초당 20번 오므로 넘기면 화면(React)이 그때마다 다시 그려진다.
