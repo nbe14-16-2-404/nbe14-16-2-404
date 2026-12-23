@@ -16,13 +16,21 @@ import java.util.Queue;
 final class Outbox {
     private static final Logger log = LoggerFactory.getLogger(Outbox.class);
 
-    /** 이만큼 밀리면 따라오지 못하는 사람으로 보고 연결을 끊는다. 계속 쌓으면 서버 메모리가 부족해진다 */
-    static final int MAX_PENDING_CHARS = 512 * 1024;
+    /**
+     * 차례를 기다리는 메시지가 이만큼(바이트) 밀리면 따라오지 못하는 사람으로 보고 연결을 끊는다. 계속 쌓으면 서버 메모리가 부족해진다.
+     * 보내는 중인 메시지는 세지 않는다. 처음 보내는 맵은 하나로 이 한도를 넘을 수 있어서, 세면 맵을 받는 동안 끊긴다.
+     */
+    static final int MAX_PENDING_BYTES = 512 * 1024;
 
     private final WebSocketSession session;
     private final Queue<TextMessage> queue = new ArrayDeque<>();
-    /** 보내는 중인 메시지까지 더한 글자 수 */
-    private int pendingChars;
+    /** queue 에 있는 메시지의 바이트 수. 한도보다 큰 메시지는 빼고 센다 */
+    private int pendingBytes;
+    /**
+     * 한도보다 큰 메시지가 queue 에 있는지. 스크립트가 블록을 한꺼번에 바꾸면 하나로 한도를 넘을 수 있어서, 한 개까지는 받아 준다.
+     * 바이트 수에 더하면 바로 다음 틱에서 한도를 넘어 끊기므로 따로 표시한다.
+     */
+    private boolean largeWaiting;
     private boolean sending;
     private boolean closed;
 
@@ -34,14 +42,17 @@ final class Outbox {
     void send(TextMessage message) {
         synchronized (this) {
             if (closed) return;
-            // 맵이 크면 첫 메시지 하나가 한도보다 클 수 있으므로, 밀린 것이 없으면 크기와 상관없이 보낸다
-            if (pendingChars == 0 || pendingChars + message.getPayloadLength() <= MAX_PENDING_CHARS) {
+            if (!sending) {
+                sending = true;
+                Thread.startVirtualThread(() -> drain(message));
+                return;
+            }
+            int bytes = message.getPayloadLength();
+            boolean large = bytes > MAX_PENDING_BYTES;
+            if (large ? !largeWaiting : pendingBytes + bytes <= MAX_PENDING_BYTES) {
                 queue.add(message);
-                pendingChars += message.getPayloadLength();
-                if (!sending) {
-                    sending = true;
-                    Thread.startVirtualThread(this::drain);
-                }
+                if (large) largeWaiting = true;
+                else pendingBytes += bytes;
                 return;
             }
             discard();
@@ -50,16 +61,9 @@ final class Outbox {
         Thread.startVirtualThread(this::disconnect);
     }
 
-    private void drain() {
-        while (true) {
-            TextMessage message;
-            synchronized (this) {
-                message = queue.poll();
-                if (message == null) {
-                    sending = false;
-                    return;
-                }
-            }
+    private void drain(TextMessage first) {
+        TextMessage message = first;
+        while (message != null) {
             try {
                 session.sendMessage(message);
             } catch (Exception e) {
@@ -71,7 +75,10 @@ final class Outbox {
                 return;
             }
             synchronized (this) {
-                pendingChars -= message.getPayloadLength();
+                message = queue.poll();
+                if (message == null) sending = false;
+                else if (message.getPayloadLength() > MAX_PENDING_BYTES) largeWaiting = false;
+                else pendingBytes -= message.getPayloadLength();
             }
         }
     }
