@@ -9,11 +9,24 @@ export const playUrl = (gameId: number) => `/play/${gameId}`;
 
 // POST /api/v1/ws-tickets — 웹소켓 입장권(30초, 1회용). 연결할 때마다 새로 받는다.
 // 로그인하지 않았으면 401-1, 남의 게임을 테스트 플레이하려고 하면 403-3.
-export function issuePlayTicket(gameAppId: number, draft: boolean) {
-  return call<WsTicketDto>(() =>
-    client.POST("/api/v1/ws-tickets", { body: { gameAppId, draft } }),
-  );
+// roomId(같이 하기)를 넣으면 친구가 있는 그 방으로 들어가는 입장권을 준다. 친구가 없으면 403-5, 꽉 찼으면 409-7.
+export function issuePlayTicket(
+  gameAppId: number,
+  draft: boolean,
+  roomId: string | null = null,
+) {
+  // 생성된 타입(schema.d.ts)에 아직 roomId가 없어서 직접 넓혀 둔다
+  const body = { gameAppId, draft, ...(roomId ? { roomId } : {}) } as {
+    gameAppId: number;
+    draft: boolean;
+  };
+
+  return call<WsTicketDto>(() => client.POST("/api/v1/ws-tickets", { body }));
 }
+
+// 같이 하기: 친구가 있는 방으로 들어가는 플레이 화면 주소
+export const playWithFriendUrl = (gameId: number, roomId: string) =>
+  `/play/${gameId}?room=${encodeURIComponent(roomId)}`;
 
 // 웹소켓은 백엔드에 직접 연결한다. Vercel의 rewrites는 웹소켓을 넘겨 주지 않는다.
 // 그래서 로그인 쿠키가 실리지 않고, 대신 입장권으로 누구인지 알린다.
