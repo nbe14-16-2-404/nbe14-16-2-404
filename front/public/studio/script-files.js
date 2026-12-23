@@ -11,7 +11,7 @@ import { parseErrorLocation, readLocationParams } from "./error-location.js";
 
 const $ = (id) => document.getElementById(id);
 
-const server = { id: "server", name: "server", code: "", isModule: false };
+let server = { id: "server", name: "server", code: "", isModule: false };
 let modules = []; // { id, name, code, isModule }. id 는 이 화면에서만 쓴다. 이름을 바꿔도 편집기의 되돌리기 기록이 이어진다
 let current = server;
 let nextId = 1;
@@ -88,8 +88,7 @@ export function openFromAddress() {
 /** @param change 코드나 모듈 목록이 바뀔 때마다 부를 함수 */
 export function openScripts(place, change) {
   onChange = change;
-  server.code = place.script || "";
-  modules = (place.modules || []).map((m) => newModule(m.name, m.code));
+  readFiles(place);
   open(server);
 
   // 코드 편집기도 고칠 때마다 이 입력칸에 옮겨 적고 input 을 알린다
@@ -104,6 +103,19 @@ export function openScripts(place, change) {
   $("module-add").onclick = add;
   $("module-rename").onclick = rename;
   $("module-delete").onclick = remove;
+}
+
+/** 모든 파일을 다른 버전의 것으로 바꾼다. 코드 편집기의 되돌리기로 두 버전이 섞이지 않게 기록도 새로 시작한다 */
+export function replaceScripts(place) {
+  const old = files();
+  readFiles(place);
+  open(server);
+  for (const file of old) closeFile(file);
+}
+
+function readFiles(place) {
+  server = { ...server, id: "server" + nextId++, code: place.script || "" };
+  modules = (place.modules || []).map((m) => newModule(m.name, m.code));
 }
 
 export function getScripts() {

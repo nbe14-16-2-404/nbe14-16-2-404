@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -79,6 +80,10 @@ public class Room implements HostApi.Target {
     final String key;
     private final String title;
     private final boolean draft;
+    /** 수업용 비공개 방이면 true. 방 코드를 아는 사람만 들어오고(RoomManager 가 확인), 비어도 바로 닫지 않는다 */
+    private final boolean privateRoom;
+    /** 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다 */
+    private final long emptyGraceMs;
     private final String dimension;
     private final Object managerLock;
     private final Runnable onClosed;
@@ -123,6 +128,8 @@ public class Room implements HostApi.Target {
     private int logsInWindow;
     /** 테스트 플레이 방에서, 첫 사람이 들어오기 전에 스크립트가 남긴 로그. 스크립트가 먼저 실행되므로, 모아 두지 않으면 시작할 때 난 오류를 만드는 사람이 못 본다 */
     private final List<ObjectNode> earlyLogs = new ArrayList<>();
+    /** 비공개 방이 빈 뒤 닫을 예약. loop 스레드에서만 읽고 쓴다 */
+    private ScheduledFuture<?> emptyClose;
 
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
     int pendingJoins;
@@ -130,12 +137,18 @@ public class Room implements HostApi.Target {
     /** 이 방의 자리 수. 들어오는 중인 사람(pendingJoins)과 들어온 사람을 함께 센다. RoomManager 의 락 안에서만 읽고 쓴다 */
     int seats;
 
-    Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
-         ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
+    /**
+     * @param privateRoom  수업용 비공개 방이면 true. 처음엔 아무도 없으므로, emptyGraceMs 안에 아무도 들어오지 않으면 닫힌다
+     * @param emptyGraceMs 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다. 비공개 방이 아니면 쓰지 않는다
+     */
+    Room(String key, String title, boolean draft, boolean privateRoom, long emptyGraceMs, Place place, Object managerLock,
+         Runnable onClosed, ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
          PlayVocabularyService vocabularyService, Consumer<String> onPublicScriptError) {
         this.key = key;
         this.title = title;
         this.draft = draft;
+        this.privateRoom = privateRoom;
+        this.emptyGraceMs = emptyGraceMs;
         this.dimension = place.dimension;
         this.managerLock = managerLock;
         this.onClosed = onClosed;
@@ -155,6 +168,8 @@ public class Room implements HostApi.Target {
         });
         loop.execute(() -> script = new ServerScript(scriptCode, scriptModules, mapper.writeValueAsString(parts.values()), this));
         loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+        // 비공개 방은 만든 사람이 코드를 나눠 주는 동안 비어 있다. 그동안 닫지 않고, 오래 아무도 오지 않을 때만 닫는다
+        if (privateRoom) loop.execute(this::closeIfEmpty);
     }
 
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
@@ -174,6 +189,10 @@ public class Room implements HostApi.Target {
 
     boolean isDraft() {
         return draft;
+    }
+
+    boolean isPrivate() {
+        return privateRoom;
     }
 
     void enqueueJoin(WebSocketSession session, String name, long memberId) {
@@ -207,6 +226,11 @@ public class Room implements HostApi.Target {
             }
             closeIfEmpty();
             return;
+        }
+        // 비공개 방이 비어서 잡아 둔 닫기 예약을 푼다
+        if (emptyClose != null) {
+            emptyClose.cancel(false);
+            emptyClose = null;
         }
         PlayerState p = new PlayerState();
         p.id = "u" + (++playerSeq);
@@ -673,7 +697,25 @@ public class Room implements HostApi.Target {
         return new TextMessage(LONE_SURROGATE.matcher(msg.toString()).replaceAll("\uFFFD"));
     }
 
+    /**
+     * 방이 비었으면 닫는다. loop 스레드에서만 부른다.
+     * <p>
+     * 비공개 방은 바로 닫지 않고 emptyGraceMs 뒤에 다시 본다. 수업 중 잠깐 모두 나갔다가(쉬는 시간, 새로고침) 같은 코드로 다시 들어올 수 있게 한다.
+     * 그사이 누가 들어왔다 나가면 예약을 새로 잡으므로, 마지막 사람이 나간 때부터 emptyGraceMs 동안 비어 있어야 닫힌다.
+     */
     private void closeIfEmpty() {
+        if (!privateRoom) {
+            closeNowIfEmpty();
+            return;
+        }
+        synchronized (managerLock) {
+            if (!players.isEmpty() || pendingJoins > 0 || closed) return;
+        }
+        if (emptyClose != null) emptyClose.cancel(false);
+        emptyClose = loop.schedule(this::closeNowIfEmpty, emptyGraceMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void closeNowIfEmpty() {
         synchronized (managerLock) {
             if (!players.isEmpty() || pendingJoins > 0 || closed) return;
             closed = true;
@@ -721,6 +763,8 @@ public class Room implements HostApi.Target {
     }
 
     private void dispose() {
+        // 남은 닫기 예약을 지운다. 지우지 않으면 loop 가 예약 시각까지 끝나지 않는다
+        if (emptyClose != null) emptyClose.cancel(false);
         onClosed.run();
         if (script != null) script.close();
         loop.shutdown();

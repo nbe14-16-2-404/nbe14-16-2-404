@@ -215,4 +215,61 @@ class ApiV1WsTicketControllerTest {
 
         verify(roomManager, never()).checkFriendRoom(anyLong(), any(), any(), anyInt());
     }
+
+    @Test
+    @DisplayName("비공개 방: 맞는 방 코드면, 그 비공개 방으로 들어가는 입장권을 준다")
+    @WithUserDetails("user2")
+    void t12() throws Exception {
+        when(roomManager.checkPrivateRoom(eq(publishedId), eq("AB23CD"), anyInt()))
+                .thenReturn(new RoomManager.PrivateRoomCheck(RoomManager.PrivateRoomCheck.Result.OK, publishedId + ":v1:p7"));
+
+        ResultActions result = issue("{\"gameAppId\": %d, \"roomCode\": \"AB23CD\"}".formatted(publishedId))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"));
+
+        PlayTicket ticket = playTicketService.consume(ticketOf(result));
+        assertThat(ticket.roomId()).isEqualTo(publishedId + ":v1:p7");
+        assertThat(ticket.privateRoom()).isTrue();
+    }
+
+    @Test
+    @DisplayName("비공개 방: 방 코드가 맞지 않거나 닫힌 방이면 404-1")
+    @WithUserDetails("user2")
+    void t13() throws Exception {
+        when(roomManager.checkPrivateRoom(anyLong(), any(), anyInt()))
+                .thenReturn(new RoomManager.PrivateRoomCheck(RoomManager.PrivateRoomCheck.Result.NOT_FOUND, null));
+
+        issue("{\"gameAppId\": %d, \"roomCode\": \"ZZZZZZ\"}".formatted(publishedId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("비공개 방: 방이 꽉 찼으면 409-7")
+    @WithUserDetails("user2")
+    void t14() throws Exception {
+        when(roomManager.checkPrivateRoom(anyLong(), any(), anyInt()))
+                .thenReturn(new RoomManager.PrivateRoomCheck(RoomManager.PrivateRoomCheck.Result.FULL, null));
+
+        issue("{\"gameAppId\": %d, \"roomCode\": \"AB23CD\"}".formatted(publishedId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-7"));
+    }
+
+    @Test
+    @DisplayName("비공개 방: roomCode 는 테스트 플레이, 게임 없는 입장권, 같이 하기(roomId)와 함께 쓸 수 없다 (400-1)")
+    @WithUserDetails("user1")
+    void t15() throws Exception {
+        issue("{\"gameAppId\": %d, \"draft\": true, \"roomCode\": \"AB23CD\"}".formatted(draftOnlyId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+        issue("{\"roomCode\": \"AB23CD\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+        issue("{\"gameAppId\": %d, \"roomId\": \"x\", \"roomCode\": \"AB23CD\"}".formatted(publishedId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        verify(roomManager, never()).checkPrivateRoom(anyLong(), any(), anyInt());
+    }
 }
