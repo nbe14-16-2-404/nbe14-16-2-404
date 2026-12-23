@@ -451,7 +451,7 @@ class ServerScriptTest {
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"b\"}"); // 바로 또 띄우면 막는다
             assertThat(r.calls).containsExactly(
-                    "prompt u1 CHECKPOINT", "message u1 창 띄움 / false", "message u1 구매 창을 너무 자주 띄웠습니다 / false");
+                    "prompt u1 CHECKPOINT", "message u1 창 띄움 / false", "message u1 잠시 뒤에 다시 시도해 주세요 / false");
 
             r.calls.clear();
             s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
@@ -493,7 +493,7 @@ class ServerScriptTest {
         assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull(); // 거절된 직후에도 바로 띄울 수 있다
 
         clock.addAndGet(ofSeconds(3).toNanos() - 1);
-        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("구매 창을 너무 자주 띄웠습니다");
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("잠시 뒤에 다시 시도해 주세요");
         assertThat(api.promptPurchase("u2", "CHECKPOINT")).isNull(); // 다른 플레이어는 따로 센다
 
         clock.addAndGet(1);
@@ -529,11 +529,16 @@ class ServerScriptTest {
 
     @Test
     void market_등록된_상품인지_오류_없이_확인할_수_있다() {
-        Recorder r = new Recorder();
+        Recorder r = new Recorder() {
+            @Override
+            public boolean hasProduct(String code) { return code.equals("CHECKPOINT") || code.equals("3"); }
+        };
+        // 숫자 3은 market.prompt가 받지 않으므로 여기서도 false여야 한다
         try (ServerScript s = new ServerScript("""
-                for (const code of ['CHECKPOINT', 'OTHER_GAME_ITEM', undefined, 3]) broadcast(market.hasProduct(code));
+                for (const code of ['CHECKPOINT', '3', 'OTHER_GAME_ITEM', undefined, 3]) broadcast(market.hasProduct(code));
                 """, PARTS, r)) {
-            assertThat(r.calls).containsExactly("broadcast true", "broadcast false", "broadcast false", "broadcast false");
+            assertThat(r.calls).containsExactly(
+                    "broadcast true", "broadcast true", "broadcast false", "broadcast false", "broadcast false");
         }
     }
 
@@ -615,6 +620,23 @@ class ServerScriptTest {
             touch(s, "u2", "lava-floor");
             assertThat(r.calls).contains("teleport u2 [0,7.6,-59]");
         }
+    }
+
+    @Test
+    void 체크포인트_샘플_구매_창을_못_띄우면_이유를_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"guest1\",\"name\":\"a\"}");
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"b\",\"owned\":[\"CHECKPOINT\"]}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"c\"}");
+            r.calls.clear();
+            for (String id : List.of("guest1", "u1", "u2", "u2")) touch(s, id, "shop");
+        }
+        assertThat(r.calls).containsExactly(
+                "message guest1 로그인이 필요합니다",
+                "message u1 이미 가진 상품입니다",
+                "prompt u2 CHECKPOINT",
+                "message u2 잠시 뒤에 다시 시도해 주세요");
     }
 
     @Test

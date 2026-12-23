@@ -191,7 +191,7 @@ public final class HostApi {
     public String promptPurchase(String playerId, String code) {
         long now = nanoTime.getAsLong();
         Long last = lastPromptAt.get(playerId);
-        if (last != null && now - last < PROMPT_GAP_NANOS) return "구매 창을 너무 자주 띄웠습니다";
+        if (last != null && now - last < PROMPT_GAP_NANOS) return "잠시 뒤에 다시 시도해 주세요"; // 스크립트가 플레이어에게 그대로 보여 주는 문구다
         String error = target.promptPurchase(playerId, code);
         if (error == null) lastPromptAt.put(playerId, now);
         return error;

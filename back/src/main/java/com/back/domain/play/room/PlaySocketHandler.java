@@ -11,29 +11,36 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.NoSuchElementException;
 
 /**
- * 플레이 화면의 웹소켓. 주소: /ws/play?game={게임 id}&name={닉네임}
+ * 플레이 화면의 웹소켓. 주소: /ws/play?ticket={입장권}
+ * <p>
+ * 입장권은 로그인된 REST 요청(POST /api/v1/ws-tickets)으로 받는다. 30초 동안 1번만 쓸 수 있다.
+ * 누가(회원·닉네임) 어느 게임의 어떤 방(공개·테스트 플레이)에 들어가는지는 입장권에서만 꺼낸다.
+ * 주소에 game·draft·name 을 붙여 와도 무시한다.
  * <p>
  * 여기서는 연결을 방에 넘기기만 하고, 실제 처리는 방의 루프 스레드가 한다.
- * 로그인 확인은 아직 없다. WORD-88(웹소켓 입장권)에서 game·name 대신 입장권(ticket)을 받고, 닉네임은 로그인한 회원 것을 쓴다.
+ * 다른 사이트에서 오는 연결은 WebSocketConfig 의 Origin 검사가 막는다.
  */
 @Component
 @Slf4j
 public class PlaySocketHandler extends TextWebSocketHandler {
+    /** 입장권이 없거나, 만료됐거나, 이미 쓴 입장권일 때 닫는 이유. 화면은 새 입장권을 받아 다시 연결한다 */
+    static final CloseStatus TICKET_INVALID = CloseStatus.POLICY_VIOLATION.withReason("입장권이 없거나 만료되었습니다. 다시 받아 주세요");
     /** 들어갈 수 없는 게임일 때 닫는 이유. 화면이 이 값을 보고 안내한다 */
     static final CloseStatus GAME_NOT_FOUND = CloseStatus.BAD_DATA.withReason("게임이 없거나 아직 발행되지 않았습니다");
-    static final CloseStatus DRAFT_NOT_SUPPORTED = CloseStatus.BAD_DATA.withReason("테스트 플레이 방은 아직 열 수 없습니다");
+    /** 게임이 담기지 않은 입장권(DM 등 다른 연결용)으로 게임 방에 들어오려 할 때 닫는 이유 */
+    static final CloseStatus NOT_GAME_TICKET = CloseStatus.BAD_DATA.withReason("게임 방 입장권이 아닙니다");
 
     private static final String ROOM = "room";
 
     private final RoomManager rooms;
+    private final PlayTicketService tickets;
 
-    public PlaySocketHandler(RoomManager rooms) {
+    public PlaySocketHandler(RoomManager rooms, PlayTicketService tickets) {
         this.rooms = rooms;
+        this.tickets = tickets;
     }
 
     @Override
@@ -41,28 +48,28 @@ public class PlaySocketHandler extends TextWebSocketHandler {
         URI uri = session.getUri();
         MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(uri == null ? URI.create("/") : uri).build().getQueryParams();
 
-        long gameAppId;
-        try {
-            gameAppId = Long.parseLong(query.getFirst("game"));
-        } catch (RuntimeException e) {
-            session.close(CloseStatus.BAD_DATA.withReason("game 파라미터가 없습니다"));
+        // 확인과 동시에 지운다. 같은 입장권으로 다시 들어올 수 없다
+        PlayTicket ticket = tickets.consume(query.getFirst("ticket"));
+        if (ticket == null) {
+            session.close(TICKET_INVALID);
             return;
         }
-        // 초안 방은 게임 주인만 들어가야 하는데, 지금은 누가 접속했는지 모른다. 그래서 WORD-88 전까지는 막는다.
-        if ("1".equals(query.getFirst("draft"))) {
-            session.close(DRAFT_NOT_SUPPORTED);
+        // DM 등 게임 방이 아닌 연결용 입장권으로는 게임 방에 들어올 수 없다
+        if (ticket.gameAppId() == null) {
+            session.close(NOT_GAME_TICKET);
             return;
         }
 
         Room room;
         try {
-            room = rooms.join(gameAppId, session, cleanName(query.getFirst("name")));
+            room = rooms.join(ticket.gameAppId(), ticket.draft(), session, cleanName(ticket.nickname()), ticket.memberId());
         } catch (NoSuchElementException e) {
+            // 입장권을 받은 뒤 30초 사이에 게임이 비공개 처리됐거나 지워졌다
             session.close(GAME_NOT_FOUND);
             return;
         } catch (RuntimeException e) {
             // 맵·비밀키·저장소를 읽다가 실패하면 방을 열지 못한다. 연결은 닫고 서버 로그로 원인을 남긴다.
-            log.error("방을 열지 못했습니다: game={}", gameAppId, e);
+            log.error("방을 열지 못했습니다: game={}, draft={}", ticket.gameAppId(), ticket.draft(), e);
             session.close(CloseStatus.SERVER_ERROR.withReason("방을 열지 못했습니다"));
             return;
         }
@@ -89,18 +96,9 @@ public class PlaySocketHandler extends TextWebSocketHandler {
 
     /** 다른 사람 화면에 그대로 보이는 값이라 제어 문자와 꺾쇠를 지우고 16자로 자른다. 비어 있으면 임시 이름을 준다. */
     static String cleanName(String raw) {
-        String name = raw == null ? "" : decodeOrRaw(raw).strip();
+        String name = raw == null ? "" : raw.strip();
         name = name.replaceAll("[\\p{Cntrl}<>]", "");
         if (name.isEmpty()) name = "Player" + (int) (Math.random() * 9000 + 1000);
         return name.length() > 16 ? name.substring(0, 16) : name;
-    }
-
-    /** 잘못된 %인코딩(예: %zz)은 사용자의 입력 실수라 서버 오류로 다루지 않고, 받은 글자 그대로 쓴다. */
-    private static String decodeOrRaw(String raw) {
-        try {
-            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
-            return raw;
-        }
     }
 }

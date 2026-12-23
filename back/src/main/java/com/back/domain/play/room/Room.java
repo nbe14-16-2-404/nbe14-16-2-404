@@ -88,8 +88,8 @@ public class Room implements HostApi.Target {
     private int pendingFetches;
     private int pendingSaves;
     /**
-     * 플레이어 번호 → 회원 번호. 게스트는 넣지 않는다. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
-     * 지금은 누구인지 몰라 비어 있고, 입장권(WORD-88)이 생기면 들어올 때 채운다
+     * 플레이어 번호 → 회원 번호. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
+     * 들어올 때 입장권에 담긴 회원 번호로 채운다. 플레이는 로그인한 회원만 할 수 있어 게스트는 없다
      */
     private final Map<String, Long> memberIds = new HashMap<>();
 
@@ -109,7 +109,7 @@ public class Room implements HostApi.Target {
     private int partSeq;
     private long logWindowStart;
     private int logsInWindow;
-    /** 첫 사람이 들어오기 전에 스크립트가 남긴 로그. 스크립트가 먼저 실행되므로, 모아 두지 않으면 시작할 때 난 오류를 아무도 못 본다 */
+    /** 테스트 플레이 방에서, 첫 사람이 들어오기 전에 스크립트가 남긴 로그. 스크립트가 먼저 실행되므로, 모아 두지 않으면 시작할 때 난 오류를 만드는 사람이 못 본다 */
     private final List<ObjectNode> earlyLogs = new ArrayList<>();
 
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
@@ -145,13 +145,13 @@ public class Room implements HostApi.Target {
 
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
 
-    void enqueueJoin(WebSocketSession session, String name) {
+    void enqueueJoin(WebSocketSession session, String name, long memberId) {
         sessions.put(session.getId(), session);
         loop.execute(() -> {
             synchronized (managerLock) {
                 pendingJoins--;
             }
-            join(session, name);
+            join(session, name, memberId);
         });
     }
 
@@ -168,7 +168,7 @@ public class Room implements HostApi.Target {
         }
     }
 
-    private void join(WebSocketSession raw, String name) {
+    private void join(WebSocketSession raw, String name, long memberId) {
         if (!raw.isOpen()) {
             // 들어오기 전에 연결이 끊겼으면 잡아 둔 자리를 돌려준다
             synchronized (managerLock) {
@@ -186,6 +186,7 @@ public class Room implements HostApi.Target {
         p.move.reset(now());
         players.put(p.id, p);
         playerBySession.put(raw.getId(), p.id);
+        memberIds.put(p.id, memberId);
 
         ObjectNode init = mapper.createObjectNode();
         init.put("t", "init");
@@ -491,7 +492,7 @@ public class Room implements HostApi.Target {
         if (++logsInWindow > MAX_LOGS_PER_SEC) return;
         ObjectNode log = mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500));
         if (!players.isEmpty()) broadcast(log);
-        else if (earlyLogs.size() < MAX_EARLY_LOGS) earlyLogs.add(log);
+        else if (draft && earlyLogs.size() < MAX_EARLY_LOGS) earlyLogs.add(log);
     }
 
     @Override
