@@ -51,7 +51,7 @@ public class ApiV1WalletController {
     @Operation(
             summary = "내 거래 내역",
             description = "최신 순. type으로 지급(GRANT)·충전(CHARGE)·구매(PURCHASE)·판매 수익(SALE)·정산(PAYOUT)을 구분한다. "
-                    + "amount는 늘었으면 양수, 줄었으면 음수"
+                    + "amount는 늘었으면 양수, 줄었으면 음수. createdAt에는 시간대가 붙는다"
     )
     public RsData<PageDto<LedgerEntryDto>> getLedger(
             @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,

@@ -15,6 +15,7 @@ import withLogin from "@/global/auth/hoc/withLogin";
 
 const PAGE_SIZE = 20;
 
+// 거래 시각에는 시간대가 붙어 온다 (예: 2027-01-13T03:00:00Z). 보는 사람의 시간대로 바꿔 보여 준다.
 const formatDateTime = (dateTime: string) =>
   new Date(dateTime).toLocaleString("ko-KR", {
     dateStyle: "short",
@@ -33,18 +34,28 @@ export default withLogin(function Page() {
   useEffect(() => {
     let ignore = false;
 
-    // 잔액과 거래 내역을 함께 불러온다. 따로 불러오면 그사이 거래가 생겼을 때 잔액과 맨 위 거래의 "거래 뒤 잔액"이 어긋나 보인다.
+    // 잔액과 거래 내역을 함께 요청해서 둘이 어긋날 가능성을 줄인다.
+    // 두 요청은 서버에서 따로 처리되므로 같은 시점의 값이라는 보장은 없다. 그사이 거래가 생기면
+    // 잔액과 맨 위 거래의 "거래 뒤 잔액"이 다를 수 있고, 다시 불러오면 맞춰진다.
     Promise.all([getWallet(), getLedger(page, PAGE_SIZE)]).then(
       ([walletRes, ledgerRes]) => {
         if (ignore) return;
 
-        // 실패해도 앞서 받은 잔액과 목록은 그대로 둔다. 지우면 다른 쪽으로 돌아갈 방법이 없어진다.
-        if (walletRes.ok) setBalance(walletRes.data.balance);
-        if (ledgerRes.ok) setLedger(ledgerRes.data);
+        // 둘 다 성공했을 때만 바꾼다. 한쪽만 바꾸면 새 잔액과 예전 목록이 섞여 보인다.
+        // 실패하면 앞서 받은 잔액과 목록을 그대로 둔다. 지우면 다른 쪽으로 돌아갈 방법이 없어진다.
+        if (!walletRes.ok) {
+          setErrorMsg(walletRes.msg);
+          return;
+        }
 
-        setErrorMsg(
-          !walletRes.ok ? walletRes.msg : !ledgerRes.ok ? ledgerRes.msg : "",
-        );
+        if (!ledgerRes.ok) {
+          setErrorMsg(ledgerRes.msg);
+          return;
+        }
+
+        setBalance(walletRes.data.balance);
+        setLedger(ledgerRes.data);
+        setErrorMsg("");
       },
     );
 
@@ -105,11 +116,6 @@ export default withLogin(function Page() {
                 <span className="font-bold">
                   {LEDGER_TYPE_LABELS[entry.type]}
                 </span>
-                {entry.memo && (
-                  <span className="truncate text-sm text-gray-500">
-                    {entry.memo}
-                  </span>
-                )}
                 <span className="text-xs text-gray-500">
                   {formatDateTime(entry.createdAt)}
                 </span>

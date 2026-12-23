@@ -8,18 +8,11 @@ type Schemas = components["schemas"];
 
 export type WalletDto = Schemas["WalletDto"];
 
-export type LedgerEntryType = Schemas["LedgerEntryDto"]["type"];
+export type LedgerEntryDto = Schemas["LedgerEntryDto"];
 
-// 생성된 타입(schema.d.ts)은 모든 필드를 필수로 만들어서 null로 올 수 있는 필드를 모른다.
-// 사유(memo)는 없을 수 있어 여기서 직접 적는다.
-export type LedgerEntryDto = Omit<Schemas["LedgerEntryDto"], "memo"> & {
-  memo: string | null;
-};
+export type LedgerEntryType = LedgerEntryDto["type"];
 
-export type LedgerPage = {
-  content: LedgerEntryDto[];
-  pageable: Schemas["PageableDto"];
-};
+export type LedgerPage = Schemas["PageDtoLedgerEntryDto"];
 
 // GET /api/v1/wallet. 아직 거래가 없으면 잔액 0.
 export function getWallet() {

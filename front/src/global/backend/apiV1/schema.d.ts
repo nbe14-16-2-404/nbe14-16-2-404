@@ -484,7 +484,7 @@ export interface paths {
         };
         /**
          * 내 거래 내역
-         * @description 최신 순. type으로 지급(GRANT)·충전(CHARGE)·구매(PURCHASE)·판매 수익(SALE)·정산(PAYOUT)을 구분한다. amount는 늘었으면 양수, 줄었으면 음수
+         * @description 최신 순. type으로 지급(GRANT)·충전(CHARGE)·구매(PURCHASE)·판매 수익(SALE)·정산(PAYOUT)을 구분한다. amount는 늘었으면 양수, 줄었으면 음수. createdAt에는 시간대가 붙는다
          */
         get: operations["getLedger"];
         put?: never;
@@ -698,7 +698,7 @@ export interface paths {
         };
         /**
          * 친구 목록
-         * @description 수락된 친구만, 닉네임 순. 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null
+         * @description 수락된 친구만, 닉네임 순. online은 친구가 지금 접속해 있는지(STOMP 연결이 하나라도 있으면 true). 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null
          */
         get: operations["getFriends"];
         put?: never;
@@ -1137,7 +1137,6 @@ export interface components {
             amount: number;
             /** Format: int64 */
             balanceAfter: number;
-            memo: string;
         };
         PageDtoLedgerEntryDto: {
             content: components["schemas"]["LedgerEntryDto"][];
@@ -1252,6 +1251,7 @@ export interface components {
             memberId: number;
             nickname: string;
             profileImgUrl: string;
+            online: boolean;
             playingGame: components["schemas"]["PlayingGameDto"];
         };
         PageDtoFriendDto: {
