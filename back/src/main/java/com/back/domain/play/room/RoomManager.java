@@ -60,6 +60,8 @@ public class RoomManager {
     private final Map<String, Room> privateRoomByOwner = new HashMap<>();
     /** 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다. 테스트에서 줄인다 */
     volatile long privateRoomEmptyGraceMs = 10 * 60 * 1000;
+    /** 살아 있는지 묻는 ping 을 보내는 간격(밀리초). 테스트에서 줄인다 */
+    volatile long pingIntervalMs = 10_000;
     private final SecureRandom random = new SecureRandom();
     /** 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다 */
     private int hideCount;
@@ -337,7 +339,7 @@ public class RoomManager {
         Room[] holder = new Room[1];
         Room room;
         try {
-            room = new Room(key, gameApp.getTitle(), draft, privateRoom, privateRoomEmptyGraceMs, place, this,
+            room = new Room(key, gameApp.getTitle(), draft, privateRoom, privateRoomEmptyGraceMs, pingIntervalMs, place, this,
                     () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
                     error -> scriptErrorService.record(gameAppId, version, error));
         } catch (RuntimeException e) {
