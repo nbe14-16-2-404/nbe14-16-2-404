@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
+    boolean existsByGameAppId(long gameAppId);
+
     boolean existsByGameAppIdAndCode(long gameAppId, String code);
 
     Optional<Product> findByGameAppIdAndCode(long gameAppId, String code);

@@ -126,13 +126,15 @@ class ApiV1AdmGameAppControllerTest {
     }
 
     @Test
-    @DisplayName("일반 회원은 게임 주인이어도 목록 조회와 비공개 해제를 할 수 없다 (403-1)")
+    @DisplayName("일반 회원은 게임 주인이어도 목록 조회, 비공개 처리, 비공개 해제를 할 수 없다 (403-1)")
     @WithUserDetails("user1")
     void requiresAdmin() throws Exception {
         mvc.perform(get(URL)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-1"));
-        mvc.perform(post(URL + "/" + publishedId + "/unhide"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.resultCode").value("403-1"));
+        for (String action : List.of("/hide", "/unhide")) {
+            mvc.perform(post(URL + "/" + publishedId + action))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.resultCode").value("403-1"));
+        }
     }
 
     @Test

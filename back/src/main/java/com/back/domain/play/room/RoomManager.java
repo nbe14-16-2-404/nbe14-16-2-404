@@ -1,5 +1,6 @@
 package com.back.domain.play.room;
 
+import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.play.datastore.DataStore;
 import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
@@ -19,6 +20,7 @@ import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +116,15 @@ public class RoomManager {
         HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, allowedHosts, gameSecretService.decryptAll(gameAppId));
         Set<String> productCodes = productService.findGameProductCodes(gameAppId);
         DataStore store = dataStoreService.open(gameAppId, scope);
+        if (draft) {
+            // 준비하는 사이 주인이 게임을 지웠을 수 있다. 저장소를 연 뒤에 확인해야, 그 뒤의 삭제는 열린 저장소를 보고 거절된다.
+            try {
+                gameAppService.checkExists(gameAppId);
+            } catch (RuntimeException e) {
+                dataStoreService.close(gameAppId, scope);
+                throw e;
+            }
+        }
 
         synchronized (this) {
             if (hideCount != hideCountBefore) {
@@ -168,6 +179,22 @@ public class RoomManager {
                 .filter(e -> e.getKey().startsWith(prefix))
                 .map(e -> e.getValue().seats)
                 .toList();
+    }
+
+    /**
+     * 넘긴 회원 중 공개 방에 들어가 있는 회원의 게임과 방. 친구 목록의 "플레이 중인 게임"에서 쓴다. ({@link RoomPlayingGameFinder})
+     * 테스트 플레이(초안) 방은 주인만 들어가고 같이 하기로 따라 들어갈 수 없으므로 넣지 않는다.
+     */
+    synchronized Map<Long, PlayingGameDto> findPlayingGames(Collection<Long> memberIds) {
+        Map<Long, PlayingGameDto> result = new HashMap<>();
+        for (Room room : rooms.values()) {
+            if (room.closed || room.isDraft()) continue;
+            for (Long memberId : memberIds) {
+                if (!result.containsKey(memberId) && room.hasMember(memberId))
+                    result.put(memberId, new PlayingGameDto(room.gameAppId(), room.title(), room.key));
+            }
+        }
+        return result;
     }
 
     /** 지금 열려 있는 방 수. 테스트와 상한(WORD-105)에서 쓴다. */

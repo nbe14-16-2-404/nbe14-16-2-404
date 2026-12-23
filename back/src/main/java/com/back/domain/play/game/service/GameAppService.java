@@ -128,6 +128,12 @@ public class GameAppService {
         return gameApp;
     }
 
+    /** 게임이 지워지지 않았는지 확인한다. 지우는 중이면 끝날 때까지 기다린다. 없으면 NoSuchElementException */
+    @Transactional
+    public void checkExists(long id) {
+        gameAppRepository.findWithLockById(id).orElseThrow();
+    }
+
     /** 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
     @Transactional
     public GameApp hide(long id) {

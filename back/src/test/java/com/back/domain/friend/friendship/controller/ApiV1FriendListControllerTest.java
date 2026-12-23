@@ -6,6 +6,7 @@ import com.back.domain.friend.friendship.service.FriendshipService;
 import com.back.domain.friend.friendship.service.PlayingGameFinder;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.presence.PresenceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,8 @@ public class ApiV1FriendListControllerTest {
     private MemberService memberService;
     @Autowired
     private FriendshipService friendshipService;
+    @Autowired
+    private PresenceService presenceService;
 
     // 방 서버가 등록할 빈 자리. 따로 정하지 않으면 아무도 플레이 중이 아니다. (빈 맵)
     @MockitoBean
@@ -89,6 +92,7 @@ public class ApiV1FriendListControllerTest {
                 .andExpect(jsonPath("$.data.content[0].nickname").value("유저2"))
                 // 프로필 사진이 없는 회원은 MemberDto와 같이 기본 이미지가 나온다.
                 .andExpect(jsonPath("$.data.content[0].profileImgUrl").value(user2.getProfileImgUrlOrDefault()))
+                .andExpect(jsonPath("$.data.content[0].online").value(false))
                 .andExpect(jsonPath("$.data.content[0].playingGame").doesNotExist())
                 .andExpect(jsonPath("$.data.pageable.pageNumber").value(1))
                 .andExpect(jsonPath("$.data.pageable.totalElements").value(1));
@@ -244,5 +248,26 @@ public class ApiV1FriendListControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content.length()").value(1))
                 .andExpect(jsonPath("$.data.content[0].playingGame").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("친구 목록, 접속해 있는 친구는 online이 true다 (STOMP 연결이 있는 친구)")
+    @WithUserDetails("user1")
+    void t13() throws Exception {
+        makeFriends(user1, user2);
+        makeFriends(user1, user3);
+        // 실제 STOMP 연결 대신, 연결이 생겼을 때 부르는 메서드로 user2만 접속한 상태를 만든다
+        presenceService.connected("t13-user2", user2.getId());
+
+        try {
+            getFriends("")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.content[0].memberId").value(user2.getId()))
+                    .andExpect(jsonPath("$.data.content[0].online").value(true))
+                    .andExpect(jsonPath("$.data.content[1].memberId").value(user3.getId()))
+                    .andExpect(jsonPath("$.data.content[1].online").value(false));
+        } finally {
+            presenceService.disconnected("t13-user2");
+        }
     }
 }

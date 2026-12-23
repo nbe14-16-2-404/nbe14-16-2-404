@@ -251,6 +251,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{gameAppId}/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 게임 상품 등록
+         * @description 자기 게임에 상품을 등록한다. 응답 data는 상품 ID. 없는 게임이면 404-1, 주인이 아니면 403-3, 그 게임에 같은 코드가 있으면 409-6, 코드·이름·가격이 잘못되면 400-1
+         */
+        post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/friends/requests": {
         parameters: {
             query?: never;
@@ -305,6 +325,46 @@ export interface paths {
          * @description 요청을 받은 사람이 아니면 403-2, 이미 친구면 409-3
          */
         post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adm/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 플랫폼 상품 등록
+         * @description 어느 게임에도 속하지 않는 플랫폼 상품을 등록한다. 응답 data는 상품 ID. 같은 코드의 플랫폼 상품이 있으면 409-6, 코드·이름·가격이 잘못되면 400-1
+         */
+        post: operations["register_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adm/members/{memberId}/coin-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 코인 지급
+         * @description 원장에 지급(GRANT) 한 줄을 남긴다. 없는 회원이면 404-1, 금액·사유가 잘못되면 400-1
+         */
+        post: operations["grant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -387,6 +447,46 @@ export interface paths {
          * @description 검색어(kw)가 이름에 들어 있는 단어를 찾는다. 검색어와 같은 단어가 맨 앞. 검색어가 사전에 있는 명사면 처음 찾는 단어도 결과에 나온다. 사전 장애 때는 DB에 있는 단어로만 검색한다(200-1).
          */
         get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 잔액
+         * @description 아직 거래가 없으면 잔액 0
+         */
+        get: operations["getWallet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wallet/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 거래 내역
+         * @description 최신 순. type으로 지급(GRANT)·충전(CHARGE)·구매(PURCHASE)·판매 수익(SALE)·정산(PAYOUT)을 구분한다. amount는 늘었으면 양수, 줄었으면 음수. createdAt에는 시간대가 붙는다
+         */
+        get: operations["getLedger"];
         put?: never;
         post?: never;
         delete?: never;
@@ -523,7 +623,11 @@ export interface paths {
         get: operations["getItem_1"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 발행 전 게임 삭제
+         * @description 초안·비밀키·저장값을 함께 지운다. 되돌릴 수 없다. 주인이 아니면 403-3, 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8
+         */
+        delete: operations["delete_2"];
         options?: never;
         head?: never;
         patch?: never;
@@ -598,7 +702,7 @@ export interface paths {
         };
         /**
          * 친구 목록
-         * @description 수락된 친구만, 닉네임 순. 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null
+         * @description 수락된 친구만, 닉네임 순. online은 친구가 지금 접속해 있는지(STOMP 연결이 하나라도 있으면 true). 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null
          */
         get: operations["getFriends"];
         put?: never;
@@ -754,7 +858,7 @@ export interface paths {
          * 친구 삭제·요청 취소
          * @description 친구를 끊거나, 수락 전인 요청을 지운다. 그 관계의 두 회원이 아니면 403-2
          */
-        delete: operations["delete_2"];
+        delete: operations["delete_3"];
         options?: never;
         head?: never;
         patch?: never;
@@ -972,15 +1076,37 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameAppDto"];
         };
-        FriendRequestReqBody: {
-            /** Format: int64 */
-            memberId: number;
+        ProductRegisterReqBody: {
+            code: string;
+            name: string;
+            price: number;
         };
         RsDataLong: {
             resultCode: string;
             msg: string;
             /** Format: int64 */
             data: number;
+        };
+        FriendRequestReqBody: {
+            /** Format: int64 */
+            memberId: number;
+        };
+        CoinGrantReqBody: {
+            amount: number;
+            memo: string;
+        };
+        RsDataWalletDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["WalletDto"];
+        };
+        WalletDto: {
+            /** @enum {string} */
+            ownerType: "MEMBER" | "PLATFORM";
+            /** Format: int64 */
+            ownerId: number;
+            /** Format: int64 */
+            balance: number;
         };
         VocabularyModifyReqBody: {
             isMemorized: boolean;
@@ -1003,6 +1129,27 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoWordDto"];
+        };
+        LedgerEntryDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            type: "GRANT" | "CHARGE" | "PURCHASE" | "SALE" | "FEE" | "PAYOUT";
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            balanceAfter: number;
+        };
+        PageDtoLedgerEntryDto: {
+            content: components["schemas"]["LedgerEntryDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoLedgerEntryDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoLedgerEntryDto"];
         };
         PageDtoVocabularyDto: {
             content: components["schemas"]["VocabularyDto"][];
@@ -1108,6 +1255,7 @@ export interface components {
             memberId: number;
             nickname: string;
             profileImgUrl: string;
+            online: boolean;
             playingGame: components["schemas"]["PlayingGameDto"];
         };
         PageDtoFriendDto: {
@@ -1698,6 +1846,41 @@ export interface operations {
             };
         };
     };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameAppId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductRegisterReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataLong"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     request: {
         parameters: {
             query?: never;
@@ -1780,6 +1963,74 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    register_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductRegisterReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataLong"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    grant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinGrantReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataWalletDto"];
                 };
             };
             /** @description Bad Request */
@@ -1941,6 +2192,67 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoWordDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getWallet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataWalletDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getLedger: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoLedgerEntryDto"];
                 };
             };
             /** @description Bad Request */
@@ -2156,6 +2468,37 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    delete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
                 };
             };
             /** @description Bad Request */
@@ -2512,7 +2855,7 @@ export interface operations {
             };
         };
     };
-    delete_2: {
+    delete_3: {
         parameters: {
             query?: never;
             header?: never;

@@ -9,6 +9,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.back.domain.play.datastore.DataStoreScope.DRAFT;
@@ -120,6 +122,62 @@ class DataStoreServiceTest {
         closing.join();
         service.close(GAME, LIVE);
         assertThat(repository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("마지막 저장에 실패한 게임도 저장값을 지울 수 있고, 남아 있던 값이 나중에 다시 저장되지 않는다")
+    void deletesAfterCloseFails() {
+        AtomicBoolean down = new AtomicBoolean(false);
+        DataStoreService service = serviceWithTx(() -> {
+            if (down.get()) throw new IllegalStateException("DB 끊김");
+        });
+        service.open(GAME, DRAFT).set("저장됨", "1");
+        service.close(GAME, DRAFT);
+        assertThat(repository.count()).isEqualTo(1);
+
+        down.set(true);
+        service.open(GAME, DRAFT).set("저장 안 됨", "1");
+        assertThat(deleteAll(service)).isFalse(); // 아직 열려 있다
+        service.close(GAME, DRAFT);
+        down.set(false);
+
+        assertThat(deleteAll(service)).isTrue();
+        service.shutdown(); // 메모리에 남은 값이 있으면 여기서 저장된다
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("닫으면서 저장하는 중에 지우면, 저장이 끝나길 기다렸다가 그 값까지 지운다")
+    void deleteWaitsForClosingFlush() throws Exception {
+        CountDownLatch saving = new CountDownLatch(1);
+        CountDownLatch dbBack = new CountDownLatch(1);
+        DataStoreService service = serviceWithTx(() -> {
+            saving.countDown();
+            dbBack.await();
+        });
+        service.open(GAME, DRAFT).set("k", "1");
+        CompletableFuture<Void> closing = CompletableFuture.runAsync(() -> service.close(GAME, DRAFT));
+        saving.await();
+
+        CompletableFuture<Boolean> deleting;
+        try {
+            // 방이 닫히기 전이면 false라, 닫는 중이 될 때까지 다시 부른다
+            deleting = CompletableFuture.supplyAsync(() -> {
+                while (!deleteAll(service)) Thread.onSpinWait();
+                return true;
+            });
+            assertThatThrownBy(() -> deleting.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+        } finally {
+            dbBack.countDown();
+        }
+
+        assertThat(deleting.get(5, TimeUnit.SECONDS)).isTrue();
+        closing.get(5, TimeUnit.SECONDS);
+        assertThat(repository.count()).isZero();
+    }
+
+    private boolean deleteAll(DataStoreService service) {
+        return new TransactionTemplate(transactionManager).execute(status -> service.deleteAll(GAME));
     }
 
     /** DB 저장을 시작할 때마다 beforeSave를 먼저 부르는 서비스 */

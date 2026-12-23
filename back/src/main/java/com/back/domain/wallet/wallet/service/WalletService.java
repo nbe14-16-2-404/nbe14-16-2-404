@@ -12,6 +12,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +57,21 @@ public class WalletService {
     @Transactional(readOnly = true)
     public List<LedgerEntry> findEntries(Wallet wallet) {
         return ledgerEntryRepository.findByWalletOrderByIdDesc(wallet);
+    }
+
+    /**
+     * 회원의 거래 내역을 최신 순으로 한 쪽 읽는다. 아직 지갑이 없으면 빈 쪽이다 (읽기만 하므로 지갑을 만들지 않는다).
+     *
+     * @param page 1부터 센다
+     */
+    @Transactional(readOnly = true)
+    public Page<LedgerEntry> findEntryPage(Member member, int page, int pageSize) {
+        // id는 쓴 순서대로 커지므로 id 내림차순이 최신 순이다. (findByWalletOrderByIdDesc와 같은 기준)
+        PageRequest pageable = PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "id"));
+
+        return findByMember(member)
+                .map(wallet -> ledgerEntryRepository.findByWallet(wallet, pageable))
+                .orElseGet(() -> Page.empty(pageable));
     }
 
     /**
