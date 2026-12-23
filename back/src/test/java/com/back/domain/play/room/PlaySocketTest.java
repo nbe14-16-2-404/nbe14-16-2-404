@@ -1346,7 +1346,7 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("게임을 다시 발행한 뒤 비공개 방을 만들면 새 버전의 방을 연다. 옛 버전 방은 그대로 두었다가 비면 닫힌다")
+    @DisplayName("게임을 다시 발행한 뒤 비공개 방을 만들면, 옛 방이 비어 있으면 새 버전의 방을 연다. 옛 버전 방은 그대로 두었다가 닫힌다")
     void t55() throws Exception {
         privateRoomGrace(1500);
         RoomManager.PrivateRoom oldRoom = roomManager.createPrivateRoom(gameId, owner.getId());
@@ -1361,6 +1361,21 @@ class PlaySocketTest {
         assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(newRoom);
         assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
         waitUntil(() -> roomManager.roomCount() == 0); // 아무도 없으므로 둘 다 닫힌다
+    }
+
+    @Test
+    @DisplayName("수업 중(사람이 있는 비공개 방)에 게임을 다시 발행해도, 다시 만들면 같은 방과 코드를 준다")
+    void t56() throws Exception {
+        privateRoomGrace(3000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        a.next("init");
+
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.publish(owner, gameId);
+
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(room);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
     }
 
     /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */

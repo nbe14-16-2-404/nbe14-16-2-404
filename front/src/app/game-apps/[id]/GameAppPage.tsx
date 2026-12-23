@@ -146,7 +146,9 @@ function PrivateRoomPanel({
           >
             이 방에 들어가기
           </Link>
+          {/* 코드가 바뀌면 새로 그려서, 옛 링크나 "복사했어요" 문구가 남지 않게 한다 */}
           <ShareLinkButton
+            key={room.roomCode}
             gameId={gameId}
             path={playPrivateRoomUrl(gameId, room.roomCode)}
             copiedText="비공개 방 링크를 복사했어요."
