@@ -6,6 +6,7 @@ import com.back.domain.play.game.dto.GameDraftDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.entity.GameAppStatus;
 import com.back.domain.play.game.entity.GameVersion;
+import com.back.domain.play.game.event.GameHiddenEvent;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.repository.GameAppRepository;
@@ -15,6 +16,7 @@ import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.script.ServerScript;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -39,6 +41,7 @@ public class GameAppService {
     private final GameVersionRepository gameVersionRepository;
     private final GameSampleService gameSampleService;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public Page<GameApp> findPublishedPage(int page, int pageSize) {
@@ -124,11 +127,12 @@ public class GameAppService {
         return gameApp;
     }
 
-    /** 운영자 비공개 처리. 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
+    /** 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
     @Transactional
     public GameApp hide(long id) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.hide();
+        eventPublisher.publishEvent(new GameHiddenEvent(id));
         return gameApp;
     }
 
