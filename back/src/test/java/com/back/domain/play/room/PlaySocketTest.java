@@ -952,6 +952,29 @@ class PlaySocketTest {
         assertThat(a.nextText()).isEqualTo("나중 " + later);
     }
 
+    @Test
+    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭은 이어서 실행하지 않는다")
+    void clickWhileScriptIsSlow() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                const button = workspace.create({ name: '버튼', position: [5, 2, 0], size: [2, 2, 2] });
+                button.onClicked(() => {
+                  count++;
+                  const end = Date.now() + 200;
+                  while (Date.now() < end) long.indexOf('b');
+                });
+                players.onChat((player) => player.message('클릭 ' + count));
+                """);
+        Client a = join(id, "하준");
+        String button = a.next("init").path("clickable").get(0).asString();
+
+        for (int i = 0; i < 5; i++) a.send(Map.of("t", "click", "id", button));
+        a.send(Map.of("t", "chat", "text", "몇 번?")); // 클릭을 모두 처리한 뒤에 실행된다
+
+        assertThat(a.nextText()).isEqualTo("클릭 1");
+    }
+
     long publishScript(String script) {
         Place place = Place.template("3d");
         place.script = script;

@@ -384,10 +384,10 @@ public class Room implements HostApi.Target {
         if (!clickableParts.contains(partId)) return;
         // 화면은 지금 위치로, 서버는 마지막으로 받은 위치로 재므로 조금 더 멀어도 받는다
         if (distance(p.pos, parts.get(partId)) > MAX_CLICK_DISTANCE + MOVE_SLACK) return;
-        long t = now();
-        if (t < p.nextClickAt) return;
-        p.nextClickAt = t + CLICK_MIN_INTERVAL_MS;
+        if (now() < p.nextClickAt) return;
         dispatch("click", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
+        // 스크립트가 끝난 때부터 센다. 시작할 때부터 세면 느린 스크립트가 도는 동안 밀린 클릭이 쉬지 않고 이어서 실행된다
+        p.nextClickAt = now() + CLICK_MIN_INTERVAL_MS;
     }
 
     /** 점에서 블록 표면까지의 거리. 블록 안이면 0 */
