@@ -127,6 +127,26 @@ class ApiV1ScriptErrorControllerTest {
     }
 
     @Test
+    @DisplayName("같은 위치의 여러 오류를 한 줄로 묶어도, 그 줄의 마지막 시각은 가장 늦게 난 오류의 시각이라 목록에서 뒤로 밀리지 않는다")
+    @WithUserDetails("user1")
+    void mergedLastAt() throws Exception {
+        for (int i = 0; i < ScriptErrorService.MAX_PER_LOCATION; i++) scriptErrorService.record(gameId, 1, "점수 " + i + " (server.js:9)");
+        scriptErrorService.flush();
+        // 같은 위치의 새 오류 두 종류는 저장된 줄 하나("점수 2")에 묶인다. 먼저 기록된 "새 점수 A"가 맨 마지막에 한 번 더 난다
+        scriptErrorService.record(gameId, 1, "새 점수 A (server.js:9)");
+        scriptErrorService.record(gameId, 1, "새 점수 B (server.js:9)");
+        scriptErrorService.record(gameId, 1, "다른 오류 (server.js:5)");
+        scriptErrorService.record(gameId, 1, "새 점수 A (server.js:9)");
+        scriptErrorService.flush();
+
+        mvc.perform(get(url))
+                .andExpect(jsonPath("$.data", hasSize(ScriptErrorService.MAX_PER_LOCATION + 1)))
+                .andExpect(jsonPath("$.data[0].message").value("점수 2 (server.js:9)"))
+                .andExpect(jsonPath("$.data[0].count").value(4))
+                .andExpect(jsonPath("$.data[1].message").value("다른 오류 (server.js:5)"));
+    }
+
+    @Test
     @DisplayName("스크립트가 멈췄다는 오류는 위치 없는 오류와 묶이거나, 한꺼번에 난 다른 오류에 밀려 버려지지 않는다")
     @WithUserDetails("user1")
     void stopReason() throws Exception {
