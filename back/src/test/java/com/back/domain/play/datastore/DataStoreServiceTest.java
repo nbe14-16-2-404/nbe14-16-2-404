@@ -61,6 +61,30 @@ class DataStoreServiceTest {
     }
 
     @Test
+    @DisplayName("지운 값은 다시 열어도 돌아오지 않는다. 지운 뒤 다시 저장하면 새 값이 남는다")
+    void removes() {
+        DataStore store = service.open(GAME, LIVE);
+        for (String key : List.of("지움", "다시 저장", "그대로")) store.set(key, "1");
+        service.close(GAME, LIVE);
+
+        store = service.open(GAME, LIVE);
+        store.remove("지움");
+        store.remove("다시 저장");
+        store.set("다시 저장", "2");
+        store.set("저장 전에 지움", "1");
+        store.remove("저장 전에 지움");
+        store.remove("없는 키");
+        service.close(GAME, LIVE);
+
+        DataStore reopened = service.open(GAME, LIVE);
+        assertThat(reopened.get("지움")).isNull();
+        assertThat(reopened.get("다시 저장")).isEqualTo("2");
+        assertThat(reopened.get("그대로")).isEqualTo("1");
+        service.close(GAME, LIVE);
+        assertThat(repository.count()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("테스트 플레이와 공개 게임의 저장소는 서로 다르다")
     void draftIsSeparate() {
         service.open(GAME, DRAFT).set("k", "1");
@@ -221,6 +245,52 @@ class DataStoreServiceTest {
         for (int i = 0; i < DataStore.MAX_KEYS; i++) assertThat(store.set("k" + i, "1")).isNull();
         assertThat(store.set("하나 더", "1")).contains("한도");
         assertThat(store.set("k0", "2")).isNull();
+
+        store.remove("k0");
+        assertThat(store.set("하나 더", "1")).isNull();
+    }
+
+    @Test
+    @DisplayName("저장하지 못하는 동안 저장하고 지우기를 되풀이해도 밀린 변경이 끝없이 쌓이지 않고, 저장되면 다시 쓸 수 있다")
+    void limitsUnsaved() {
+        List<Runnable> tasks = new ArrayList<>();
+        boolean[] down = {true};
+        DataStore[] opened = new DataStore[1];
+        DataStore store = opened[0] = new DataStore(Map.of("coins", "1"), batch -> {
+            if (!down[0]) return;
+            assertThat(opened[0].set("쓰는 중에", "1")).contains("밀려"); // 실패하면 돌아올 것까지 센다
+            throw new IllegalStateException("DB 끊김");
+        }, tasks::add);
+        for (int i = 0; i < DataStore.MAX_UNSAVED; i++) {
+            assertThat(store.set("k" + i, "1")).isNull();
+            store.remove("k" + i);
+        }
+        assertThatThrownBy(() -> tasks.removeFirst().run()).hasMessage("DB 끊김");
+        assertThat(store.set("하나 더", "1")).contains("밀려");
+        assertThat(store.set("coins", "2")).isNull(); // 이미 있는 키의 값은 고칠 수 있다
+
+        down[0] = false;
+        tasks.removeFirst().run(); // 거절하면서 다시 예약한 저장
+        assertThat(store.set("하나 더", "1")).isNull();
+    }
+
+    @Test
+    @DisplayName("저장하는 사이에 지운 값은, 그 저장이 실패해도 되살아나지 않는다")
+    void removedWhileWriteFails() {
+        List<Map<String, String>> written = new ArrayList<>();
+        DataStore[] store = new DataStore[1];
+        store[0] = new DataStore(Map.of(), batch -> {
+            written.add(batch);
+            if (written.size() > 1) return;
+            store[0].remove("k");
+            throw new IllegalStateException("DB 끊김");
+        }, task -> { });
+
+        store[0].set("k", "1");
+        assertThatThrownBy(store[0]::flush).hasMessage("DB 끊김");
+        store[0].flush();
+
+        assertThat(written.getLast()).containsOnlyKeys("k").containsEntry("k", null);
     }
 
     @Test

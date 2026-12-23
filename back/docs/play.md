@@ -21,7 +21,7 @@
 | 1 | `game/entity/GameApp`, `GameVersion` | 게임과 버전. 버전 0 = 초안, 1부터 = 발행본 |
 | 2 | `game/service/GameAppService` | 만들기 → 저장 → 발행 |
 | 3 | `game/controller/ApiV1GameAppController` | 주소와 입력 검증 |
-| 4 | `datastore/DataStore` → `DataStoreService` | 스크립트의 `datastore.get/set`이 DB에 남기까지 |
+| 4 | `datastore/DataStore` → `DataStoreService` | 스크립트의 `datastore.get/set/remove`가 DB에 남기까지 |
 | 5 | `secret/SecretCipher` → `GameSecretService` | 비밀키 암호화 |
 | 6 | `script/ServerScript`, `resources/play/script/runtime.js` | 회원 스크립트 샌드박스 (데모 그대로) |
 | 7 | `http/HttpGateway` | 스크립트의 외부 호출 관문 |
@@ -96,8 +96,10 @@ players.onJoin((player) => shop.open(player));
 - 모듈 코드는 `runtime.js`를 실행한 **뒤에** 읽어야 합니다. 먼저 읽으면 `runtime.js`가 없애는 기능(`Proxy` 등)을 모듈이 챙겨 둘 수 있습니다. (`script/ServerScript`)
 
 **스크립트는 결제할 수 없다.** `market.prompt(player, 상품코드)`는 플랫폼의 구매 확인 창을 띄워 달라는 요청일 뿐입니다. 스크립트가 사용자 몰래 코인을 쓰지 못하게, 결제하는 API는 만들지 않았습니다.
-한 플레이어에게는 3초에 한 번만 창을 띄웁니다. 스크립트가 시계(`Date.now`)를 바꿔 피할 수 없게 Java(`HostApi`)에서 셉니다.
-흐름은 `market.prompt` → 확인 창 → 사용자가 누름 → 구매 API → 방에 알림 → `players.onPurchase`입니다. 구매 API(`POST /api/v1/purchases`)는 있고, 확인 창과 방에 알리는 부분은 아직 없습니다.
+흐름은 `market.prompt` → 확인 창 → 사용자가 누름 → 구매 API → 방에 알림 → `players.onPurchase`입니다. 방 서버는 창을 띄워 달라는 메시지(`purchase`)를 그 플레이어 화면에만 보내고, 플레이 화면이 `POST /api/v1/purchases`를 직접 부릅니다. 웹소켓으로는 살 수 없습니다. 창이 뜨는 순간의 클릭으로 사지 않게 1초 동안 구매 버튼을 막고, 플레이 중에 로그인 계정이 바뀌었으면 사지 않습니다. 구매가 DB에 커밋되면 방 서버가 그 회원의 접속 모두에 알립니다.
+창은 한 번에 하나만 뜹니다. 화면이 창을 닫았다고 알리면(`purchaseClosed`) 3초 뒤부터 다시 띄울 수 있습니다. 스크립트가 시계(`Date.now`)를 바꿔 피할 수 없게 Java(`Room`)에서 셉니다. 창을 띄우지 못하면 `reason`에 이유가 옵니다.
+제작자는 자기 게임의 상품을 살 수 없습니다. 그래서 테스트 플레이에서는 창이 뜨는 것까지만 확인할 수 있습니다.
+등록된 상품은 방을 열 때 읽습니다. 방이 열린 뒤에 등록한 상품은 다음에 열리는 방부터 보입니다. 사람이 계속 있는 방은 닫히지 않으므로, 바로 보이게 하려면 게임을 다시 발행합니다(다음 입장부터 새 방이 열립니다).
 상품은 한 번 사면 계속 가지는 이용권뿐입니다. 부활권처럼 여러 번 사는 소모성 상품은 팔 수 없습니다.
 구매 직후 나간 플레이어는 `onPurchase`를 못 받습니다. 그래서 효과는 `onPurchase`에서 한 번 주지 말고, 필요할 때마다 `player.owns`로 확인하는 편이 안전합니다. `resources/play/samples/fade-obby.server.js`(체크포인트 이용권)가 예시입니다.
 
@@ -110,6 +112,7 @@ players.onJoin((player) => shop.open(player));
 | — | `GET /api/v1/game-apps/{id}/versions`, `/versions/{version}` | 잘못 고쳐 발행했을 때 예전에 발행한 맵과 스크립트를 에디터로 다시 불러온다 |
 | — | `DELETE /api/v1/game-apps/{id}` | 잘못 만든 발행 전 게임을 지운다. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8 |
 | 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
+| — | 스크립트의 `datastore.remove(key)` | 키가 게임마다 1,000개까지라, 다 찼을 때 쓰지 않는 키를 지울 수 있어야 한다 |
 | — | 스크립트의 `market.hasProduct(code)` | `market.prompt`는 등록되지 않은 상품이면 오류를 낸다. 상품을 등록하기 전에도 게임이 돌아가게 하려면 먼저 물어볼 수 있어야 한다 |
 
 ## 에디터 화면
@@ -187,10 +190,10 @@ three는 에디터와 플레이 화면이 `front/package.json`의 같은 버전�
 |---|---|
 | `g.draft` / `g.published` | `gameAppService.loadPlace(id, 0)` / `loadPlace(id, publishedVersion)` |
 | 게임의 허용 도메인 | `gameAppService.findAllowedHosts(id, version)`. `loadPlace`와 같은 버전으로 부른다 |
-| `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
+| `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set/remove`만 |
 | `secrets.all(id)` | `gameSecretService.decryptAll(id)` (풀 수 없는 비밀키는 빠진다) |
 | (없음) | `HostApi.Target.saveToVocabulary`에서 `playVocabularyService.save(게임 id, 회원 id 또는 게스트면 null, 단어, done)`. `done`이 준 값은 방 루프에서 `vocabulary` 이벤트로 전달 |
-| (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 방을 열 때 읽어 둔 목록으로 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 게스트이거나 창이 이미 열려 있으면 이유를 돌려준다 |
+| (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 방을 열 때 읽어 둔 목록으로 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 이미 가졌거나, 창이 열려 있거나, 닫은 지 3초가 안 됐으면 이유를 돌려준다 |
 | (없음) | 스크립트의 `join` 이벤트에 `owned`(가진 상품 코드 배열)를 넣고, 구매가 커밋된 뒤 회원 번호로 알림을 받아 그 회원의 지금 접속 모두에 `purchase` 이벤트(`playerId`, `code`)를 보낸다. 플레이어 번호는 접속할 때마다 바뀌므로 창을 띄울 때의 번호로 보내지 않는다 |
 
 `loadPlace`는 권한을 확인하지 않습니다. 그래서 초안 방은 입장권을 발급할 때 게임 주인인지 확인합니다.
@@ -239,8 +242,6 @@ three는 에디터와 플레이 화면이 `front/package.json`의 같은 버전�
 
 - 운영 주소에서 두 탭으로 플레이 확인. 로컬은 화면과 서버가 같은 호스트라 웹소켓 연결 문제가 보이지 않는다
 - 플레이 화면의 터치 조작. 지금은 키보드와 마우스만 된다
-- 샘플 게임의 체크포인트 이용권(코드 `CHECKPOINT`) 상품 등록. 개발용 샘플 데이터(`PlayDevInitData`)에 함께 넣는다 (상품 엔티티가 생긴 뒤). 샘플 게임이 이미 있는 DB에도 등록되게 한다. 그 전에는 판매대에 "준비 중"이 뜬다
-- `market`의 구매 확인 창과 실제 구매 연결
 - `korean`의 사전 기능(`isNoun`, `lookup`, `randomNoun`). 끝말잇기 샘플은 아직 `http.fetch`로 사전을 직접 부른다
 - 초성 퀴즈 템플릿. 공식 게임이 만들어지면 샘플 파일로 추가한다
 - 공개 목록의 플레이 인원 (방 서버가 생긴 뒤)
