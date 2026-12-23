@@ -8,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 const MAX_RESULTS = 200; // 한 글자만 쳐도 수만 줄이 걸릴 수 있다. 다 그리면 화면이 멈춘다
 const MAX_BEFORE = 30;
 const MAX_TEXT = 200;
+const REFRESH_DELAY = 200; // 치는 동안에는 기다린다 (밀리초)
 
 /**
  * 대소문자를 가리지 않고 찾는다. 한 줄에 여러 번 나와도 결과는 하나다.
@@ -62,8 +63,18 @@ export function mountScriptSearch(showCode) {
   };
 
   $("search-toggle").onclick = () => toggle(panel.hidden);
-  // 코드를 고치고 돌아오면 줄 번호가 달라졌을 수 있어 칸에 들어올 때도 다시 찾는다
-  input.oninput = input.onfocus = () => render(input.value);
+  const refresh = () => {
+    if (!panel.hidden) render(input.value);
+  };
+  input.oninput = input.onfocus = refresh;
+  // 결과를 하나씩 눌러 고치다 줄이 늘거나 줄면 나머지 결과의 줄 번호가 어긋난다. 그래서 코드가 바뀌면 다시 찾는다
+  let timer;
+  $("script").addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, REFRESH_DELAY);
+  });
+  // 모듈을 지우거나 이름을 바꾼 것은 위에서 알 수 없어, 결과를 누르러 올 때 다시 찾는다
+  panel.onpointerenter = refresh;
   panel.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     e.stopPropagation(); // 크게 보기까지 함께 풀리지 않게 한다
