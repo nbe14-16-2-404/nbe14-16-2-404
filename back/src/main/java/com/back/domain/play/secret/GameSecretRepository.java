@@ -9,4 +9,6 @@ public interface GameSecretRepository extends JpaRepository<GameSecret, Long> {
     List<GameSecret> findByGameAppIdOrderByName(long gameAppId);
 
     Optional<GameSecret> findByGameAppIdAndName(long gameAppId, String name);
+
+    void deleteByGameAppId(long gameAppId);
 }

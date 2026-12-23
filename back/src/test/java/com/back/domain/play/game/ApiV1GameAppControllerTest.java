@@ -1,11 +1,19 @@
 package com.back.domain.play.game;
 
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.datastore.DataStoreEntry;
+import com.back.domain.play.datastore.DataStoreEntryRepository;
+import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.secret.GameSecret;
+import com.back.domain.play.secret.GameSecretRepository;
+import com.back.domain.shop.product.service.ProductService;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +53,16 @@ class ApiV1GameAppControllerTest {
     GameSampleService gameSampleService;
     @Autowired
     MemberService memberService;
+    @Autowired
+    GameAppRepository gameAppRepository;
+    @Autowired
+    GameSecretRepository gameSecretRepository;
+    @Autowired
+    DataStoreEntryRepository dataStoreEntryRepository;
+    @Autowired
+    ProductService productService;
+    @Autowired
+    EntityManager entityManager;
 
     /** user1이 만든, 아직 발행하지 않은 게임 */
     long gameId;
@@ -357,5 +375,81 @@ class ApiV1GameAppControllerTest {
         mvc.perform(post("/api/v1/adm/game-apps/" + gameId + "/hide"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.resultCode").value("403-1"));
+    }
+
+    @Test
+    @DisplayName("삭제: 발행 전 게임을 초안·허용 도메인·비밀키·저장값과 함께 지우고, 다른 게임의 것은 남긴다")
+    @WithUserDetails("user1")
+    void deleteDraftGame() throws Exception {
+        var owner = memberService.findByUsername("user1").get();
+        long otherId = gameAppService.create(owner, "남길 게임", "", Place.template("3d")).getId();
+        save("", "[]", "[\"example.com\"]").andExpect(status().isOk());
+        for (long id : new long[]{gameId, otherId}) {
+            gameSecretRepository.save(new GameSecret(gameAppRepository.findById(id).get(), "KEY", "암호문"));
+            dataStoreEntryRepository.save(new DataStoreEntry(id, DataStoreScope.DRAFT, "점수", "1"));
+        }
+
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"));
+        entityManager.flush(); // 남은 참조가 있으면 여기서 외래 키 오류가 난다
+        entityManager.clear();
+
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(status().isNotFound());
+        assertThat(gameSecretRepository.findByGameAppIdOrderByName(gameId)).isEmpty();
+        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(gameId, DataStoreScope.DRAFT)).isEmpty();
+
+        mvc.perform(get(URL + "/" + otherId + "/draft")).andExpect(status().isOk());
+        assertThat(gameSecretRepository.findByGameAppIdOrderByName(otherId)).hasSize(1);
+        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(otherId, DataStoreScope.DRAFT)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("삭제: 주인이 아니면 운영자라도 403-3, 없는 게임은 404-1")
+    @WithUserDetails("admin")
+    void deleteRequiresOwner() throws Exception {
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-3"));
+        mvc.perform(delete(URL + "/" + Long.MAX_VALUE))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("삭제: 비로그인 401-1")
+    @WithAnonymousUser
+    void deleteRequiresLogin() throws Exception {
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
+    }
+
+    @Test
+    @DisplayName("삭제: 발행한 게임과 비공개 처리된 게임은 409-8")
+    @WithUserDetails("user1")
+    void deletePublished() throws Exception {
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-8"));
+
+        gameAppService.hide(gameId);
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-8"));
+    }
+
+    @Test
+    @DisplayName("삭제: 상품이 등록된 게임은 발행 전이어도 409-8")
+    @WithUserDetails("user1")
+    void deleteWithProduct() throws Exception {
+        productService.registerGameProduct(
+                memberService.findByUsername("user1").get(), gameId, "PASS", "이용권", 50);
+
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-8"))
+                .andExpect(jsonPath("$.msg").value(containsString("상품")));
     }
 }
