@@ -14,6 +14,7 @@ import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.secret.GameSecret;
 import com.back.domain.play.secret.GameSecretRepository;
 import com.back.domain.shop.product.service.ProductService;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -243,6 +244,38 @@ class ApiV1GameAppControllerTest {
                 .andExpect(jsonPath("$.data.place.parts[1].id").value(not("a")))
                 .andExpect(jsonPath("$.data.place.parts[1].position[0]").value(5000.0))
                 .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));
+    }
+
+    ResultActions saveFrom(String savedAt, String script) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "용암 탈출", "description": "", "allowedHosts": [], "baseSavedAt": "%s",
+                 "place": {"dimension": "3d", "script": "%s", "parts": []}}
+                """.formatted(savedAt, script)));
+    }
+
+    static String savedAt(ResultActions result) throws Exception {
+        return JsonPath.read(result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.savedAt");
+    }
+
+    @Test
+    @DisplayName("초안 저장: 불러온 뒤 다른 곳에서 먼저 저장했으면 409-11이고 그 내용이 남는다. 자기가 이어서 저장하는 것은 된다")
+    @WithUserDetails("user1")
+    void saveConflict() throws Exception {
+        String loaded = savedAt(mvc.perform(get(URL + "/" + gameId + "/draft")));
+
+        String first = savedAt(saveFrom(loaded, "print(1)"));
+        saveFrom(loaded, "print(2)")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-11"));
+
+        // DB에서 다시 읽어도 저장 응답으로 준 시각과 같아야 이어서 저장할 수 있다
+        entityManager.flush();
+        entityManager.clear();
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.script").value("print(1)"));
+        saveFrom(first, "print(3)").andExpect(status().isOk());
+
+        // baseSavedAt을 보내지 않으면 덮어쓴다
+        save("print(4)").andExpect(status().isOk()).andExpect(jsonPath("$.data.place.script").value("print(4)"));
     }
 
     @Test

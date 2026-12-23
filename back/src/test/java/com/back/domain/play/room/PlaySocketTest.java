@@ -1126,7 +1126,7 @@ class PlaySocketTest {
         wall.id = "wall";
         wall.position = new double[]{5, 1, 5};
         place.parts.add(wall);
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place, null);
 
         Client after = join(gameId, true, owner, "하준");
         JsonNode init = after.next("init");
@@ -1243,7 +1243,7 @@ class PlaySocketTest {
     void publicScriptErrors() throws Exception {
         Place place = Place.template("3d");
         place.script = "print('시작');\nplayers.onChat((p, text) => { nope(); });";
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place, null);
         gameAppService.publish(owner, gameId);
 
         Client draft = join(gameId, true, owner, "하준");
@@ -1494,7 +1494,7 @@ class PlaySocketTest {
         privateRoomGrace(1500);
         RoomManager.PrivateRoom oldRoom = roomManager.createPrivateRoom(gameId, owner.getId());
 
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"), null);
         gameAppService.publish(owner, gameId);
         RoomManager.PrivateRoom newRoom = roomManager.createPrivateRoom(gameId, owner.getId());
 
@@ -1514,7 +1514,7 @@ class PlaySocketTest {
         Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
         a.next("init");
 
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"), null);
         gameAppService.publish(owner, gameId);
 
         assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(room);

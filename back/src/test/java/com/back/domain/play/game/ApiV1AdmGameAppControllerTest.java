@@ -93,7 +93,7 @@ class ApiV1AdmGameAppControllerTest {
     @WithUserDetails("admin")
     void unhideKeepsPublishedInfo() throws Exception {
         gameAppService.hide(publishedId);
-        gameAppService.saveDraft(owner, publishedId, "고친 제목", "", List.of(), Place.template("3d"));
+        gameAppService.saveDraft(owner, publishedId, "고친 제목", "", List.of(), Place.template("3d"), null);
 
         mvc.perform(post(URL + "/" + publishedId + "/unhide")).andExpect(jsonPath("$.data.title").value("공개 게임"));
         mvc.perform(get("/api/v1/game-apps/" + publishedId))

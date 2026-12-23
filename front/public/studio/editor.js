@@ -11,6 +11,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 import * as api from "./api.js";
 import { mountCodeEditor } from "./code-editor.js";
+import { DraftSaver } from "./draft-saver.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
@@ -550,8 +551,18 @@ function showScriptError(message) {
   element.prepend("문법 오류: ");
 }
 
+const saver = new DraftSaver({
+  savedAt: loaded.data.savedAt,
+  api,
+  confirm: (message) => confirm(message),
+  getEdits: () => edits,
+  saveNow,
+});
+
 /** @returns 저장한 초안. 실패하면 null */
-async function save() {
+const save = () => saver.save();
+
+async function saveNow() {
   if (!$("title").value.trim()) {
     setStatus("게임 이름을 입력해 주세요", "error");
     $("title").focus();
@@ -572,7 +583,12 @@ async function save() {
       .map((h) => h.trim())
       .filter(Boolean),
   };
-  const r = await api.saveDraft(body);
+  setStatus("저장 중...");
+  const r = await saver.send(body);
+  if (r.cancelled) {
+    setStatus("저장 안 됨: 다른 곳에서 먼저 저장했습니다", "error");
+    return null;
+  }
   if (r.error) {
     setStatus("저장 실패: " + r.error.msg, "error");
     return null;

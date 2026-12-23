@@ -15,6 +15,7 @@ import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import com.back.standard.dto.PageDto;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 // v1 끝말잇기 대전이 /api/v1/games를 쓰고 있어, 회원이 만든 게임은 /api/v1/game-apps로 나눴다.
@@ -129,15 +131,19 @@ public class ApiV1GameAppController {
             @NotBlank @Size(max = 40) String title,
             @NotNull @Size(max = 500) String description,
             @NotNull List<String> allowedHosts,
-            @NotNull Place place
+            @NotNull Place place,
+            @Schema(description = "고치기 시작한 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 덮어쓴다", nullable = true)
+            LocalDateTime baseSavedAt
     ) {
     }
 
     @PutMapping("/{id}/draft")
-    @Operation(summary = "초안 저장", description = "문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3")
+    @Operation(summary = "초안 저장", description = "문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3, "
+            + "baseSavedAt이 지금 초안의 savedAt과 다르면(다른 곳에서 먼저 저장했으면) 409-11")
     public RsData<GameDraftDto> saveDraft(@PathVariable long id, @Valid @RequestBody GameDraftSaveReqBody reqBody) {
         GameDraftDto draft = gameAppService.saveDraft(
-                rq.getActor(), id, reqBody.title(), reqBody.description(), reqBody.allowedHosts(), reqBody.place());
+                rq.getActor(), id, reqBody.title(), reqBody.description(), reqBody.allowedHosts(), reqBody.place(),
+                reqBody.baseSavedAt());
 
         return new RsData<>(
                 "200-1",
