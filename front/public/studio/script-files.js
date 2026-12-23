@@ -1,12 +1,6 @@
 // 게임의 스크립트 파일들: 늘 있는 server.js 하나 + require('이름')으로 불러다 쓰는 모듈 여러 개.
 // 목록을 화면에 보여 주고, 고른 파일의 코드를 코드 편집기에 연다. 저장은 editor.js 가 getScripts() 로 읽어서 한다.
-import {
-  closeFile,
-  focusCode,
-  goToLine,
-  lineToOffset,
-  showFile,
-} from "./code-editor.js";
+import { closeFile, focusCode, goToLine, showFile } from "./code-editor.js";
 import { parseErrorLocation, readLocationParams } from "./error-location.js";
 
 const $ = (id) => document.getElementById(id);
@@ -69,7 +63,7 @@ function openAt(name, line) {
 
 /**
  * 플레이 화면의 콘솔에서 오류 위치를 누르고 왔으면(editor.html?game=3&file=shop&line=12) 그 파일의 그 줄을 연다.
- * 그 사이 코드가 바뀌어 파일이나 줄이 없으면 아무 말 없이 평소처럼 server.js 를 보여 준다. openScripts 다음에 부른다.
+ * 화면을 다 그린 뒤에 부른다. 그 사이 코드가 바뀌어 파일이나 줄이 없으면 알림창이 떠서, 닫을 때까지 나머지가 멈춘다.
  */
 export function openFromAddress() {
   const target = readLocationParams(location.search);
@@ -79,10 +73,7 @@ export function openFromAddress() {
   url.searchParams.delete("line");
   history.replaceState(history.state, "", url);
 
-  const file = target && files().find((f) => f.name === target.name);
-  if (!file) return;
-  if (target.line && !lineToOffset(file.code, target.line).found) return;
-  openAt(target.name, target.line);
+  if (target) openAt(target.name, target.line);
 }
 
 /** @param change 코드나 모듈 목록이 바뀔 때마다 부를 함수 */

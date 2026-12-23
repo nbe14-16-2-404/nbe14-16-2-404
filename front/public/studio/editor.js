@@ -51,7 +51,6 @@ dimension = place.dimension;
 showInfo(loaded.data);
 openScripts(place, markDirty);
 mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
-openFromAddress();
 $("dimension").value = dimension;
 document.title = game.title + " - 에디터";
 
@@ -73,6 +72,7 @@ if (game.publishedVersion > 0) showPublished(game.publishedVersion);
   view.render();
   requestAnimationFrame(loop);
 })();
+openFromAddress();
 
 /** 맵과 스크립트가 아닌 것: 이름, 설명, 허용 도메인 */
 function showInfo({ game, allowedHosts }) {
