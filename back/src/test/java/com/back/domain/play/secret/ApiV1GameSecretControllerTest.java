@@ -2,6 +2,7 @@ package com.back.domain.play.secret;
 
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.service.GameAppService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +37,8 @@ class ApiV1GameSecretControllerTest {
     @Autowired
     GameSecretRepository gameSecretRepository;
     @Autowired
+    GameAppRepository gameAppRepository;
+    @Autowired
     MemberService memberService;
 
     long gameId;
@@ -53,7 +56,8 @@ class ApiV1GameSecretControllerTest {
     void putAndDelete() throws Exception {
         mvc.perform(put(url + "/STDICT_KEY").contentType(MediaType.APPLICATION_JSON).content("{\"value\": \"plain-value\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0]").value("STDICT_KEY"))
+                .andExpect(jsonPath("$.data[0].name").value("STDICT_KEY"))
+                .andExpect(jsonPath("$.data[0].usable").value(true))
                 .andExpect(content().string(not(containsString("plain-value"))));
 
         assertThat(gameSecretRepository.findByGameAppIdAndName(gameId, "STDICT_KEY").get().getEncryptedValue())
@@ -68,6 +72,24 @@ class ApiV1GameSecretControllerTest {
 
         mvc.perform(delete(url + "/STDICT_KEY")).andExpect(jsonPath("$.data.length()").value(0));
         mvc.perform(delete(url + "/STDICT_KEY")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("서버가 풀 수 없는 비밀키는 usable이 false이고, 값을 다시 등록하면 true가 된다")
+    @WithUserDetails("user1")
+    void unusable() throws Exception {
+        String oldEncrypted = GameSecretDecryptTest.OLD_KEY.encrypt("old-value", gameId + ":OLD_KEY");
+        gameSecretRepository.save(new GameSecret(gameAppRepository.findById(gameId).get(), "OLD_KEY", oldEncrypted));
+
+        mvc.perform(get(url))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("OLD_KEY"))
+                .andExpect(jsonPath("$.data[0].usable").value(false))
+                .andExpect(content().string(not(containsString(oldEncrypted))));
+
+        mvc.perform(put(url + "/OLD_KEY").contentType(MediaType.APPLICATION_JSON).content("{\"value\": \"new-value\"}"))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].usable").value(true));
     }
 
     @Test

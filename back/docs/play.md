@@ -48,6 +48,8 @@
 
 **비밀키는 암호문만 저장한다.** AES-256-GCM을 쓰고, 게임 id와 이름을 함께 인증합니다. 다른 게임의 암호문을 복사해 와도 풀리지 않습니다.
 암호화 키가 없으면 평문으로 저장하지 않고 503-2로 막습니다.
+키가 바뀌었거나 없어서 풀 수 없는 비밀키는 등록되지 않은 것처럼 빼고 방을 엽니다. 서버 로그에 게임 번호와 비밀키 이름을 남기고, 에디터의 비밀키 목록에는 "사용할 수 없음: 값을 다시 저장해 보세요"라고 나옵니다(응답의 `usable`이 `false`). 키가 바뀐 경우에는 주인이 값을 다시 등록하면 새로 열리는 방부터 쓰입니다. 키가 없는 경우에는 등록도 503-2로 막히므로, 서버에 원래 키를 다시 넣어야 합니다. 그러면 저장해 둔 값이 그대로 풀립니다.
+비밀키가 없으면 `http.secret(이름)`은 오류를 냅니다. 스크립트 맨 위에서 부르면 그 아래 코드가 모두 실행되지 않으므로, `http.hasSecret(이름)`으로 먼저 확인하거나 요청 직전에 `http.secret`을 부릅니다.
 
 **두음법칙은 v1과 같은 코드를 쓴다.** `korean.canFollow`와 `korean.allowedFirstChars`는 `HostApi`를 거쳐 v1의 `DueumRule`을 부릅니다. JS로 다시 짜면 규칙이 두 벌이 되어 서로 달라질 수 있습니다.
 Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.js`에서 글자 수를 100자로 막습니다.
@@ -78,6 +80,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 |---|---|---|
 | `datastore_entry`: 게임+키 유일 | 게임+`scope`+키 유일 | 테스트 플레이가 실제 기록을 덮지 않게 나눴다 (데모도 나눠 뒀음) |
 | — | `GET /api/v1/game-apps/mine` | 발행 전 게임을 다시 찾아 편집하려면 필요하다 |
+| 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
 | — | 스크립트의 `market.hasProduct(code)` | `market.prompt`는 등록되지 않은 상품이면 오류를 낸다. 상품을 등록하기 전에도 게임이 돌아가게 하려면 먼저 물어볼 수 있어야 한다 |
 
 ## 에디터 화면
@@ -128,7 +131,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | `g.draft` / `g.published` | `gameAppService.loadPlace(id, 0)` / `loadPlace(id, publishedVersion)` |
 | 게임의 허용 도메인 | `gameAppService.findAllowedHosts(id, version)`. `loadPlace`와 같은 버전으로 부른다 |
 | `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
-| `secrets.all(id)` | `gameSecretService.decryptAll(id)` (암호화 키가 없고 등록된 비밀키도 없으면 빈 Map) |
+| `secrets.all(id)` | `gameSecretService.decryptAll(id)` (풀 수 없는 비밀키는 빠진다) |
 | (없음) | `HostApi.Target.saveToVocabulary`에서 `playVocabularyService.save(게임 id, 회원 id 또는 게스트면 null, 단어, done)`. `done`이 준 값은 방 루프에서 `vocabulary` 이벤트로 전달 |
 | (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 방을 열 때 읽어 둔 목록으로 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 게스트이거나 창이 이미 열려 있으면 이유를 돌려준다 |
 | (없음) | 스크립트의 `join` 이벤트에 `owned`(가진 상품 코드 배열)를 넣고, 구매가 커밋된 뒤 회원 번호로 알림을 받아 그 회원의 지금 접속 모두에 `purchase` 이벤트(`playerId`, `code`)를 보낸다. 플레이어 번호는 접속할 때마다 바뀌므로 창을 띄울 때의 번호로 보내지 않는다 |
@@ -145,10 +148,6 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 - **운영자가 비공개로 바꿔도 게임 주인은 테스트 플레이를 할 수 있습니다.** 비공개는 다른 사람에게서 게임을 내리는 것이고(목록·상세·공개 방), 주인은 초안을 고쳐서 확인할 수 있어야 합니다. 그래서 `closeRooms`는 공개 방(`{게임 id}:v`)만 닫고, 초안 방은 그대로 둡니다. 다시 발행은 막혀 있습니다(403-4).
 - 게임이 담기지 않은 입장권(DM 등 다른 연결용)으로는 게임 방에 들어올 수 없습니다(`게임 방 입장권이 아닙니다`로 닫음).
 - 플레이는 로그인한 회원만 합니다. 방에 들어올 때 회원 번호를 넣으므로 스크립트의 단어장 저장이 동작합니다.
-
-**붙이기 전에 막아야 하는 것**
-
-- **암호화 키 교체:** 키를 바꾸면 `decryptAll`이 예외를 던집니다. 비밀키가 있는 게임도 방은 열리게 처리해야 합니다.
 
 ## 아직 안 한 것
 
