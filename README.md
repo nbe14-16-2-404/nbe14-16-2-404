@@ -60,7 +60,8 @@
 ```
 .
 ├── back/    # Spring Boot API 서버 (localhost:8080)
-└── front/   # Next.js 웹 클라이언트 (localhost:3000)
+├── front/   # Next.js 웹 클라이언트 (localhost:3000)
+└── mcp/     # Claude로 게임을 만드는 로컬 MCP 서버 (mcp/README.md)
 ```
 
 ## 실행 방법

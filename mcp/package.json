@@ -1,0 +1,19 @@
+{
+  "name": "game-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude가 우리 플랫폼의 게임을 만들고 고칠 수 있게 하는 로컬 MCP 서버",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"tests/**/*.test.js\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}
