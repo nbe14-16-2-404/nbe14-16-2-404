@@ -31,6 +31,7 @@ const http = createHttpServer(async (req, res) => {
   }
   if (req.headers.authorization !== `Bearer ${validToken}`)
     return reply(401, null, "로그인 후 이용해 주세요.");
+  if (req.url === "/api/v1/game-apps") return; // 답하지 않는 백엔드
   if (req.url !== "/api/v1/game-apps/7/draft")
     return reply(404, null, "없는 게임입니다.");
   if (req.method === "PUT") {
@@ -45,7 +46,10 @@ const http = createHttpServer(async (req, res) => {
   reply(200, draft);
 });
 await new Promise((resolve) => http.listen(0, "127.0.0.1", resolve));
-after(() => http.close());
+after(() => {
+  http.close();
+  http.closeAllConnections();
+});
 const apiUrl = `http://127.0.0.1:${http.address().port}`;
 
 let call;
@@ -66,7 +70,12 @@ beforeEach(async () => {
     savedAt: "2026-12-23T10:00:00",
     scriptError: null,
   };
-  const platform = new Platform({ apiUrl, username: "u", password: "p" });
+  const platform = new Platform({
+    apiUrl,
+    username: "u",
+    password: "p",
+    timeoutMs: 300,
+  });
   const client = new Client({ name: "test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await createServer(platform, { webUrl: "http://localhost:3000" }).connect(a);
@@ -76,7 +85,7 @@ beforeEach(async () => {
       name,
       arguments: args,
     });
-    const { text } = content[0];
+    const text = content.at(-1).text;
     if (isError) return { error: text };
     try {
       return JSON.parse(text);
@@ -197,6 +206,62 @@ test("다른 곳에서 로그인해 토큰이 풀리면 다시 로그인한다",
   assert.equal((await call("get_game", { gameId: 7 })).title, "게임");
   assert.equal(logins, 2);
   assert.match((await call("get_game", { gameId: 8 })).error, /없는 게임/);
+});
+
+test("긴 스크립트는 나눠 읽고, 끝까지 읽어야 덮어쓸 수 있다", async () => {
+  const code = "// 가나다라마바사\n".repeat(2500) + "x".repeat(20_000);
+  draft.place.script = code;
+  const read = (page) =>
+    call("get_script", { gameId: 7, file: "server", page });
+  const save = () =>
+    call("save_script", { gameId: 7, file: "server", code: "print(3);" });
+
+  const pages = [];
+  for (let page = 1; page <= 4; page++) {
+    assert.match((await save()).error, /get_script/);
+    pages.push(await read(page));
+    assert.ok(pages.at(-1).length <= 15_000);
+  }
+  assert.equal(pages.join(""), code);
+  assert.match((await read(5)).error, /4쪽까지/);
+  assert.equal((await save()).saved, true);
+});
+
+test("블록은 처음 값을 빼고 짧게 준다", async () => {
+  Object.assign(draft.place.parts[0], {
+    kind: "Part",
+    transparency: 0,
+    canCollide: false,
+    text: "",
+  });
+
+  const { parts } = await call("get_parts", { gameId: 7 });
+  assert.deepEqual(parts, [
+    {
+      id: "base",
+      name: "바닥",
+      position: [0, 0, 0],
+      size: [9, 1, 9],
+      canCollide: false,
+    },
+  ]);
+});
+
+test("답이 없으면 이미 처리됐을 수 있다고 알리고, 꺼져 있으면 꺼져 있다고 알린다", async () => {
+  const { error } = await call("create_game", { title: "새 게임" });
+  assert.match(error, /이미 처리됐을 수도/);
+
+  // 잠깐 열었다 닫아 비어 있는 포트를 구한다
+  const closed = createHttpServer();
+  await new Promise((resolve) => closed.listen(0, resolve));
+  const { port } = closed.address();
+  await new Promise((resolve) => closed.close(resolve));
+  const off = new Platform({
+    apiUrl: `http://localhost:${port}`,
+    username: "u",
+    password: "p",
+  });
+  await assert.rejects(off.call("GET", "/"), /켜져 있는지/);
 });
 
 test("스크립트 API 설명을 읽을 수 있다", async () => {

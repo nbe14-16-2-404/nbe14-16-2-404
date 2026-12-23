@@ -12,7 +12,18 @@ const SCRIPT_API = new URL(
   "../../front/public/studio/script-api.d.ts",
   import.meta.url,
 );
-const PARTS_PER_PAGE = 200;
+const PARTS_PER_PAGE = 100;
+// 백엔드 Part.java 의 처음 값. 대부분의 블록이 이 값이라 결과에서 뺀다
+const PART_DEFAULTS = {
+  kind: "Part",
+  transparency: 0,
+  canCollide: true,
+  text: "",
+};
+const compact = (part) =>
+  Object.fromEntries(
+    Object.entries(part).filter(([key, v]) => PART_DEFAULTS[key] !== v),
+  );
 
 const INSTRUCTIONS = `로블록스와 비슷한 게임 제작 플랫폼의 게임을 만들고 고친다. 게임은 블록으로 된 맵과 서버에서 실행되는 JavaScript(server.js 와 모듈)로 이루어진다.
 
@@ -64,9 +75,13 @@ export function createServer(platform, { webUrl }) {
     server.registerTool(name, config, async (args) => {
       try {
         const result = await run(args);
-        const text =
-          typeof result === "string" ? result : JSON.stringify(result);
-        return { content: [{ type: "text", text }] };
+        const texts = Array.isArray(result) ? result : [result];
+        return {
+          content: texts.map((value) => ({
+            type: "text",
+            text: typeof value === "string" ? value : JSON.stringify(value),
+          })),
+        };
       } catch (e) {
         if (!(e instanceof PlatformError)) throw e;
         return { isError: true, content: [{ type: "text", text: e.message }] };
@@ -152,7 +167,9 @@ export function createServer(platform, { webUrl }) {
     "list_templates",
     "새 게임을 만들 때 복사해서 시작할 수 있는 완성된 예시 게임",
     {},
-    () => platform.call("GET", "/api/v1/game-apps/templates"),
+    async () => ({
+      templates: await platform.call("GET", "/api/v1/game-apps/templates"),
+    }),
   );
 
   writeTool(
@@ -183,7 +200,7 @@ export function createServer(platform, { webUrl }) {
 
   readTool(
     "get_parts",
-    `맵의 블록. 한 쪽에 ${PARTS_PER_PAGE}개`,
+    `맵의 블록. 한 쪽에 ${PARTS_PER_PAGE}개. 처음 값과 같은 것은 뺀다: ${JSON.stringify(PART_DEFAULTS)}`,
     {
       gameId,
       name: z.string().optional().describe("이 이름의 블록만"),
@@ -195,7 +212,9 @@ export function createServer(platform, { webUrl }) {
       return {
         total: parts.length,
         pages: Math.ceil(parts.length / PARTS_PER_PAGE),
-        parts: parts.slice((page - 1) * PARTS_PER_PAGE, page * PARTS_PER_PAGE),
+        parts: parts
+          .slice((page - 1) * PARTS_PER_PAGE, page * PARTS_PER_PAGE)
+          .map(compact),
       };
     },
   );
@@ -239,14 +258,17 @@ export function createServer(platform, { webUrl }) {
 
   readTool(
     "get_script",
-    "스크립트 파일 하나의 코드",
-    { gameId, file },
-    ({ gameId, file }) => drafts.readScript(gameId, file),
+    "스크립트 파일 하나의 코드. 길면 여러 쪽으로 나눠 주고, 몇 쪽인지 앞에 알려 준다",
+    { gameId, file, page: z.number().int().positive().default(1) },
+    async ({ gameId, file, page }) => {
+      const { code, pages } = await drafts.readScript(gameId, file, page);
+      return pages === 1 ? code : [`[${page}/${pages}쪽]`, code];
+    },
   );
 
   writeTool(
     "save_script",
-    "스크립트 파일을 통째로 저장한다. 없는 이름이면 새 모듈을 만든다. 있는 파일은 먼저 get_script 로 읽어야 한다. 모듈은 server.js 에서 require('이름') 으로 부르고, return 한 값을 돌려준다",
+    "스크립트 파일을 통째로 저장한다. 없는 이름이면 새 모듈을 만든다. 있는 파일은 먼저 get_script 로 끝까지 읽어야 한다. 긴 파일은 edit_script 가 낫다. 모듈은 server.js 에서 require('이름') 으로 부르고, return 한 값을 돌려준다",
     { gameId, file, code: z.string() },
     async ({ gameId, file, code }) =>
       saved(await drafts.saveScript(gameId, file, code)),

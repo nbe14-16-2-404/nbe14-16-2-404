@@ -9,7 +9,7 @@ export class Platform {
   #token = null;
   #loggingIn = null;
 
-  constructor({ apiUrl, username, password }) {
+  constructor({ apiUrl, username, password, timeoutMs = 30_000 }) {
     // 비밀번호를 설정에 적어 쓰는 방식이라 내 컴퓨터의 개발 서버에만 연결한다
     if (!LOCAL_HOSTS.includes(new URL(apiUrl).hostname))
       throw new Error(
@@ -22,6 +22,7 @@ export class Platform {
     this.apiUrl = apiUrl;
     this.username = username;
     this.password = password;
+    this.timeoutMs = timeoutMs;
   }
 
   /** @returns 응답(RsData)의 data */
@@ -74,9 +75,14 @@ export class Platform {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
-    } catch {
+    } catch (e) {
+      // 요청이 간 뒤에 답만 못 받았을 수 있다. 그냥 다시 하면 게임이 두 개 생길 수 있으므로 먼저 확인하게 한다
+      if (e.cause?.code !== "ECONNREFUSED")
+        throw new PlatformError(
+          "백엔드의 답을 받지 못했습니다. 요청이 이미 처리됐을 수도 있으니, 다시 하기 전에 list_games 나 get_game 으로 확인해 주세요",
+        );
       throw new PlatformError(
         `백엔드(${this.apiUrl})에 연결할 수 없습니다. 서버가 켜져 있는지 확인해 주세요`,
       );

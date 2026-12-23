@@ -2,10 +2,14 @@
 import { PlatformError } from "./platform.js";
 
 const SERVER = "server";
+// Claude Code 는 도구 결과가 너무 길면 받지 않는다. 한글은 한 글자가 한 토큰쯤이라 넉넉히 줄여 잡았다
+const CHARS_PER_PAGE = 15_000;
 
 export class Drafts {
   /** `게임번호/파일` -> Claude 가 마지막으로 본 코드 */
   #seen = new Map();
+  /** `게임번호/파일` -> 여러 쪽으로 나눠 읽는 중인 코드와, 읽은 쪽 */
+  #reading = new Map();
   /** 게임번호 -> 앞서 시작한 고치기. Claude 는 도구를 한꺼번에 여러 개 부르기도 한다 */
   #queues = new Map();
 
@@ -17,11 +21,24 @@ export class Drafts {
     return this.platform.call("GET", `/api/v1/game-apps/${gameId}/draft`);
   }
 
-  async readScript(gameId, file) {
+  /** 긴 코드는 나눠서 준다. 모두 읽어야 본 것으로 친다 */
+  async readScript(gameId, file, page) {
     const script = findScript((await this.read(gameId)).place, file);
     if (!script) throw noSuchFile(file);
-    this.#see(gameId, file, script.code);
-    return script.code;
+    const { code } = script;
+    const pages = splitPages(code);
+    if (page > pages.length)
+      throw new PlatformError(
+        `${script.name}.js 는 ${pages.length}쪽까지 있습니다`,
+      );
+
+    let reading = this.#reading.get(key(gameId, file));
+    // 읽는 사이에 바뀌었으면 앞에서 읽은 쪽은 소용없다
+    if (reading?.code !== code) reading = { code, read: new Set() };
+    reading.read.add(page);
+    this.#reading.set(key(gameId, file), reading);
+    if (reading.read.size === pages.length) this.#see(gameId, file, code);
+    return { code: pages[page - 1], pages: pages.length };
   }
 
   /** 파일을 통째로 바꾼다. 없는 이름이면 새 모듈을 만든다 */
@@ -110,6 +127,19 @@ export class Drafts {
   #see(gameId, file, code) {
     this.#seen.set(key(gameId, file), code);
   }
+}
+
+/** 되도록 줄이 끊기지 않게 나눈다 */
+function splitPages(code) {
+  const pages = [];
+  let rest = code;
+  while (rest.length > CHARS_PER_PAGE) {
+    const lineEnd = rest.lastIndexOf("\n", CHARS_PER_PAGE - 1) + 1;
+    const end = lineEnd || CHARS_PER_PAGE;
+    pages.push(rest.slice(0, end));
+    rest = rest.slice(end);
+  }
+  return [...pages, rest];
 }
 
 /** server.js 와 모듈을 같은 모양({ name, code })으로 다룬다. code 를 바꾸면 place 에 반영된다 */
