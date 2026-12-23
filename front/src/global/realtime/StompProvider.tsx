@@ -8,7 +8,7 @@ import {
   useRef,
 } from "react";
 
-import { Client } from "@stomp/stompjs";
+import { Client, TickerStrategy } from "@stomp/stompjs";
 
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 import type { components } from "@/global/backend/apiV1/schema";
@@ -21,6 +21,7 @@ export type PresenceMessage = {
 };
 
 type PresenceListener = (message: PresenceMessage) => void;
+type ConnectListener = () => void;
 
 // 연결이 끊기면 다시 연결하기까지 기다리는 시간. 입장권을 받지 못했을 때도 이만큼 쉬고 다시 받는다.
 const RECONNECT_DELAY_MS = 5000;
@@ -50,7 +51,11 @@ function stompUrl(ticket: string) {
 
 const StompContext = createContext<{
   addPresenceListener: (listener: PresenceListener) => () => void;
-}>({ addPresenceListener: () => () => {} });
+  addConnectListener: (listener: ConnectListener) => () => void;
+}>({
+  addPresenceListener: () => () => {},
+  addConnectListener: () => () => {},
+});
 
 // 로그인한 동안 모든 화면에서 STOMP 연결을 하나 유지한다. 친구 접속 상태(온라인 표시)와 DM 수신에 쓴다.
 // 이 연결이 열려 있는 동안 서버는 이 회원을 "온라인"으로 본다. 탭을 모두 닫으면 오프라인이 된다.
@@ -59,6 +64,7 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
   // 회원이 바뀌면(로그아웃 → 다른 계정 로그인) 연결을 새로 연다
   const memberId = isLogin ? loginMember.id : null;
   const presenceListenersRef = useRef(new Set<PresenceListener>());
+  const connectListenersRef = useRef(new Set<ConnectListener>());
 
   useEffect(() => {
     if (memberId === null) return;
@@ -68,6 +74,8 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
       // 연결이 조용히 끊긴 것을 알아채도록 서로 10초마다 신호를 보낸다
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
+      // 숨겨진 탭은 브라우저가 타이머를 늦춰 신호가 밀리고, 서버가 연결을 끊는다. Web Worker로 보내면 늦춰지지 않는다.
+      heartbeatStrategy: TickerStrategy.Worker,
       // 연결할 때마다(다시 연결할 때도) 새 입장권을 받는다. 입장권은 1번만 쓸 수 있다.
       // 받지 못하면(서버가 꺼져 있는 등) 잠시 쉬고 다시 받는다. 그사이 로그아웃하면 그만둔다.
       beforeConnect: async () => {
@@ -87,6 +95,8 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
           const message = JSON.parse(frame.body) as PresenceMessage;
           presenceListenersRef.current.forEach((listener) => listener(message));
         });
+        // 구독한 뒤에 알린다. 화면이 이때 목록을 다시 받으면, 끊긴 동안 놓친 변화와 목록 조회~구독 사이의 변화가 모두 반영된다
+        connectListenersRef.current.forEach((listener) => listener());
       },
     });
 
@@ -106,8 +116,17 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const addConnectListener = useCallback((listener: ConnectListener) => {
+    const listeners = connectListenersRef.current;
+    listeners.add(listener);
+
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+
   return (
-    <StompContext.Provider value={{ addPresenceListener }}>
+    <StompContext.Provider value={{ addPresenceListener, addConnectListener }}>
       {children}
     </StompContext.Provider>
   );
@@ -126,5 +145,20 @@ export function usePresenceEvents(listener: PresenceListener) {
   useEffect(
     () => addPresenceListener((message) => listenerRef.current(message)),
     [addPresenceListener],
+  );
+}
+
+// STOMP가 연결될 때마다(다시 연결될 때도) listener를 부른다. 끊긴 동안 놓친 변화를 다시 불러올 때 쓴다.
+export function useStompConnected(listener: ConnectListener) {
+  const { addConnectListener } = useContext(StompContext);
+  const listenerRef = useRef(listener);
+
+  useEffect(() => {
+    listenerRef.current = listener;
+  });
+
+  useEffect(
+    () => addConnectListener(() => listenerRef.current()),
+    [addConnectListener],
   );
 }

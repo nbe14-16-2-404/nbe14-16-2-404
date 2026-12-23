@@ -943,7 +943,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("공개 방에 있는 회원은 친구 목록의 \"플레이 중인 게임\"으로 찾고, 테스트 플레이 방에 있거나 나간 회원은 찾지 않는다")
-    void t40() throws Exception {
+    void t41() throws Exception {
         Member other = memberService.findByUsername("user2").get();
         Client a = join(gameId, false, owner, "하준");
         Client b = join(gameId, true, other, "민재"); // 입장권을 직접 만들었으므로 주인이 아니어도 초안 방에 들어간다

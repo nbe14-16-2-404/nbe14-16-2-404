@@ -186,6 +186,42 @@ class StompPresenceTest {
         assertThat(subscriptionCount(user1)).isZero();
     }
 
+    @Test
+    @DisplayName("화면에서 서버로 메시지를 보낼 수 없다 (다른 회원에게 가짜 접속 상태를 보내지 못한다)")
+    void t7() throws Exception {
+        makeFriends(user1, user2);
+        Inbox inbox = subscribePresence(user2);
+        // 진짜로는 있을 수 없는 회원 번호. 받은 메시지 중에 이 번호가 있으면 가짜가 전달된 것이다
+        byte[] fake = "{\"memberId\":999999,\"status\":\"ONLINE\"}".getBytes();
+
+        for (String destination : List.of("/user/" + user2.getId() + "/queue/presence", "/queue/presence")) {
+            CompletableFuture<String> error = new CompletableFuture<>();
+            StompSession sender = connect(ticketOf(user1), new StompSessionHandlerAdapter() {
+                @Override
+                public Type getPayloadType(StompHeaders headers) {
+                    return byte[].class;
+                }
+
+                // 서버가 보낸 ERROR 프레임이 여기로 온다
+                @Override
+                public void handleFrame(StompHeaders headers, Object payload) {
+                    error.complete(String.valueOf(headers.get("message")));
+                }
+            });
+
+            sender.send(destination, fake);
+
+            assertThat(error.get(5, TimeUnit.SECONDS)).isNotEmpty();
+        }
+
+        // 보낸 뒤 1초 동안 받은 메시지(user1의 ONLINE·OFFLINE)에 가짜가 없어야 한다
+        long deadline = System.currentTimeMillis() + 1000;
+        while (System.currentTimeMillis() < deadline) {
+            JsonNode m = inbox.poll(100);
+            if (m != null) assertThat(m.path("memberId").asLong()).isEqualTo(user1.getId());
+        }
+    }
+
     // ------------------------------------------------------------------ 도우미
 
     String ticketOf(Member member) {

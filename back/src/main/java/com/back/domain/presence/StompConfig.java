@@ -57,6 +57,8 @@ public class StompConfig implements WebSocketMessageBrokerConfigurer {
                 .setHeartbeatValue(new long[]{HEARTBEAT_MILLIS, HEARTBEAT_MILLIS})
                 .setTaskScheduler(heartbeat);
         registry.setUserDestinationPrefix("/user");
+        // 한 사람에게 보내는 메시지가 보낸 순서대로 도착하게 한다. (ONLINE 뒤에 OFFLINE이 앞질러 가지 않게)
+        registry.setPreservePublishOrder(true);
     }
 
     @Override

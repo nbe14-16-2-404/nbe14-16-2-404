@@ -11,6 +11,7 @@ import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.security.Principal;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,6 +32,11 @@ public class PresenceService {
     private final Map<String, Long> memberBySession = new ConcurrentHashMap<>();
     /** 회원 → 열려 있는 연결 수. 0이 되면 지운다 */
     private final Map<Long, Integer> connections = new ConcurrentHashMap<>();
+    /**
+     * 회원마다 연결 수 변경과 알림을 차례대로 하려고 쓰는 잠금. (새로고침처럼 끊김과 연결이 겹쳐도 순서가 뒤바뀌지 않게)
+     * 접속한 적 있는 회원마다 작은 객체 하나라 지우지 않는다.
+     */
+    private final Map<Long, Object> locks = new ConcurrentHashMap<>();
 
     private final FriendshipService friendshipService;
     private final SimpMessagingTemplate messaging;
@@ -56,16 +62,24 @@ public class PresenceService {
     /** 연결이 생겼다. 그 회원의 첫 연결이면 친구에게 ONLINE을 알린다 */
     public void connected(String sessionId, long memberId) {
         if (memberBySession.putIfAbsent(sessionId, memberId) != null) return;
-        int count = connections.merge(memberId, 1, Integer::sum);
-        if (count == 1) notifyFriends(memberId, PresenceStatus.ONLINE);
+        synchronized (lockOf(memberId)) {
+            int count = connections.merge(memberId, 1, Integer::sum);
+            if (count == 1) notifyFriends(memberId);
+        }
     }
 
     /** 연결이 끊겼다. 그 회원의 마지막 연결이면 친구에게 OFFLINE을 알린다 */
     public void disconnected(String sessionId) {
         Long memberId = memberBySession.remove(sessionId);
         if (memberId == null) return;
-        Integer left = connections.computeIfPresent(memberId, (id, count) -> count == 1 ? null : count - 1);
-        if (left == null) notifyFriends(memberId, PresenceStatus.OFFLINE);
+        synchronized (lockOf(memberId)) {
+            Integer left = connections.computeIfPresent(memberId, (id, count) -> count == 1 ? null : count - 1);
+            if (left == null) notifyFriends(memberId);
+        }
+    }
+
+    private Object lockOf(long memberId) {
+        return locks.computeIfAbsent(memberId, id -> new Object());
     }
 
     public boolean isOnline(long memberId) {
@@ -78,18 +92,22 @@ public class PresenceService {
     }
 
     /**
-     * 접속해 있는 친구에게만 보낸다. 접속 상태는 덧붙이는 정보라, 실패해도 연결은 막지 않고 로그만 남긴다.
+     * 그 회원의 지금 상태를 접속해 있는 친구에게만 보낸다. 그 회원의 잠금 안에서 부른다.
+     * 친구를 DB에서 찾는 사이 상태가 또 바뀌었을 수 있어, 보내기 직전의 상태로 보낸다.
+     * 접속 상태는 덧붙이는 정보라, 실패해도 연결은 막지 않고 로그만 남긴다.
      * (접속하지 않은 친구는 친구 목록을 열 때 online 값으로 받는다)
      */
-    private void notifyFriends(long memberId, PresenceStatus status) {
+    private void notifyFriends(long memberId) {
         try {
+            List<Long> friendIds = friendshipService.findFriendIds(memberId);
+            PresenceStatus status = isOnline(memberId) ? PresenceStatus.ONLINE : PresenceStatus.OFFLINE;
             PresenceDto message = new PresenceDto(memberId, status);
-            for (long friendId : friendshipService.findFriendIds(memberId)) {
+            for (long friendId : friendIds) {
                 if (isOnline(friendId))
                     messaging.convertAndSendToUser(String.valueOf(friendId), DESTINATION, message);
             }
         } catch (RuntimeException e) {
-            log.warn("친구에게 접속 상태를 알리지 못했습니다: memberId={}, status={}", memberId, status, e);
+            log.warn("친구에게 접속 상태를 알리지 못했습니다: memberId={}", memberId, e);
         }
     }
 }

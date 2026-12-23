@@ -22,7 +22,10 @@ import type {
 } from "@/domain/friend/types";
 import Pagination from "@/domain/vocabulary/components/Pagination";
 import withLogin from "@/global/auth/hoc/withLogin";
-import { usePresenceEvents } from "@/global/realtime/StompProvider";
+import {
+  usePresenceEvents,
+  useStompConnected,
+} from "@/global/realtime/StompProvider";
 
 const PAGE_SIZE = 10;
 
@@ -118,7 +121,8 @@ export default withLogin(function Page() {
   const [busyMemberIds, setBusyMemberIds] = useState<ReadonlySet<number>>(
     new Set(),
   );
-  // 목록을 받은 뒤 실시간으로 온 친구 접속 상태 (회원 ID → 온라인 여부). 목록을 다시 받아도 더 나중 값이라 그대로 둔다.
+  // 목록을 받은 뒤 실시간으로 온 친구 접속 상태 (회원 ID → 온라인 여부).
+  // 연결이 끊긴 동안 온 변화는 받지 못하므로, 다시 연결되면 비우고 목록을 새로 받는다. (아래 useStompConnected)
   const [liveOnline, setLiveOnline] = useState<ReadonlyMap<number, boolean>>(
     new Map(),
   );
@@ -128,6 +132,11 @@ export default withLogin(function Page() {
       new Map(prev).set(message.memberId, message.status === "ONLINE"),
     ),
   );
+
+  useStompConnected(() => {
+    setLiveOnline(new Map());
+    setReloadKey((k) => k + 1);
+  });
 
   useEffect(() => {
     let ignore = false;
