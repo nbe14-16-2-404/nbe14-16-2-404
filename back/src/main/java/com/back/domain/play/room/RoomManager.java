@@ -109,6 +109,15 @@ public class RoomManager {
         List<String> allowedHosts = gameAppService.findAllowedHosts(gameAppId, version);
         HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, allowedHosts, gameSecretService.decryptAll(gameAppId));
         DataStore store = dataStoreService.open(gameAppId, scope);
+        if (draft) {
+            // 준비하는 사이 주인이 게임을 지웠을 수 있다. 저장소를 연 뒤에 확인해야, 그 뒤의 삭제는 열린 저장소를 보고 거절된다.
+            try {
+                gameAppService.checkExists(gameAppId);
+            } catch (RuntimeException e) {
+                dataStoreService.close(gameAppId, scope);
+                throw e;
+            }
+        }
 
         synchronized (this) {
             if (hideCount != hideCountBefore) {

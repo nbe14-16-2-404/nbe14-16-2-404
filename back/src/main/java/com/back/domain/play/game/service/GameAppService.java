@@ -1,6 +1,7 @@
 package com.back.domain.play.game.service;
 
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.dto.GameAppDto;
 import com.back.domain.play.game.dto.GameDraftDto;
 import com.back.domain.play.game.entity.GameApp;
@@ -14,6 +15,8 @@ import com.back.domain.play.game.repository.GameVersionRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.script.ServerScript;
+import com.back.domain.play.secret.GameSecretRepository;
+import com.back.domain.shop.product.repository.ProductRepository;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -41,6 +44,9 @@ public class GameAppService {
     private final GameAppRepository gameAppRepository;
     private final GameVersionRepository gameVersionRepository;
     private final GameSampleService gameSampleService;
+    private final GameSecretRepository gameSecretRepository;
+    private final ProductRepository productRepository;
+    private final DataStoreService dataStoreService;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -126,6 +132,35 @@ public class GameAppService {
 
         gameVersionRepository.save(draft.copyAs(gameApp.publish(draft)));
         return gameApp;
+    }
+
+    /**
+     * 발행 전 게임을 초안·비밀키·저장값과 함께 지운다. 되돌릴 수 없다.
+     * 발행했거나, 상품이 있거나, 테스트 플레이 중이면 409-7.
+     * <p>
+     * 게임 행을 잠그므로 그 사이의 저장·발행·비밀키·상품 등록은 기다렸다가 404-1이 된다.
+     * 테스트 플레이 방은 저장소를 연 뒤 {@link #checkExists}로 같은 행을 잠가 확인하므로, 지운 게임의 방이 열리지 않는다.
+     */
+    @Transactional
+    public void delete(Member actor, long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.checkOwner(actor);
+        gameApp.checkDeletable();
+        if (productRepository.existsByGameAppId(id))
+            throw new ServiceException("409-7", "상품이 등록된 게임은 삭제할 수 없습니다.");
+        if (dataStoreService.isOpen(id))
+            throw new ServiceException("409-7", "테스트 플레이 중인 게임은 삭제할 수 없습니다. 플레이 창을 닫고 잠시 뒤 다시 시도해 주세요.");
+
+        dataStoreService.deleteAll(id);
+        gameSecretRepository.deleteByGameAppId(id);
+        gameVersionRepository.delete(findVersion(id, GameVersion.DRAFT));
+        gameAppRepository.delete(gameApp);
+    }
+
+    /** 게임이 지워지지 않았는지 확인한다. 지우는 중이면 끝날 때까지 기다린다. 없으면 NoSuchElementException */
+    @Transactional
+    public void checkExists(long id) {
+        gameAppRepository.findWithLockById(id).orElseThrow();
     }
 
     /** 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */

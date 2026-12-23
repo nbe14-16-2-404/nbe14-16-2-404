@@ -70,6 +70,13 @@ export function createGame(title: string, startFrom: StartFrom) {
   );
 }
 
+// DELETE /api/v1/game-apps/{id}. 발행 전 게임만. 발행했거나 상품이 있거나 테스트 플레이 중이면 409-7.
+export function deleteGame(id: number) {
+  return call<null>(() =>
+    client.DELETE("/api/v1/game-apps/{id}", { params: { path: { id } } }),
+  );
+}
+
 // 에디터는 Next.js 화면이 아니라 정적 파일이다. <Link>·router가 아니라 일반 이동(<a>, location)으로 연다.
 export const editorUrl = (gameId: number) =>
   `/studio/editor.html?game=${gameId}`;

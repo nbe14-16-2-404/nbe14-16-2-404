@@ -88,6 +88,12 @@ public class GameApp extends BaseEntity {
         this.status = publishedVersion > 0 ? GameAppStatus.PUBLISHED : GameAppStatus.DRAFT;
     }
 
+    /** 발행 전 게임만 지울 수 있다. 발행한 게임에는 플레이하는 사람과 기록이 있을 수 있다. */
+    public void checkDeletable() {
+        if (status != GameAppStatus.DRAFT)
+            throw new ServiceException("409-7", "발행했거나 비공개 처리된 게임은 삭제할 수 없습니다.");
+    }
+
     /** 비공개로 바꾼다. 발행 전 게임은 원래 주인에게만 보이므로 숨길 것이 없다. */
     public void hide() {
         if (publishedVersion == 0)

@@ -523,7 +523,11 @@ export interface paths {
         get: operations["getItem_1"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 발행 전 게임 삭제
+         * @description 초안·비밀키·저장값을 함께 지운다. 되돌릴 수 없다. 주인이 아니면 403-3, 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-7
+         */
+        delete: operations["delete_2"];
         options?: never;
         head?: never;
         patch?: never;
@@ -754,7 +758,7 @@ export interface paths {
          * 친구 삭제·요청 취소
          * @description 친구를 끊거나, 수락 전인 요청을 지운다. 그 관계의 두 회원이 아니면 403-2
          */
-        delete: operations["delete_2"];
+        delete: operations["delete_3"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2169,6 +2173,37 @@ export interface operations {
             };
         };
     };
+    delete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     getSecrets: {
         parameters: {
             query?: never;
@@ -2512,7 +2547,7 @@ export interface operations {
             };
         };
     };
-    delete_2: {
+    delete_3: {
         parameters: {
             query?: never;
             header?: never;

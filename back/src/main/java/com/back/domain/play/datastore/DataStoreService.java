@@ -4,6 +4,7 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Map;
@@ -61,6 +62,17 @@ public class DataStoreService {
         // 저장하는 사이 방이 다시 열렸으면(rooms > 0) 내리지 않는다.
         opened.computeIfPresent(id, (key, current) ->
                 current.rooms() == 0 && current.store().isSaved() ? null : current);
+    }
+
+    /** 열린 방이 있거나 아직 DB에 쓰지 못한 값이 남아 있는지. 이때 저장값을 지우면 나중에 다시 저장된다. */
+    public boolean isOpen(long gameAppId) {
+        return opened.keySet().stream().anyMatch(id -> id.gameAppId() == gameAppId);
+    }
+
+    /** 게임을 지울 때 저장값을 모두 지운다. 부르기 전에 {@link #isOpen}으로 열려 있지 않은지 확인한다. */
+    @Transactional
+    public void deleteAll(long gameAppId) {
+        repository.deleteAllByGameAppId(gameAppId);
     }
 
     /** 재배포로 서버가 내려갈 때 남은 변경을 저장한다. */

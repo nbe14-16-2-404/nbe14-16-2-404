@@ -1004,6 +1004,41 @@ class PlaySocketTest {
         }
     }
 
+    @Test
+    @DisplayName("테스트 플레이 중인 게임은 삭제할 수 없고, 창을 닫으면 방이 남긴 저장값까지 지워진다")
+    void t42() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "players.onLeave((p) => datastore.set('나감', 1));";
+        long id = gameAppService.create(owner, "지울 게임", "", place).getId();
+        createdGameIds.add(id);
+        Client a = join(id, true, owner, "하준");
+        a.next("init");
+
+        assertThatThrownBy(() -> gameAppService.delete(owner, id)).hasMessageContaining("409-7");
+
+        a.session.close();
+        waitUntil(() -> !dataStoreService.isOpen(id));
+        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).hasSize(1);
+        gameAppService.delete(owner, id);
+
+        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).isEmpty();
+        assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("테스트 플레이 방을 준비하는 사이 게임이 지워지면 방을 열지 않고 저장소를 돌려준다")
+    void t43() throws Exception {
+        long id = createGame(false);
+        doAnswer(invocation -> {
+            gameAppService.delete(owner, id); // 맵까지 읽은 뒤, 저장소를 열기 직전에 지워진다
+            return invocation.callRealMethod();
+        }).when(dataStoreService).open(id, DataStoreScope.DRAFT);
+
+        assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+        assertThat(roomManager.roomCount()).isZero();
+        assertThat(dataStoreService.isOpen(id)).isFalse();
+    }
+
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
     void setMaxPlayers(int maxPlayers) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
