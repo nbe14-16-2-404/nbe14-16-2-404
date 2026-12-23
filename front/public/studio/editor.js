@@ -14,7 +14,12 @@ import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
-import { getScripts, openScripts, replaceScripts } from "./script-files.js";
+import {
+  getScripts,
+  openScripts,
+  renderScriptError,
+  replaceScripts,
+} from "./script-files.js";
 import { mountVersions } from "./versions.js";
 
 const $ = (id) => document.getElementById(id);
@@ -538,9 +543,11 @@ function setStatus(text, cls = "") {
 }
 
 function showScriptError(message) {
-  $("script-error").textContent = $("script-error").title = message
-    ? "문법 오류: " + message
-    : "";
+  const element = $("script-error");
+  element.replaceChildren(); // 비어 있으면 줄이 보이지 않는다
+  if (!message) return;
+  renderScriptError(element, message);
+  element.prepend("문법 오류: ");
 }
 
 /** @returns 저장한 초안. 실패하면 null */

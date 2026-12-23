@@ -11,7 +11,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -68,6 +70,9 @@ public class ScriptErrorService {
 
     /** 게임 번호 → 아직 저장하지 않은 오류. 이 객체의 락 안에서만 읽고 쓴다 */
     private Map<Long, Map<Kind, Seen>> pending = new HashMap<>();
+    private Clock clock = Clock.systemDefaultZone();
+    /** 마지막으로 기록한 시각. 이 객체의 락 안에서만 읽고 쓴다 */
+    private LocalDateTime lastTime = LocalDateTime.MIN;
 
     public ScriptErrorService(GameAppRepository gameAppRepository, ScriptErrorRepository repository,
                               PlatformTransactionManager transactionManager,
@@ -87,7 +92,17 @@ public class ScriptErrorService {
         Seen seen = errors.get(kind);
         // 내용이 매번 다른 오류가 쏟아져도 메모리에 끝없이 쌓이지 않게 한다
         if (seen == null && errors.size() >= MAX_PER_GAME && !kind.isStop()) return;
-        errors.put(kind, new Seen(seen == null ? 1 : seen.count() + 1, LocalDateTime.now()));
+        errors.put(kind, new Seen(seen == null ? 1 : seen.count() + 1, nextTime()));
+    }
+
+    /**
+     * 지금 시각. 시계가 촘촘하지 않아 앞의 기록과 같거나 이르면, 그보다 조금 늦은 시각을 준다.
+     * 난 순서를 시각으로만 알 수 있어서, 같으면 나중에 난 오류가 뒤로 밀리거나 지워질 수 있다.
+     */
+    private LocalDateTime nextTime() {
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS); // DB는 마이크로초까지만 저장한다
+        lastTime = now.isAfter(lastTime) ? now : lastTime.plus(1, ChronoUnit.MICROS);
+        return lastTime;
     }
 
     @Transactional(readOnly = true)

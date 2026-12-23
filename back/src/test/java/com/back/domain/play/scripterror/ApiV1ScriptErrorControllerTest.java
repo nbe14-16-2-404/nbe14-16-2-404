@@ -5,6 +5,7 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.script.ServerScript;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,9 +14,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +53,13 @@ class ApiV1ScriptErrorControllerTest {
     void setUp() {
         gameId = gameAppService.create(memberService.findByUsername("user1").get(), "게임", "", Place.template("3d")).getId();
         url = "/api/v1/game-apps/" + gameId + "/script-errors";
+        // 시계가 촘촘하지 않은 PC에서는 연달아 난 오류의 시각이 같다. 그래도 순서가 맞는지 모든 테스트에서 본다
+        ReflectionTestUtils.setField(scriptErrorService, "clock", Clock.fixed(Instant.now(), ZoneId.systemDefault()));
+    }
+
+    @AfterEach
+    void restoreClock() {
+        ReflectionTestUtils.setField(scriptErrorService, "clock", Clock.systemDefaultZone());
     }
 
     @Test
