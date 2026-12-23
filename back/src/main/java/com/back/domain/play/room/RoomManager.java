@@ -10,6 +10,7 @@ import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.http.HttpGateway;
+import com.back.domain.play.scripterror.ScriptErrorService;
 import com.back.domain.play.secret.GameSecretService;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
 import com.back.domain.shop.product.entity.Product;
@@ -66,11 +67,12 @@ public class RoomManager {
     private final PlayVocabularyService vocabularyService;
     private final ProductService productService;
     private final PurchaseService purchaseService;
+    private final ScriptErrorService scriptErrorService;
 
     public RoomManager(GameAppService gameAppService, GameAppRepository gameAppRepository, GameSecretService gameSecretService,
                        DataStoreService dataStoreService, HttpGateway gateway, ObjectMapper mapper,
                        PlayVocabularyService vocabularyService, ProductService productService,
-                       PurchaseService purchaseService) {
+                       PurchaseService purchaseService, ScriptErrorService scriptErrorService) {
         this.gameAppService = gameAppService;
         this.gameAppRepository = gameAppRepository;
         this.gameSecretService = gameSecretService;
@@ -80,6 +82,7 @@ public class RoomManager {
         this.vocabularyService = vocabularyService;
         this.productService = productService;
         this.purchaseService = purchaseService;
+        this.scriptErrorService = scriptErrorService;
     }
 
     /**
@@ -227,7 +230,7 @@ public class RoomManager {
             try {
                 room = new Room(key, gameApp.getTitle(), draft, place, this,
                         () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
-                        products);
+                        products, error -> scriptErrorService.record(gameAppId, version, error));
             } catch (RuntimeException e) {
                 // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
                 dataStoreService.close(gameAppId, scope);

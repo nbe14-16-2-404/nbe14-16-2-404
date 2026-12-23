@@ -23,6 +23,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -93,6 +94,8 @@ public class Room implements HostApi.Target {
     private final PlayVocabularyService vocabularyService;
     /** 상품 코드 → 이 게임에 등록된 상품. 방을 열 때 읽은 값이라, 그 뒤에 등록한 상품은 다음에 여는 방부터 보인다 */
     private final Map<String, Product> products;
+    /** 공개 방에서 난 스크립트 오류를 받는 곳. 테스트 플레이 방에서는 쓰지 않는다 */
+    private final Consumer<String> onPublicScriptError;
     private int pendingFetches;
     private int pendingSaves;
     /**
@@ -133,7 +136,8 @@ public class Room implements HostApi.Target {
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
          ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
-         PlayVocabularyService vocabularyService, List<Product> products) {
+         PlayVocabularyService vocabularyService, List<Product> products,
+         Consumer<String> onPublicScriptError) {
         this.key = key;
         this.title = title;
         this.draft = draft;
@@ -147,6 +151,7 @@ public class Room implements HostApi.Target {
         this.grant = grant;
         this.vocabularyService = vocabularyService;
         this.products = products.stream().collect(Collectors.toUnmodifiableMap(Product::getCode, product -> product));
+        this.onPublicScriptError = onPublicScriptError;
         for (Part p : place.parts) parts.put(p.id, p.copy());
         this.loop = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "room-" + key);
@@ -542,10 +547,16 @@ public class Room implements HostApi.Target {
         return store.set(key, valueJson); // DB 저장은 DataStore 가 다른 스레드에서 한다
     }
 
-    /** 스크립트의 print / 오류. 만드는 사람이 보는 것이라 테스트 플레이 방에만 보낸다. 공개 방에 보내면 다른 플레이어가 브라우저에서 볼 수 있다. */
+    /**
+     * 스크립트의 print / 오류. 만드는 사람이 보는 것이라 테스트 플레이 방에만 보낸다. 공개 방에 보내면 다른 플레이어가 브라우저에서 볼 수 있다.
+     * 공개 방의 오류는 따로 모아 게임 주인에게만 보여 준다.
+     */
     @Override
     public void log(String level, String text) {
-        if (!draft) return;
+        if (!draft) {
+            if ("error".equals(level)) onPublicScriptError.accept(text);
+            return;
+        }
         int extra = "error".equals(level) ? EXTRA_ERROR_LOGS : 0;
         if (players.isEmpty()) {
             // 시작 스크립트는 1초 안에 끝나므로 초당 제한을 걸지 않고 전체 개수만 제한한다

@@ -2,6 +2,7 @@ package com.back.domain.play.room;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.scripterror.ScriptErrorService;
 import com.back.domain.play.datastore.DataStoreEntry;
 import com.back.domain.play.datastore.DataStoreEntryRepository;
 import com.back.domain.play.datastore.DataStoreScope;
@@ -78,7 +79,8 @@ import static org.mockito.Mockito.mockingDetails;
 
 // 실제 서버를 띄우고 웹소켓으로 접속한다. 방은 다른 스레드에서 돌고 DB도 커밋돼야 하므로
 // @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// 스크립트 오류를 모아 저장하는 간격을 줄인다. 기본값 5초면 waitUntil 의 제한 시간과 같다
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "custom.play.scriptErrorFlushMillis=100")
 @ActiveProfiles("test")
 @ExtendWith(OutputCaptureExtension.class)
 class PlaySocketTest {
@@ -100,6 +102,8 @@ class PlaySocketTest {
     DataStoreService dataStoreService;
     @Autowired
     DataStoreEntryRepository dataStoreEntryRepository;
+    @Autowired
+    ScriptErrorService scriptErrorService;
     @Autowired
     VocabularyService vocabularyService;
     @Autowired
@@ -151,6 +155,7 @@ class PlaySocketTest {
             for (Long id : createdGameIds) {
                 entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from Product p where p.gameAppId = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from ScriptError e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
@@ -1211,6 +1216,31 @@ class PlaySocketTest {
 
         a.session.close();
         waitUntil(() -> roomManager.findPlayingGames(List.of(owner.getId())).isEmpty());
+    }
+
+    @Test
+    @DisplayName("공개 방에서 난 스크립트 오류는 주인만 보는 목록에 모이고, 플레이어에게는 보내지 않는다. 테스트 플레이 방의 오류와 print는 모으지 않는다")
+    void publicScriptErrors() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "print('시작');\nplayers.onChat((p, text) => { nope(); });";
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+        gameAppService.publish(owner, gameId);
+
+        Client draft = join(gameId, true, owner, "하준");
+        assertThat(typesBefore("log", draft)).contains("init");
+        draft.chat("안녕");
+
+        Client live = join(gameId, "민재");
+        live.next("init");
+        live.chat("하나");
+        live.next("chat"); // 오류 알림이 온다면 이 다음, 두 번째 채팅 전에 온다
+        assertThat(typesBefore("chat", live)).doesNotContain("log");
+        waitUntil(() -> !scriptErrorService.findAll(owner, gameId).isEmpty());
+
+        var errors = scriptErrorService.findAll(owner, gameId);
+        assertThat(errors).hasSize(1);
+        assertThat(errors.getFirst().version()).isEqualTo(2);
+        assertThat(errors.getFirst().message()).contains("nope").contains("(server.js:2)");
     }
 
     @Test
