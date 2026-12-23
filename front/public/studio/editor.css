@@ -43,6 +43,12 @@ textarea#script {
 .btn:hover {
   background: #f1f3f5;
 }
+.btn.icon {
+  padding: 5px 9px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
 .btn.small {
   padding: 3px 8px;
   font-size: 12px;
@@ -256,6 +262,10 @@ textarea#script {
 }
 .editor.max-script :is(.explorer, .props, #viewport, #script-resize) {
   display: none;
+}
+/* 자리는 남겨 옆 버튼이 움직이지 않게 한다 */
+.editor.max-script :is(#undo, #redo) {
+  visibility: hidden;
 }
 .editor.max-view {
   grid-template-columns: minmax(0, 1fr);
