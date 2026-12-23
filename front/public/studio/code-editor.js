@@ -1,4 +1,4 @@
-// 코드 편집기: VS Code 의 편집기 부분인 Monaco 를 server.js 입력칸 자리에 띄운다.
+// 코드 편집기: VS Code 의 편집기 부분인 Monaco 를 스크립트 입력칸 자리에 띄운다.
 //
 // 원래 있던 <textarea> 는 숨기기만 하고 내용을 계속 맞춰 둔다. 그래서 저장 코드는 지금까지처럼 textarea 만 읽으면 되고,
 // 파일은 scripts/copy-studio-libs.mjs 가 node_modules 에서 복사해 둔 것을 쓴다. Monaco 를 못 받아 오면(인터넷 끊김 등) textarea 가 그대로 남아 편집할 수 있다.
@@ -8,6 +8,9 @@ const BASE = new URL("./lib/monaco", import.meta.url).href;
 let editor = null;
 let textarea = null;
 let fontSize = 14;
+let monaco = null;
+let file = null; // 지금 열려 있는 파일. script-files.js 가 정한다
+const opened = new Map(); // 파일 id → { model, viewState }. 파일마다 되돌리기 기록과 커서 위치가 따로다
 
 export function focusCode() {
   (editor || textarea || document.getElementById("script")).focus();
@@ -18,16 +21,45 @@ export function setCodeFontSize(px) {
   editor?.updateOptions({ fontSize: px });
 }
 
-/** textarea 에 코드가 채워진 뒤에 부른다 */
+/** 다른 파일을 연다. Monaco 가 아직 안 떴으면 입력칸에만 채우고, 뜬 뒤에 이 파일부터 보여 준다 */
+export function showFile(next) {
+  const before = opened.get(file?.id);
+  if (before) before.viewState = editor.saveViewState();
+  file = next;
+  (textarea || document.getElementById("script")).value = next.code;
+  if (editor) showInEditor();
+}
+
+/** 지운 파일의 편집 기록을 버린다. 다른 파일을 연 뒤에 부른다 */
+export function closeFile({ id }) {
+  opened.get(id)?.model.dispose();
+  opened.delete(id);
+}
+
+function showInEditor() {
+  if (!opened.has(file.id)) {
+    const uri = monaco.Uri.parse(`file:///${file.id}.js`);
+    const model = monaco.editor.createModel(file.code, "javascript", uri);
+    model.updateOptions({ tabSize: 2 });
+    opened.set(file.id, { model, viewState: null });
+  }
+  const { model, viewState } = opened.get(file.id);
+  setDiagnostics();
+  editor.setModel(model);
+  editor.restoreViewState(viewState);
+}
+
+/** showFile 로 처음 파일을 정한 뒤에 부른다 */
 export async function mountCodeEditor(target) {
   textarea = target;
   try {
-    const [monaco, apiTypes] = await Promise.all([
+    const [loaded, apiTypes] = await Promise.all([
       loadMonaco(),
       loadApiTypes(),
     ]);
-    setupLanguage(monaco, apiTypes);
-    create(monaco);
+    monaco = loaded;
+    setupLanguage(apiTypes);
+    create();
   } catch (e) {
     console.warn("코드 편집기를 불러오지 못해 기본 입력칸을 씁니다.", e);
   }
@@ -67,7 +99,7 @@ function loadMonaco() {
   });
 }
 
-function setupLanguage(monaco, apiTypes) {
+function setupLanguage(apiTypes) {
   const { javascriptDefaults: js, ScriptTarget } = monaco.languages.typescript;
   js.setCompilerOptions({
     target: ScriptTarget.ES2022,
@@ -76,33 +108,48 @@ function setupLanguage(monaco, apiTypes) {
     allowJs: true,
     checkJs: true, // 없는 함수 이름을 쓰면 밑줄로 알려준다
     allowNonTsExtensions: true,
-  });
-  js.setDiagnosticsOptions({
-    // 타입이 안 맞는다는 경고는 끈다. JS 에서는 잘 도는 코드(객체에 값 덧붙이기 등)에도 떠서 헷갈린다.
-    // 오타(2551 "혹시 이거?"), 없는 이름(2304), 문법 오류는 그대로 보여 준다.
-    diagnosticCodesToIgnore: [2322, 2339, 2345, 2353, 2739, 2740, 2741],
-    noSuggestionDiagnostics: true,
+    moduleDetection: 3, // force: 파일마다 변수가 따로다. 이게 없으면 두 파일의 같은 변수 이름에 밑줄이 쳐진다
   });
   js.addExtraLib(apiTypes, "script-api.d.ts");
 }
 
-function create(monaco) {
+function setDiagnostics() {
+  const { javascriptDefaults: js } = monaco.languages.typescript;
+  js.setDiagnosticsOptions({
+    // 타입이 안 맞는다는 경고는 끈다. JS 에서는 잘 도는 코드(객체에 값 덧붙이기 등)에도 떠서 헷갈린다.
+    // 오타(2551 "혹시 이거?"), 없는 이름(2304), 문법 오류는 그대로 보여 준다.
+    // 2307: require('이름')을 npm 모듈로 알고 못 찾았다고 한다. 1108: 모듈은 맨 바깥에서 return 할 수 있다(server.js 는 안 된다).
+    diagnosticCodesToIgnore: [
+      2322,
+      2339,
+      2345,
+      2353,
+      2739,
+      2740,
+      2741,
+      2307,
+      ...(file.isModule ? [1108] : []),
+    ],
+    noSuggestionDiagnostics: true,
+  });
+}
+
+function create() {
   const host = document.createElement("div");
   host.id = "code-editor";
   textarea.before(host);
   textarea.hidden = true;
 
   editor = monaco.editor.create(host, {
-    value: textarea.value,
-    language: "javascript",
+    model: null,
     theme: "vs-dark",
     fontSize,
-    tabSize: 2,
     automaticLayout: true, // 칸 크기가 바뀌면 따라 바뀐다
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
     fixedOverflowWidgets: true, // 칸이 낮아도 자동완성 목록이 잘리지 않게
   });
+  showInEditor();
   editor.onDidChangeModelContent(() => {
     textarea.value = editor.getValue();
     textarea.dispatchEvent(new Event("input")); // "저장 안 됨" 표시

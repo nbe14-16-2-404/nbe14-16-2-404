@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
+import com.back.domain.play.game.place.ScriptModule;
 import com.back.standard.util.DueumRule;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -73,7 +74,7 @@ class ServerScriptTest {
                   datastore.set('hits', (datastore.get('hits') || 0) + 1);
                 });
                 players.onJoin((p) => p.setStat('코인', 0));
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
             s.dispatch("touch", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
             s.dispatch("touch", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
@@ -92,7 +93,7 @@ class ServerScriptTest {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("""
                 print(typeof Java, typeof Polyglot, typeof host, typeof load);
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             assertThat(s.isDead()).isFalse();
         }
         assertThat(r.calls).containsExactly("log info undefined undefined undefined undefined");
@@ -101,7 +102,7 @@ class ServerScriptTest {
     @Test
     void 무한_루프는_스크립트만_멈춘다() {
         Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript("players.onJoin(() => { while (true) {} });", PARTS, r)) {
+        try (ServerScript s = new ServerScript("players.onJoin(() => { while (true) {} });", List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             assertThat(s.isDead()).isTrue();
             s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}"); // 멈춘 뒤에는 무시
@@ -117,7 +118,7 @@ class ServerScriptTest {
                 "const k = []; while (true) k.push(new Array(1e5).fill(7));",
                 "[...new Array(3e7)];")) {
             Recorder r = new Recorder();
-            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", List.of(), PARTS, r)) {
                 s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
                 assertThat(s.isDead()).as(code).isTrue();
                 s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}"); // 멈춘 뒤에는 무시
@@ -133,7 +134,7 @@ class ServerScriptTest {
                 "/^(a+)+\\1b$/.test('a'.repeat(40));",
                 "const s = 'x'.repeat(1 << 22); for (let i = 0; i < 300000; i++) s.lastIndexOf('y' + i);")) {
             Recorder r = new Recorder();
-            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", List.of(), PARTS, r)) {
                 assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
                 assertThat(s.isDead()).as(code).isTrue();
             }
@@ -156,7 +157,7 @@ class ServerScriptTest {
                 "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [a].flat();", // 안쪽 배열
                 "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [1].flatMap(() => a);")) {
             Recorder r = new Recorder();
-            ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r);
+            ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", List.of(), PARTS, r);
             assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
             assertThat(s.isDead()).as(code).isFalse(); // 잡을 수 있는 오류라서 스크립트는 계속 돈다
             assertThat(r.calls).as(code).singleElement().asString().contains("RangeError: 배열은 1000000칸까지만");
@@ -173,7 +174,7 @@ class ServerScriptTest {
                 "[].concat({ length: 4294967294, " + spread + " });",
                 "Object.prototype[7] = 1; [].concat({ length: 4294967294, get 9() { return 1; }, " + spread + " });",
                 "const a = []; a.length = 4294967295; Object.defineProperty(a, 5, { get() { return 1; } }); [].concat(a);")) {
-            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, new Recorder())) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", List.of(), PARTS, new Recorder())) {
                 assertTimeoutPreemptively(ofSeconds(5), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
                 assertThat(s.isDead()).as(code).isFalse();
             }
@@ -189,7 +190,7 @@ class ServerScriptTest {
                 "[new Array(3e5).fill(1)].flat().length", // 원소를 push 의 인자로 넘기므로 인자 수 한도에도 걸리지 않아야 한다
                 "new Array(2e4).fill(1).flatMap((x) => [x, x]).length * 7.5")) {
             Recorder r = new Recorder();
-            try (ServerScript s = new ServerScript("players.onJoin(() => print(" + code + "));", PARTS, r)) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => print(" + code + "));", List.of(), PARTS, r)) {
                 s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
                 assertThat(r.calls).as(code).containsExactly("log info 300000");
             }
@@ -206,7 +207,7 @@ class ServerScriptTest {
                 print([1, undefined, , [undefined, , 2]].flat().length, [[1]].flat(NaN), Array.prototype.flat.call({ length: 2, 0: 1, 1: [2] }));
                 print(typeof Proxy);
                 (function () { print(Array.prototype.slice.call(arguments), Array.prototype.slice.call('abc')); })(1, 2);
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             assertThat(s.isDead()).isFalse();
         }
         assertThat(r.calls).containsExactly(
@@ -221,7 +222,7 @@ class ServerScriptTest {
     @Test
     void 이벤트마다_조금씩_쓰는_것은_합이_커도_멈추지_않는다() {
         Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 24MB, 모두 700MB
             assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
@@ -231,10 +232,10 @@ class ServerScriptTest {
 
     @Test
     void 한_스크립트가_기본_객체를_바꿔도_다른_스크립트는_메모리를_더_쓰지_않는다() {
-        new ServerScript("Object.prototype[7] = 1; Array.prototype[7] = 1;", PARTS, new Recorder()).close();
+        new ServerScript("Object.prototype[7] = 1; Array.prototype[7] = 1;", List.of(), PARTS, new Recorder()).close();
         Recorder r = new Recorder();
         // 영향을 받으면 이벤트당 약 180MB를 써서 멈춘다
-        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             for (int i = 0; i < 10; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
             assertThat(r.calls).isEmpty();
@@ -244,7 +245,7 @@ class ServerScriptTest {
     @Test
     void 멈춘_스크립트가_쌓아_둔_메모리는_다음_이벤트를_기다리지_않고_돌려받는다() throws Exception {
         try (ServerScript s = new ServerScript(
-                "const k = []; players.onChat(() => { k.push(new Array(2e5).fill(1.5)); });", PARTS, new Recorder())) {
+                "const k = []; players.onChat(() => { k.push(new Array(2e5).fill(1.5)); });", List.of(), PARTS, new Recorder())) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             for (int i = 0; i < 60; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 약 90MB
             long before = usedHeapAfterGc();
@@ -270,7 +271,7 @@ class ServerScriptTest {
                 ScriptMemoryGuard.Reason.MEMORY, "log error 스크립트가 메모리를 너무 많이",
                 ScriptMemoryGuard.Reason.TIME, "log error 스크립트가 너무 오래").entrySet()) {
             Recorder r = new Recorder();
-            try (ServerScript s = new ServerScript("players.onJoin(() => print('입장'));", PARTS, r)) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => print('입장'));", List.of(), PARTS, r)) {
                 s.memory.exceed(expected.getKey()).join(); // 감시 스레드가 이벤트 사이에 멈춘 것과 같다
                 assertThat(r.calls).isEmpty();
                 s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
@@ -286,7 +287,7 @@ class ServerScriptTest {
     void 한_이벤트에서_쓰고_바로_버리는_정도로는_멈추지_않는다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript(
-                "players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", PARTS, r)) { // 약 40MB
+                "players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", List.of(), PARTS, r)) { // 약 40MB
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             for (int i = 0; i < 5; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
             assertThat(r.calls).isEmpty();
@@ -300,7 +301,7 @@ class ServerScriptTest {
         try (ServerScript s = new ServerScript("""
                 players.onJoin(() => { nope(); });
                 players.onJoin((p) => p.message('hi'));
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
         }
         assertThat(r.calls).containsExactly(
@@ -316,7 +317,7 @@ class ServerScriptTest {
                   const res = await http.fetch('https://example.com/api', { query: { q: text } });
                   player.message(res.status + ' ' + res.json().answer);
                 });
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
             assertThat(r.calls).containsExactly("fetch 1 https://example.com/api {\"query\":{\"q\":\"사과\"}}");
@@ -333,7 +334,7 @@ class ServerScriptTest {
                 players.onJoin(async (p) => {
                   try { await http.fetch('https://x.com'); } catch (e) { p.message('실패: ' + e.message); }
                 });
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
             s.dispatch("fetch", "{\"id\":1,\"error\":\"허용되지 않은 도메인\"}");
         }
@@ -352,7 +353,7 @@ class ServerScriptTest {
                  {"id":"p2","name":"Pad","kind":"Part","position":[5,0,5],"size":[4,1.5,4],"color":"#636e72","transparency":0,"canCollide":true,"text":""}]
                 """;
         Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript(code, parts, r)) {
+        try (ServerScript s = new ServerScript(code, List.of(), parts, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"!시작\"}");
             assertThat(r.calls).anyMatch(c -> c.startsWith("teleport u1 "));
@@ -375,7 +376,7 @@ class ServerScriptTest {
     private static String eval(String expression) {
         Recorder r = new Recorder();
         String code = "try { print(JSON.stringify(" + expression + ")); } catch (e) { print(String(e)); }";
-        try (ServerScript s = new ServerScript(code, PARTS, r)) {
+        try (ServerScript s = new ServerScript(code, List.of(), PARTS, r)) {
             assertThat(s.isDead()).isFalse();
         }
         return r.calls.getLast().replaceFirst("^log info ", "");
@@ -423,7 +424,7 @@ class ServerScriptTest {
                   const { ok, reason } = await player.saveToVocabulary(text);
                   player.message(ok ? '저장됨' : reason);
                 });
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
             s.dispatch("join", "{\"id\":\"g1\",\"name\":\"게스트\"}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
@@ -446,7 +447,7 @@ class ServerScriptTest {
                   p.message((ok ? '창 띄움' : reason) + ' / ' + p.owns('CHECKPOINT'));
                 });
                 players.onPurchase((p, code) => p.message('구매 ' + code + ' ' + p.owns(code)));
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\",\"owned\":[]}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"b\"}"); // 바로 또 띄우면 막는다
@@ -470,7 +471,7 @@ class ServerScriptTest {
                 Date.now = () => (t += 1000000);
                 Map.prototype.get = () => undefined;
                 players.onJoin((p) => { for (let i = 0; i < 5; i++) market.prompt(p, 'CHECKPOINT'); });
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
         }
         assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT");
@@ -504,7 +505,7 @@ class ServerScriptTest {
     @Test
     void market_예전에_산_상품은_들어올_때부터_가지고_있다() {
         Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript("players.onJoin((p) => p.message(p.owns('CHECKPOINT')));", PARTS, r)) {
+        try (ServerScript s = new ServerScript("players.onJoin((p) => p.message(p.owns('CHECKPOINT')));", List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
             s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}");
         }
@@ -518,7 +519,7 @@ class ServerScriptTest {
                 players.onJoin((p) => p.message(market.prompt(p, 'CHECKPOINT').reason));
                 players.onJoin((p) => market.prompt(p, 'OTHER_GAME_ITEM'));
                 players.onJoin((p) => market.prompt({ id: p.id, online: true, owns: () => false }, 'CHECKPOINT'));
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"guest1\",\"name\":\"a\"}");
         }
         assertThat(r.calls).hasSize(3);
@@ -536,7 +537,7 @@ class ServerScriptTest {
         // 숫자 3은 market.prompt가 받지 않으므로 여기서도 false여야 한다
         try (ServerScript s = new ServerScript("""
                 for (const code of ['CHECKPOINT', '3', 'OTHER_GAME_ITEM', undefined, 3]) broadcast(market.hasProduct(code));
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             assertThat(r.calls).containsExactly(
                     "broadcast true", "broadcast true", "broadcast false", "broadcast false", "broadcast false");
         }
@@ -549,7 +550,7 @@ class ServerScriptTest {
     private static ServerScript fadeObby(Recorder r) {
         JsonMapper json = JsonMapper.builder().build();
         GameSample sample = new GameSampleService(json).load("fade-obby");
-        return new ServerScript(sample.place().script, json.writeValueAsString(sample.place().parts), r);
+        return new ServerScript(sample.place().script, sample.place().modules, json.writeValueAsString(sample.place().parts), r);
     }
 
     @Test
@@ -666,7 +667,7 @@ class ServerScriptTest {
                   }
                   player.setStat('점수', 1);
                 });
-                """, PARTS, r)) {
+                """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
         }
@@ -676,7 +677,72 @@ class ServerScriptTest {
 
     @Test
     void 문법_검사() {
-        assertThat(ServerScript.checkSyntax("let a = 1;")).isNull();
-        assertThat(ServerScript.checkSyntax("let a = ;")).contains("server.js");
+        assertThat(ServerScript.checkSyntax("let a = 1;", List.of(new ScriptModule("shop", "return 1; // 끝")))).isNull();
+        assertThat(ServerScript.checkSyntax("let a = ;", List.of())).contains("(server.js:1)");
+        assertThat(ServerScript.checkSyntax("", List.of(new ScriptModule("shop", "let a = 1;\nlet b = ;")))).contains("(shop.js:2)");
+    }
+
+    /** server.js 와 모듈을 실행하고 남은 기록 */
+    static List<String> run(String code, ScriptModule... modules) {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript(code, List.of(modules), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+        }
+        return r.calls;
+    }
+
+    @Test
+    void 모듈은_처음_부를_때_한_번만_실행하고_변수가_따로다() {
+        ScriptModule shop = new ScriptModule("상점", """
+                const price = 10;
+                print('상점 준비');
+                return { open: (player) => player.message('가격 ' + price) };
+                """);
+        assertThat(run("""
+                const price = 1;
+                const shop = require('상점');
+                print(shop === require('./상점.js'), price);
+                players.onJoin((p) => shop.open(p));
+                """, shop, new ScriptModule("unused", "print('부르지 않음');")))
+                .containsExactly("log info 상점 준비", "log info true 1", "message u1 가격 10");
+    }
+
+    @Test
+    void 없는_모듈과_서로_부르는_모듈은_이유를_알려_준다() {
+        assertThat(run("\nrequire('shop');")).containsExactly("log error 스크립트 시작 중 오류: Error: 없는 모듈입니다: shop (server.js:2)");
+        assertThat(run("require('a');", new ScriptModule("a", "return require('b');"), new ScriptModule("b", "return require('a');")))
+                .containsExactly("log error 스크립트 시작 중 오류: Error: 모듈이 서로를 불러오고 있습니다: a → b → a (b.js:1)");
+    }
+
+    @Test
+    void 모듈에서_난_오류는_모듈의_이름과_줄을_알려_준다() {
+        ScriptModule shop = new ScriptModule("shop", """
+                return {
+                  open() { nope(); },
+                  move() { workspace.find('Lava').position = 1; },
+                };
+                """);
+        assertThat(run("""
+                const shop = require('shop');
+                players.onJoin(() => shop.open());
+                players.onJoin(() => shop.move());
+                """, shop)).containsExactly(
+                "log error ReferenceError: nope is not defined (shop.js:2)",
+                "log error TypeError: position 은 [x, y, z] 숫자 배열이어야 합니다 (shop.js:3)");
+    }
+
+    @Test
+    void 오류가_난_모듈은_다시_실행하지_않는다() {
+        assertThat(run("""
+                for (let i = 0; i < 2; i++) try { require('shop'); } catch (e) { print(e.message); }
+                """, new ScriptModule("shop", "print('실행'); throw new Error('고장');")))
+                .containsExactly("log info 실행", "log info 고장", "log info 오류가 난 모듈입니다: shop");
+    }
+
+    @Test
+    void 모듈을_감싼_함수를_벗어나도_없앤_기능을_되찾을_수_없다() {
+        assertThat(run("print(globalThis.stolen);",
+                new ScriptModule("a", "}); globalThis.stolen = typeof Proxy + typeof load; (function () {")))
+                .containsExactly("log info undefinedundefined");
     }
 }

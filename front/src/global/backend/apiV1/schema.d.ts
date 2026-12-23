@@ -895,6 +895,11 @@ export interface components {
             dimension: string;
             parts: components["schemas"]["Part"][];
             script: string;
+            modules: components["schemas"]["ScriptModule"][];
+        };
+        ScriptModule: {
+            name: string;
+            code: string;
         };
         GameAppDto: {
             /** Format: int64 */

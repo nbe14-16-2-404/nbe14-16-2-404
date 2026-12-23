@@ -5,14 +5,19 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.StreamSupport;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.ResourceLimits;
 import org.graalvm.polyglot.SandboxPolicy;
 import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.SourceSection;
 import org.graalvm.polyglot.Value;
 import org.springframework.core.io.ClassPathResource;
+
+import com.back.domain.play.game.place.ScriptModule;
 
 /**
  * 회원이 에디터에서 쓴 서버 스크립트를 GraalJS 샌드박스에서 실행한다. 방(Room) 하나당 하나.
@@ -20,6 +25,7 @@ import org.springframework.core.io.ClassPathResource;
  * <p>실행 순서
  * <ol>
  *   <li>runtime.js 를 실행해 workspace, players, after, datastore ... 같은 API 를 전역에 만든다.</li>
+ *   <li>모듈을 등록한다. 실행은 스크립트가 require 로 처음 부를 때 한다.</li>
  *   <li>회원 스크립트(server.js)를 실행한다. 보통 여기서 이벤트 핸들러를 등록한다 (players.onJoin, part.onTouched).</li>
  *   <li>이후 게임 중에 일이 생기면(입장, 닿음, 타이머) Room 이 {@link #dispatch} 로 알려준다.</li>
  * </ol>
@@ -41,6 +47,7 @@ public final class ServerScript implements AutoCloseable {
     /** 문법 검사에만 쓴다. 코드를 실행하지 않으므로 함께 써도 된다 */
     private static final Engine SYNTAX_ENGINE = newEngine();
 
+    private static final String RUNTIME_NAME = "runtime.js";
     private static final Source RUNTIME = loadRuntime();
 
     private final Engine engine;
@@ -53,7 +60,7 @@ public final class ServerScript implements AutoCloseable {
     /**
      * @param partsJson 맵의 블록 목록(JSON 배열). 스크립트 쪽 workspace 가 이걸로 시작한다
      */
-    public ServerScript(String code, String partsJson, HostApi.Target target) {
+    public ServerScript(String code, List<ScriptModule> modules, String partsJson, HostApi.Target target) {
         this.target = target;
         // 엔진을 스크립트끼리 함께 쓰면 안 된다. 하나가 Object.prototype[7] = 1 을 실행하면 다른 게임의 배열까지
         // 느린 방식으로 바뀌어 메모리를 약 18배 쓴다. 따로 두면 방마다 약 1MB가 더 든다.
@@ -65,8 +72,12 @@ public final class ServerScript implements AutoCloseable {
                 .build();
         this.memory = ScriptMemoryGuard.register(this::closeContext);
         guard("스크립트 시작", () -> {
-            dispatcher = context.eval(RUNTIME).execute(new HostApi(target), partsJson);
-            context.eval(Source.newBuilder("js", code, "server.js").buildLiteral());
+            Value runtime = context.eval(RUNTIME).execute(new HostApi(target), partsJson);
+            dispatcher = runtime.getMember("dispatch");
+            // 모듈 코드는 runtime.js 가 위험한 기능을 없앤 뒤에만 읽는다. 먼저 읽으면 그 기능을 챙겨 둘 수 있다
+            Value defineModule = runtime.getMember("defineModule");
+            for (ScriptModule module : modules) defineModule.execute(module.name(), context.eval(toSource(module)));
+            context.eval(toSource(code));
         });
     }
 
@@ -118,17 +129,35 @@ public final class ServerScript implements AutoCloseable {
 
     private static String describe(PolyglotException e) {
         String msg = e.getMessage();
-        var loc = e.getSourceLocation();
-        if (loc != null && "server.js".equals(loc.getSource().getName())) {
-            msg += " (server.js:" + loc.getStartLine() + ")";
+        SourceSection loc = e.getSourceLocation();
+        if (!isUserCode(loc)) {
+            // 플랫폼 함수 안에서 난 오류면, 그 함수를 부른 회원 코드의 위치를 알려 준다
+            loc = StreamSupport.stream(e.getPolyglotStackTrace().spliterator(), false)
+                    .map(PolyglotException.StackFrame::getSourceLocation)
+                    .filter(ServerScript::isUserCode)
+                    .findFirst().orElse(null);
         }
-        return msg;
+        return loc == null ? msg : msg + " (" + loc.getSource().getName() + ":" + loc.getStartLine() + ")";
     }
 
-    /** 저장·발행할 때 실행하지 않고 문법만 검사한다. @return 오류 메시지, 없으면 null */
-    public static String checkSyntax(String code) {
+    private static boolean isUserCode(SourceSection loc) {
+        return loc != null && loc.getSource().getName().endsWith(".js") && !RUNTIME_NAME.equals(loc.getSource().getName());
+    }
+
+    private static Source toSource(String code) {
+        return Source.newBuilder("js", code, "server.js").buildLiteral();
+    }
+
+    /** 모듈마다 변수가 따로 놀고 return 으로 값을 돌려줄 수 있게 함수로 감싼다. 줄 번호가 밀리지 않게 첫 줄에 붙인다 */
+    private static Source toSource(ScriptModule module) {
+        return Source.newBuilder("js", "(function () {" + module.code() + "\n})", module.name() + ".js").buildLiteral();
+    }
+
+    /** 저장·발행할 때 실행하지 않고 문법만 검사한다. @return 처음 찾은 오류 메시지, 없으면 null */
+    public static String checkSyntax(String code, List<ScriptModule> modules) {
         try (Context c = Context.newBuilder("js").engine(SYNTAX_ENGINE).sandbox(SandboxPolicy.CONSTRAINED).build()) {
-            c.parse(Source.newBuilder("js", code, "server.js").buildLiteral());
+            c.parse(toSource(code));
+            for (ScriptModule module : modules) c.parse(toSource(module));
             return null;
         } catch (PolyglotException e) {
             return describe(e);
@@ -163,7 +192,7 @@ public final class ServerScript implements AutoCloseable {
 
     private static Source loadRuntime() {
         try (InputStream in = new ClassPathResource("play/script/runtime.js").getInputStream()) {
-            return Source.newBuilder("js", new String(in.readAllBytes(), StandardCharsets.UTF_8), "runtime.js").buildLiteral();
+            return Source.newBuilder("js", new String(in.readAllBytes(), StandardCharsets.UTF_8), RUNTIME_NAME).buildLiteral();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

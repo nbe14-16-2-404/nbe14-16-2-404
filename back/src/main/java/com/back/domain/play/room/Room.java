@@ -3,6 +3,7 @@ package com.back.domain.play.room;
 import com.back.domain.play.datastore.DataStore;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.place.ScriptModule;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.script.HostApi;
 import com.back.domain.play.script.ServerScript;
@@ -107,6 +108,7 @@ public class Room implements HostApi.Target {
     private final Set<String> dirtyParts = new LinkedHashSet<>();
     private final Set<String> removedParts = new LinkedHashSet<>();
     private final String scriptCode;
+    private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
@@ -137,6 +139,7 @@ public class Room implements HostApi.Target {
         this.mapper = mapper;
         this.store = store;
         this.scriptCode = place.script;
+        this.scriptModules = List.copyOf(place.modules);
         this.gateway = gateway;
         this.grant = grant;
         this.vocabularyService = vocabularyService;
@@ -146,7 +149,7 @@ public class Room implements HostApi.Target {
             t.setDaemon(true);
             return t;
         });
-        loop.execute(() -> script = new ServerScript(scriptCode, mapper.writeValueAsString(parts.values()), this));
+        loop.execute(() -> script = new ServerScript(scriptCode, scriptModules, mapper.writeValueAsString(parts.values()), this));
         loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
     }
 
