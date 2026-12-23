@@ -54,6 +54,9 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
     // DB에 그 글자로 시작하는 단어가 이만큼 있으면 사전 API를 부르지 않는다.
     // 다 받으면 50개쯤이지만 동음이의어 따위가 빠지므로 그보다 낮게 둔다. 너무 높으면 서버를 띄울 때마다 같은 글자를 다시 받는다.
     private static final int ENOUGH_CANDIDATES = 30;
+    // 사전이 장애여도 DB에 이만큼 있으면 503-1 대신 DB 후보로 답한다.
+    // 1개만 있어도 답하게 하지 않는 이유: 후보가 너무 적으면 봇이 낼 단어가 없어서, 사전 장애 때문에 봇이 진다.
+    private static final int FALLBACK_CANDIDATES = 10;
     // API의 start(쪽 번호) 상한
     private static final int MAX_PAGE = 1000;
     // 봇이 낼 단어의 글자 수 범위. 아래는 끝말잇기 규칙(두 글자 이상)이고, 위는 지나치게 긴 표제어를 빼려는 것이다.
@@ -178,7 +181,8 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
      * 이 무작위 쪽은 응답을 기다리지 않고 뒤에서 받는다(WORD-72). 그래서 그 글자로 처음 이을 때는 첫 쪽 단어만 후보이고,
      * 무작위 쪽 단어는 저장된 뒤의 요청부터 섞인다. 응답 시간에서 시작 검색 한 번(약 1초)을 빼려고 이 차이를 받아들인다.
      *
-     * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없으면 503-1
+     * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없고,
+     *                          DB에 있는 후보도 FALLBACK_CANDIDATES개보다 적으면 503-1
      */
     @Override
     public List<DictionaryEntry> findNounsStartingWith(char firstChar) {
@@ -204,7 +208,16 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
             params.put("letter_e", BOT_MAX_LENGTH);
             params.put("num", BOT_PAGE_SIZE);
 
-            SearchResult firstPage = search(params);
+            SearchResult firstPage;
+            try {
+                firstPage = search(params);
+            } catch (ServiceException e) {
+                // 받은 글자로 표시하지 않으므로 다음 요청에서 다시 시도한다.
+                if (wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < FALLBACK_CANDIDATES) throw e;
+
+                log.warn("사전에서 봇 후보를 받지 못해 DB에 있는 단어로 답합니다. (q={})", firstCharText, e);
+                return findSavedNouns(firstCharText);
+            }
             saveIfAbsent(distinctByName(firstPage.entries()));
             // 첫 쪽을 저장한 지금 표시한다. 무작위 쪽을 받는 동안 같은 글자 요청이 와도 사전을 다시 부르지 않게 하려는 것이다.
             // 무작위 쪽이 실패해도 다시 받지 않는다. 첫 쪽으로 후보는 이미 있고, 서버를 다시 띄우면 다시 받는다.
@@ -239,6 +252,11 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
             }
         }
 
+        return findSavedNouns(firstCharText);
+    }
+
+    /** DB에 저장된, 그 글자로 시작하는 명사를 돌려준다. 사전 API는 부르지 않는다. */
+    private List<DictionaryEntry> findSavedNouns(String firstCharText) {
         return wordRepository.findByFirstChar(firstCharText).stream()
                 .map(DictionaryEntry::from)
                 .toList();
@@ -252,7 +270,7 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
      * 아직 커밋하지 않은 데이터를 보지 못하고 부른 쪽이 롤백돼도 다른 스레드가 저장한 단어는 남기 때문이다.
      * (단어 제출은 사전 조회를 트랜잭션 밖에서 하므로 동시에 찾는다. WORD-59)
      *
-     * @throws ServiceException 어느 한 글자라도 사전 API에 연결할 수 없으면 503-1
+     * @throws ServiceException 어느 한 글자라도 findNounsStartingWith가 실패하면 503-1
      */
     @Override
     public List<DictionaryEntry> findNounsStartingWithAny(List<Character> firstChars) {

@@ -712,4 +712,45 @@ public class StdictDictionaryServiceTest {
         assertThat(pages).containsExactlyInAnyOrder(2, 3);
         server.verify();
     }
+
+    @Test
+    @DisplayName("findNounsStartingWith - DB에 29개면 기준(30개)에 못 미치므로 사전 API를 한 번 부른다")
+    void t30() {
+        saveCandidates(29);
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess("", MediaType.APPLICATION_JSON));
+
+        assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(29);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 사전이 장애여도 DB에 10개가 있으면 그 단어로 답하고, 다음 요청에서 다시 시도한다")
+    void t31() {
+        saveCandidates(10);
+        // 두 번 모두 요청이 나가야 한다. 실패한 글자를 "이미 받은 글자"로 기억하면 두 번째 요청이 나가지 않는다.
+        server.expect(ExpectedCount.twice(), method(HttpMethod.GET)).andRespond(withServerError());
+
+        assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(10);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 사전이 장애이고 DB에 9개뿐이면 503-1이다")
+    void t32() {
+        saveCandidates(9);
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET)).andRespond(withServerError());
+
+        assertThatThrownBy(() -> dictionaryService.findNounsStartingWith('늑'))
+                .isInstanceOf(ServiceException.class)
+                .hasMessageContaining("503-1");
+    }
+
+    /** "늑"으로 시작하고 범주가 있는 단어를 count개 저장한다. */
+    private void saveCandidates(int count) {
+        for (int i = 0; i < count; i++) {
+            wordRepository.save(new Word("96000" + i, "늑" + (char) ('가' + i) + "대", "테스트용 단어.", "명사", "일반어", ""));
+        }
+    }
 }
