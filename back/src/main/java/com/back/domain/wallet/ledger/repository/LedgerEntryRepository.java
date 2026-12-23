@@ -2,6 +2,8 @@ package com.back.domain.wallet.ledger.repository;
 
 import com.back.domain.wallet.ledger.entity.LedgerEntry;
 import com.back.domain.wallet.wallet.entity.Wallet;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -19,6 +21,9 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, Long> {
 
     /** 지갑의 원장을 최신 순으로 */
     List<LedgerEntry> findByWalletOrderByIdDesc(Wallet wallet);
+
+    /** 지갑의 원장을 한 쪽씩. 순서는 pageable에 적는다 (거래 내역 화면). */
+    Page<LedgerEntry> findByWallet(Wallet wallet, Pageable pageable);
 
     /** 지갑의 원장 금액 합. 원장이 없으면 0. 지갑 잔액(balance)과 항상 같아야 한다. */
     @Query("select coalesce(sum(e.amount), 0) from LedgerEntry e where e.wallet = :wallet")
