@@ -514,9 +514,11 @@ addEventListener("keydown", (e) => {
   );
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();
-    save();
+    // 되살릴지 고르기 전에 저장하면 뒤에 있는 옛 초안이 저장되고, 되살린 편집이 그 저장과 부딪친다
+    if (!$("lost-draft").open) save();
     return;
   }
+  if ($("lost-draft").open) return;
   const run = historyShortcut(e);
   if (run && !isTextField(document.activeElement)) {
     e.preventDefault();
