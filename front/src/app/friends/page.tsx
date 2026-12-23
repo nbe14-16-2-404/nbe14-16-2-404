@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 import { useEffect, useState } from "react";
 
 import {
@@ -20,6 +22,7 @@ import type {
   FriendRequestDto,
   PageDto,
 } from "@/domain/friend/types";
+import { playWithFriendUrl } from "@/domain/play/api";
 import Pagination from "@/domain/vocabulary/components/Pagination";
 import withLogin from "@/global/auth/hoc/withLogin";
 import {
@@ -51,9 +54,11 @@ type Row = {
   nickname: string;
   profileImgUrl: string;
   description?: string;
-  // 친구 탭에서만 쓴다. 접속 상태 표시용
+  // 친구 탭에서만 쓴다. 접속 상태 표시와 같이 하기용
   online?: boolean;
   playingTitle?: string;
+  playingGameId?: number;
+  playingRoomId?: string;
 };
 
 type RowPage = PageDto<Row>;
@@ -68,6 +73,8 @@ const friendToRow = (friend: FriendDto): Row => ({
   profileImgUrl: friend.profileImgUrl,
   online: friend.online,
   playingTitle: friend.playingGame?.gameTitle,
+  playingGameId: friend.playingGame?.gameAppId,
+  playingRoomId: friend.playingGame?.roomId,
 });
 
 // 친구의 접속 상태 문구. liveOnline은 목록을 받은 뒤 실시간으로 온 접속 상태다(없으면 목록의 값을 쓴다).
@@ -107,8 +114,12 @@ const loadRows = async (
   return mapPage(await getSentRequests(page, PAGE_SIZE), requestToRow);
 };
 
+// 친구 탭에서 친구 목록(플레이 중인 게임 포함)을 다시 받는 간격
+const FRIENDS_REFRESH_MS = 15_000;
+
 // 친구 화면. 친구 찾기(닉네임 검색), 친구 목록, 받은 요청, 보낸 요청을 한 화면에서 다룬다.
 export default withLogin(function Page() {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("friends");
   const [page, setPage] = useState(1);
   // 친구 관계가 바뀔 때마다 늘린다. 목록과 검색 결과를 다시 불러오는 데 쓴다.
@@ -137,6 +148,41 @@ export default withLogin(function Page() {
     setLiveOnline(new Map());
     setReloadKey((k) => k + 1);
   });
+
+  // 친구가 게임을 시작하거나 끝내는 것은 실시간으로 오지 않는다.
+  // 그래서 친구 탭을 보는 동안 15초마다, 그리고 다른 탭에 갔다가 돌아오면 바로 친구 목록만 다시 받는다. (같이 하기 버튼용)
+  // 자동으로 다시 받다가 실패하면(일시적인 서버 오류 등) 보고 있던 목록을 그대로 둔다.
+  useEffect(() => {
+    if (tab !== "friends") return;
+
+    let ignore = false;
+
+    const refresh = async () => {
+      if (document.visibilityState !== "visible") return;
+
+      const res = await loadRows("friends", page);
+      if (ignore || res.error) return;
+
+      // 그사이 친구가 빠져 쪽이 비었으면 아래 목록 불러오기와 같이 마지막 쪽으로 옮긴다.
+      const lastPage = Math.max(1, res.data.pageable.totalPages);
+      if (res.data.content.length === 0 && page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+
+      setErrorMsg("");
+      setRowPage(res.data);
+    };
+    const timer = setInterval(refresh, FRIENDS_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+    // reloadKey: 삭제 등으로 목록을 다시 불러올 때, 그 전에 보낸 자동 새로고침 응답은 버린다.
+  }, [tab, page, reloadKey]);
 
   useEffect(() => {
     let ignore = false;
@@ -312,6 +358,25 @@ export default withLogin(function Page() {
                     : row.description
                 }
               >
+                {tab === "friends" &&
+                  // 같이 하기: 친구가 공개 방에서 플레이 중이고 온라인일 때만 (온라인 기준은 friendStatus와 같다)
+                  row.playingGameId !== undefined &&
+                  row.playingRoomId !== undefined &&
+                  (liveOnline.get(row.memberId) ?? row.online) && (
+                    <RowButton
+                      primary
+                      onClick={() =>
+                        router.push(
+                          playWithFriendUrl(
+                            row.playingGameId!,
+                            row.playingRoomId!,
+                          ),
+                        )
+                      }
+                    >
+                      같이 하기
+                    </RowButton>
+                  )}
                 {tab === "friends" && (
                   <RowButton disabled={disabled} onClick={() => remove(row)}>
                     삭제
