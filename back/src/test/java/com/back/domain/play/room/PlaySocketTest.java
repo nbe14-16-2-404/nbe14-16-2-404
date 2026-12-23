@@ -11,6 +11,10 @@ import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.shop.product.entity.Product;
+import com.back.domain.shop.product.service.ProductService;
+import com.back.domain.shop.purchase.service.PurchaseService;
+import com.back.domain.wallet.wallet.service.WalletService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
 import com.back.domain.word.word.entity.Word;
@@ -107,13 +111,23 @@ class PlaySocketTest {
     @Autowired
     WordRepository wordRepository;
     @Autowired
+    ProductService productService;
+    @Autowired
     ObjectMapper mapper;
     @Autowired
     EntityManager entityManager;
     @Autowired
     PlatformTransactionManager transactionManager;
 
+    /** 입장하는 사이에 구매가 끝나는 때를 만들려고 감싼다 (동작은 그대로) */
+    @MockitoSpyBean
+    PurchaseService purchaseService;
+    @Autowired
+    WalletService walletService;
+
     Member owner;
+    /** 구매 테스트에서만 만드는 회원 */
+    Member buyer;
     /** 테스트마다 새로 만드는, 발행까지 끝난 게임 */
     long gameId;
     final List<Long> createdGameIds = new ArrayList<>();
@@ -140,13 +154,26 @@ class PlaySocketTest {
         // 방이 모두 닫히고 저장소를 돌려준 뒤에 지워야 남은 저장이 지운 게임에 다시 쓰이지 않는다
         waitUntil(() -> roomManager.roomCount() == 0);
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            if (buyer != null) deleteBuyer();
             for (Long id : createdGameIds) {
                 entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from Product p where p.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from ScriptError e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
         });
+    }
+
+    /** 구매 기록과 이 구매로 돈이 오간 지갑, 구매자를 지운다. */
+    void deleteBuyer() {
+        String wallets = "(owner_type = 'PLATFORM' or owner_id in (" + buyer.getId() + ", " + owner.getId() + "))";
+        for (String sql : List.of(
+                "delete from purchase where buyer_id = " + buyer.getId(),
+                "delete from ledger_entry where wallet_id in (select id from wallet where " + wallets + ")",
+                "delete from wallet where " + wallets,
+                "delete from member where id = " + buyer.getId()
+        )) entityManager.createNativeQuery(sql).executeUpdate();
     }
 
     @Test
@@ -387,19 +414,135 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("상품 기능이 생기기 전(WORD-113)까지, 스크립트의 market.prompt는 등록되지 않은 상품이라고 알린다")
+    @DisplayName("스크립트의 market은 그 게임에 등록된 상품만 안다")
     void t30() throws Exception {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin((p) => {
-                  try { market.prompt(p, 'CHECKPOINT'); } catch (e) { p.message(e.message); }
+                  p.message([market.hasProduct('CHECKPOINT'), market.hasProduct('OTHER')].join());
+                  try { market.prompt(p, 'OTHER'); } catch (e) { p.message(e.message); }
                 });
                 """;
         long id = gameAppService.create(owner, "상품 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
+        productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+        productService.registerGameProduct(owner, gameId, "OTHER", "다른 게임의 상품", 50);
 
-        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: CHECKPOINT");
+        Client a = join(id, "하준");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("true,false");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: OTHER");
+    }
+
+    @Test
+    @DisplayName("구매 창은 요청한 플레이어 화면에만 하나씩 뜨고, 사면 그 회원의 모든 접속에 알리며, 다시 들어와도 가지고 있다")
+    void purchase() throws Exception {
+        Product product = createProductRoom("""
+                players.onJoin((p) => p.message('보유 ' + p.owns('CHECKPOINT')));
+                players.onChat((p) => p.message(market.prompt(p, 'CHECKPOINT').reason || '창 띄움'));
+                players.onPurchase((p, code) => p.message('구매 ' + code + ' ' + p.owns(code)));
+                """);
+        long id = product.getGameAppId();
+        Client a = join(id, false, buyer, "하준");
+        Client b = join(id, false, buyer, "하준 탭2");
+        Client other = join(id, "민재");
+        for (Client client : List.of(a, b, other)) assertThat(client.nextText()).isEqualTo("보유 false");
+
+        a.chat("살래");
+        JsonNode offer = a.next("purchase");
+        assertThat(offer.path("buyerId").asLong()).isEqualTo(buyer.getId());
+        assertThat(offer.path("productId").asLong()).isEqualTo(product.getId());
+        assertThat(offer.path("name").asString()).isEqualTo("체크포인트 이용권");
+        assertThat(offer.path("price").asLong()).isEqualTo(50);
+        assertThat(a.nextText()).isEqualTo("창 띄움");
+        assertThat(b.messages).noneMatch(m -> m.path("t").asString().equals("purchase"));
+
+        a.chat("또");
+        assertThat(a.nextText()).isEqualTo("구매 창이 이미 열려 있습니다");
+        a.send(Map.of("t", "purchaseClosed"));
+        a.chat("바로 또");
+        assertThat(a.nextText()).isEqualTo("잠시 뒤에 다시 시도해 주세요");
+        Thread.sleep(Room.PURCHASE_GAP_MS);
+        a.chat("다시");
+        a.next("purchase");
+        assertThat(a.nextText()).isEqualTo("창 띄움");
+
+        purchaseService.purchase(buyer, product.getId(), "key");
+        purchaseService.purchase(buyer, product.getId(), "key"); // 재전송은 다시 알리지 않는다
+        assertThat(a.nextText()).isEqualTo("구매 CHECKPOINT true");
+        assertThat(b.nextText()).isEqualTo("구매 CHECKPOINT true");
+        a.chat("산 뒤");
+        assertThat(a.nextText()).isEqualTo("이미 가진 상품입니다");
+        assertThat(other.messages).noneMatch(m -> m.path("text").asString().startsWith("구매"));
+
+        assertThat(join(id, false, buyer, "하준").nextText()).isEqualTo("보유 true");
+    }
+
+    @Test
+    @DisplayName("가진 상품을 읽은 뒤 방에 들어가기 전에 끝난 구매도 들어가자마자 알린다")
+    void purchaseWhileJoining() throws Exception {
+        Product product = createProductRoom("""
+                players.onJoin((p) => p.message('보유 ' + p.owns('CHECKPOINT')));
+                players.onPurchase((p, code) => p.message('구매 ' + code));
+                """);
+        doAnswer(invocation -> {
+            Object owned = invocation.callRealMethod();
+            // 조회의 읽기 전용 트랜잭션에 끼지 않고 따로 커밋되게 다른 스레드에서 산다
+            if (((Set<?>) owned).isEmpty())
+                CompletableFuture.runAsync(() -> purchaseService.purchase(buyer, product.getId(), "key")).join();
+            return owned;
+        }).when(purchaseService).findOwnedProductCodes(buyer.getId(), product.getGameAppId());
+
+        Client client = join(product.getGameAppId(), false, buyer, "하준");
+
+        assertThat(client.nextText()).isEqualTo("보유 false");
+        assertThat(client.nextText()).isEqualTo("구매 CHECKPOINT");
+    }
+
+    @Test
+    @DisplayName("비공개 방에서도 상품이 보이고, 사면 알린다")
+    void purchaseInPrivateRoom() throws Exception {
+        Product product = createProductRoom("""
+                players.onJoin((p) => p.message('상품 ' + market.hasProduct('CHECKPOINT')));
+                players.onPurchase((p, code) => p.message('구매 ' + code));
+                """);
+        long id = product.getGameAppId();
+        privateRoomGrace(300);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
+        Client client = connect("/ws/play?ticket=" + playTicketService.issue(buyer.getId(), "하준", id, false, room.roomId(), true));
+        assertThat(client.nextText()).isEqualTo("상품 true");
+
+        purchaseService.purchase(buyer, product.getId(), "key");
+        assertThat(client.nextText()).isEqualTo("구매 CHECKPOINT");
+    }
+
+    /** 50코인 이용권을 파는 게임을 발행하고, 100코인을 가진 구매자(buyer)를 만든다 */
+    Product createProductRoom(String script) {
+        Place place = Place.template("3d");
+        place.script = script;
+        long id = gameAppService.create(owner, "상품 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        buyer = memberService.join("buyer" + System.nanoTime(), "1234", "구매자");
+        walletService.grant(memberService.findByUsername("admin").get(), buyer, 100, "지급");
+        return productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+    }
+
+    @Test
+    @DisplayName("방이 열린 뒤에 등록한 상품은 그 방에서는 보이지 않고, 다시 발행하면 다음 입장부터 보인다")
+    void productRegisteredAfterRoomOpened() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "players.onJoin((p) => p.message(String(market.hasProduct('CHECKPOINT'))));";
+        long id = gameAppService.create(owner, "상품 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("false");
+        productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+        assertThat(join(id, "민재").next("msg").path("text").asString()).isEqualTo("false"); // 하준이 있는 방에 들어간다
+
+        gameAppService.publish(owner, id);
+        assertThat(join(id, "서연").next("msg").path("text").asString()).isEqualTo("true");
     }
 
     @Test
@@ -1496,7 +1639,16 @@ class PlaySocketTest {
         /** 채팅을 보낸다. 방의 도배 방지(최소 간격)에 걸리지 않게 조금 쉬었다 보낸다. */
         void chat(String text) throws Exception {
             Thread.sleep(400);
-            session.sendMessage(new TextMessage(mapper.writeValueAsString(Map.of("t", "chat", "text", text))));
+            send(Map.of("t", "chat", "text", text));
+        }
+
+        void send(Map<String, String> message) throws Exception {
+            session.sendMessage(new TextMessage(mapper.writeValueAsString(message)));
+        }
+
+        /** 다음 알림의 글자 */
+        String nextText() throws InterruptedException {
+            return next("msg").path("text").asString();
         }
 
         CloseStatus closed() throws Exception {
