@@ -46,6 +46,7 @@ export type ServerMessage =
   | { t: "teleport"; p: Vec3; n: number }
   | { t: "msg"; text: string }
   | { t: "stats"; rows: StatRow[] }
+  /** 스크립트의 print와 오류. 테스트 플레이 방에만 온다 */
   | { t: "log"; level: string; text: string }
   | { t: "chat"; id: string; name: string; text: string };
 

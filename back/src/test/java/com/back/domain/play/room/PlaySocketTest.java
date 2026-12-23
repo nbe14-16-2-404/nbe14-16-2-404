@@ -385,9 +385,9 @@ class PlaySocketTest {
         long id = gameAppService.create(owner, "메모리 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
-        Client a = join(id, "하준");
+        Client a = join(id, true, owner, "하준"); // 스크립트 오류는 테스트 플레이 방에만 온다
         a.next("init");
-        Client b = join(id, "민재");
+        Client b = join(id, true, owner, "민재");
         b.next("init");
 
         a.chat("하나");
@@ -403,7 +403,8 @@ class PlaySocketTest {
         }
         waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").equals("셋")));
         assertThat(a.messages).noneMatch(m -> m.path("t").asString().equals("msg"));
-        assertThat(roomManager.playerCount(id)).isEqualTo(2);
+        assertThat(a.closeStatus).isNotDone();
+        assertThat(b.closeStatus).isNotDone();
     }
 
     @Test
@@ -417,7 +418,7 @@ class PlaySocketTest {
         long id = gameAppService.create(owner, "시간 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
-        Client a = join(id, "하준");
+        Client a = join(id, true, owner, "하준"); // 스크립트 오류는 테스트 플레이 방에만 온다
 
         JsonNode stats = a.next("stats").path("rows").get(0).path("stats");
         assertThat(stats.path("긴값").asString()).isEqualTo("가".repeat(50));
@@ -881,7 +882,7 @@ class PlaySocketTest {
     @DisplayName("테스트 플레이 방에서는 스크립트가 시작할 때 남긴 print와 오류를 첫 사람이 들어온 뒤에 받는다")
     void t38() throws Exception {
         Place place = Place.template("3d");
-        place.script = "print('시작'); 없는함수();";
+        place.script = "print('시작'); players.onChat((p) => { print('채팅'); p.message('끝'); }); 없는함수();";
         long id = gameAppService.create(owner, "시작 오류", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
@@ -895,21 +896,22 @@ class PlaySocketTest {
 
         // 나중에 들어온 사람에게 또 보내지 않는다
         Client b = join(id, true, owner, "민재");
-        assertThat(typesBeforeChat(b)).doesNotContain("log");
+        assertThat(typesBefore("chat", b)).doesNotContain("log");
+        assertThat(b.next("log").path("text").asString()).isEqualTo("채팅");
 
-        // 공개 방에는 스크립트 콘솔이 없으므로 보내지 않는다
+        // 공개 방에는 시작할 때 것도, 플레이하는 중의 것도 보내지 않는다. 만든 사람만 봐야 한다
         Client live = join(id, "서연");
-        assertThat(typesBeforeChat(live)).doesNotContain("log");
+        assertThat(typesBefore("msg", live)).doesNotContain("log");
     }
 
-    /** 채팅을 보내고, 그 채팅이 돌아올 때까지 받은 메시지의 종류 */
-    List<String> typesBeforeChat(Client client) throws Exception {
+    /** 채팅을 보내고, last 종류의 메시지가 올 때까지 받은 메시지의 종류 */
+    List<String> typesBefore(String last, Client client) throws Exception {
         client.chat("안녕");
         List<String> types = new ArrayList<>();
         while (true) {
             JsonNode m = client.messages.poll(5, TimeUnit.SECONDS);
-            assertThat(m).as("채팅이 돌아와야 한다").isNotNull();
-            if (m.path("t").asString().equals("chat")) return types;
+            assertThat(m).as(last + " 메시지가 와야 한다").isNotNull();
+            if (m.path("t").asString().equals(last)) return types;
             types.add(m.path("t").asString());
         }
     }

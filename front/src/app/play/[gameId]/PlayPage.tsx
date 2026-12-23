@@ -97,7 +97,8 @@ export default function PlayPage() {
     <div className="fixed inset-0 z-50 overflow-hidden bg-slate-700">
       <div ref={containerRef} className="absolute inset-0 touch-none" />
 
-      <div className="absolute top-3 left-3 flex items-center gap-2">
+      {/* 순위표나 알림이 길어도 나가기를 누를 수 있게 맨 위에 둔다 */}
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
         {draft ? (
           // 에디터는 정적 파일이라 <Link>로 열 수 없다.
           <a href={editorUrl(gameId)} className={HUD_BUTTON}>
@@ -127,7 +128,7 @@ export default function PlayPage() {
 
       {hud.phase === "playing" && (
         <>
-          <div className="absolute top-3 right-3">
+          <div className="absolute top-3 right-3 max-h-1/2 max-w-1/2 overflow-auto rounded-lg">
             <Leaderboard rows={hud.rows} myId={hud.myId} />
           </div>
 
@@ -144,7 +145,7 @@ export default function PlayPage() {
             ))}
           </div>
 
-          <div className="absolute bottom-3 left-3 flex w-96 max-w-[calc(100%-1.5rem)] flex-col gap-1 text-sm text-white">
+          <div className="pointer-events-none absolute bottom-3 left-3 flex w-96 max-w-[calc(100%-1.5rem)] flex-col gap-1 text-sm text-white">
             {hud.chat.map((line) => (
               <p
                 key={line.key}
@@ -155,7 +156,7 @@ export default function PlayPage() {
               </p>
             ))}
             {isChatOpen && (
-              <div className="flex flex-col text-black">
+              <div className="pointer-events-auto flex flex-col text-black">
                 <ChatInput
                   onSend={(text) => sessionRef.current?.sendChat(text)}
                   onClose={() => setIsChatOpen(false)}

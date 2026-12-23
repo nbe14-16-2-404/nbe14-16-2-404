@@ -481,9 +481,10 @@ public class Room implements HostApi.Target {
         return store.set(key, valueJson); // DB 저장은 DataStore 가 다른 스레드에서 한다
     }
 
-    /** 스크립트의 print / 오류. 데모에서는 방 안 모든 사람의 콘솔 패널에 보여준다 (원래는 제작자에게만). */
+    /** 스크립트의 print / 오류. 만드는 사람이 보는 것이라 테스트 플레이 방에만 보낸다. 공개 방에 보내면 다른 플레이어가 브라우저에서 볼 수 있다. */
     @Override
     public void log(String level, String text) {
+        if (!draft) return;
         long t = now();
         if (t - logWindowStart > 1000) {
             logWindowStart = t;
@@ -492,7 +493,7 @@ public class Room implements HostApi.Target {
         if (++logsInWindow > MAX_LOGS_PER_SEC) return;
         ObjectNode log = mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500));
         if (!players.isEmpty()) broadcast(log);
-        else if (draft && earlyLogs.size() < MAX_EARLY_LOGS) earlyLogs.add(log);
+        else if (earlyLogs.size() < MAX_EARLY_LOGS) earlyLogs.add(log);
     }
 
     @Override

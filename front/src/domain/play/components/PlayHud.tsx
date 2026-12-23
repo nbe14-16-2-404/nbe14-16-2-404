@@ -10,7 +10,7 @@ export function Leaderboard({ rows, myId }: { rows: StatRow[]; myId: string }) {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row.stats)))];
 
   return (
-    <table className="overflow-hidden rounded-lg bg-black/55 text-sm text-white">
+    <table className="bg-black/55 text-sm whitespace-nowrap text-white">
       <thead className="bg-black/35">
         <tr>
           {["플레이어", ...columns].map((name) => (
