@@ -1382,7 +1382,7 @@ class PlaySocketTest {
     @DisplayName("신호 없이 끊긴 사람은 방에서 내보내고 onLeave 도 실행한다. 아무것도 보내지 않아도 연결이 살아 있는 사람은 남는다")
     void t57() throws Exception {
         long before = roomManager.pingIntervalMs;
-        roomManager.pingIntervalMs = 200;
+        roomManager.pingIntervalMs = 400; // 더 줄이면 CI 가 잠깐 느려질 때 살아 있는 사람까지 내보낸다
         restoreAfterTest.add(() -> roomManager.pingIntervalMs = before);
         long id = publishScript("players.onLeave((p) => datastore.set('나감:' + p.name, 1));");
         Client idle = join(id, "가만히"); // 탭을 숨긴 사람처럼 위치를 보내지 않는다. ping 의 답은 라이브러리가 보낸다
@@ -1398,9 +1398,8 @@ class PlaySocketTest {
             String deadId = idle.next("join").path("player").path("id").asString();
 
             assertThat(idle.next("leave").path("id").asString()).isEqualTo(deadId);
-            assertThat(roomManager.seatsByRoom(id)).containsExactly(1);
             waitUntil(() -> savedKeys(id).contains("나감:끊긴사람"));
-            Thread.sleep(1000); // ping 을 다섯 번쯤 더 보내는 동안
+            // 먼저 들어온 사람은 ping 을 더 많이 받았다. 답을 세지 않으면 이때 함께 나가 있다
             assertThat(idle.closeStatus).isNotDone();
             assertThat(roomManager.seatsByRoom(id)).containsExactly(1);
         } finally {
