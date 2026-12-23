@@ -45,15 +45,20 @@ $("script-max").onclick = () =>
   maximize(body.classList.contains("max-script") ? null : "script");
 $("view-max").onclick = () =>
   maximize(body.classList.contains("max-view") ? null : "view");
-$("help-toggle").onclick = () => change({ help: !layout.help });
+$("help-toggle").onclick = () => {
+  closeSearch();
+  change({ help: !layout.help });
+};
 $("font-down").onclick = () => change({ font: Math.max(11, layout.font - 1) });
 $("font-up").onclick = () => change({ font: Math.min(24, layout.font + 1) });
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") maximize(null);
 });
 addEventListener("resize", apply);
-mountScriptSearch(() => {
+// 도움말과 찾기를 함께 열면 좁은 창에서 코드가 보이지 않아, 하나를 열면 다른 하나를 닫는다
+const closeSearch = mountScriptSearch(() => {
   if (body.classList.contains("max-view")) maximize(null);
+  if (layout.help) change({ help: false });
 });
 
 // 코드 칸 위쪽 경계를 끌어 높이를 바꾼다

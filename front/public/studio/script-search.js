@@ -48,16 +48,22 @@ function cutAround(text, { index, 0: match }) {
   };
 }
 
-/** @param showCode 코드 칸이 가려져 있으면 보이게 하는 함수 */
-export function mountScriptSearch(showCode) {
+/**
+ * @param beforeOpen 패널을 열기 직전에 부를 함수. 코드 칸이 보이게 자리를 마련한다
+ * @returns 패널을 닫는 함수
+ */
+export function mountScriptSearch(beforeOpen) {
   const panel = $("script-search");
   const input = $("script-search-text");
 
-  const toggle = (open) => {
+  const show = (open) => {
     panel.hidden = !open;
     $("search-toggle").classList.toggle("on", open);
+  };
+  const toggle = (open) => {
+    if (open) beforeOpen();
+    show(open);
     if (!open) return focusCode();
-    showCode();
     input.focus();
     input.select();
   };
@@ -91,6 +97,7 @@ export function mountScriptSearch(showCode) {
     },
     true,
   );
+  return () => show(false);
 }
 
 function isSearchKey(e) {
