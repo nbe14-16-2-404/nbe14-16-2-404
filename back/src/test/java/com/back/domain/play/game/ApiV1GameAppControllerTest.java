@@ -322,6 +322,36 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("발행한 버전: 맵과 모듈도 그 버전을 발행할 때의 것이다. 다른 버전이나 지금 초안과 섞이지 않는다")
+    @WithUserDetails("user1")
+    void versionPlace() throws Exception {
+        for (String name : List.of("v1", "v2", "draft")) {
+            mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                            {"title": "게임", "description": "", "allowedHosts": [],
+                             "place": {"dimension": "3d", "script": "// %1$s",
+                                       "parts": [{"id": "%1$s-part", "name": "%1$s-part", "kind": "Part", "position": [1, 2, 3], "size": [4, 5, 6]}],
+                                       "modules": [{"name": "%1$s-module", "code": "// %1$s-module"}]}}
+                            """.formatted(name)))
+                    .andExpect(status().isOk());
+            if (!name.equals("draft"))
+                mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(status().isOk());
+        }
+
+        for (int version : List.of(1, 2)) {
+            String name = "v" + version;
+            mvc.perform(get(URL + "/" + gameId + "/versions/" + version))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.place.script").value("// " + name))
+                    .andExpect(jsonPath("$.data.place.parts.length()").value(1))
+                    .andExpect(jsonPath("$.data.place.parts[0].name").value(name + "-part"))
+                    .andExpect(jsonPath("$.data.place.parts[0].size[2]").value(6))
+                    .andExpect(jsonPath("$.data.place.modules.length()").value(1))
+                    .andExpect(jsonPath("$.data.place.modules[0].name").value(name + "-module"))
+                    .andExpect(jsonPath("$.data.place.modules[0].code").value("// " + name + "-module"));
+        }
+    }
+
+    @Test
     @DisplayName("발행한 버전: 공개된 게임이어도 주인이 아니면 볼 수 없다 (403-3)")
     @WithUserDetails("user2")
     void versionsRequireOwner() throws Exception {

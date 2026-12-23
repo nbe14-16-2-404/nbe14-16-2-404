@@ -80,6 +80,8 @@ function showPublished(version) {
   mountVersions(version, loadVersion);
 }
 
+let loads = 0; // 예전 버전을 불러온 횟수. 저장하는 동안 불러왔는지 알려고 센다
+
 /** 예전에 발행한 버전으로 편집 화면을 바꾼다. 저장하기 전에는 서버의 초안이 그대로다. 테스트 플레이와 발행도 먼저 저장한다 */
 function loadVersion(version, data) {
   if (
@@ -92,6 +94,7 @@ function loadVersion(version, data) {
     )
   )
     return;
+  loads++;
   showInfo(data);
   replaceScripts(data.place);
   select(null);
@@ -548,6 +551,7 @@ async function save() {
     return null;
   }
   const savedEdits = edits;
+  const savedLoads = loads;
   const body = {
     title: $("title").value,
     description: $("description").value,
@@ -567,7 +571,8 @@ async function save() {
     return null;
   }
   const { scriptError } = r.data;
-  showScriptError(scriptError);
+  // 저장하는 동안 예전 버전을 불러왔으면, 화면에 있는 그 버전의 오류를 저장한 초안의 것으로 덮지 않는다
+  if (loads === savedLoads) showScriptError(scriptError);
   if (edits !== savedEdits) {
     // 저장하는 동안 또 고쳤다. 그 부분은 아직 저장되지 않았다
     setStatus("저장 안 됨");
