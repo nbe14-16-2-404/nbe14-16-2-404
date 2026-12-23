@@ -151,23 +151,31 @@ export default withLogin(function Page() {
 
   // 친구가 게임을 시작하거나 끝내는 것은 실시간으로 오지 않는다.
   // 그래서 친구 탭을 보는 동안 15초마다, 그리고 다른 탭에 갔다가 돌아오면 바로 친구 목록만 다시 받는다. (같이 하기 버튼용)
-  const [friendsRefreshKey, setFriendsRefreshKey] = useState(0);
-
+  // 자동으로 다시 받다가 실패하면(일시적인 서버 오류 등) 보고 있던 목록을 그대로 둔다.
   useEffect(() => {
     if (tab !== "friends") return;
 
-    const refresh = () => {
-      if (document.visibilityState === "visible")
-        setFriendsRefreshKey((k) => k + 1);
+    let ignore = false;
+
+    const refresh = async () => {
+      if (document.visibilityState !== "visible") return;
+
+      const res = await loadRows("friends", page);
+      // 쪽이 비는 경우(마지막 쪽의 친구가 모두 빠짐)는 아래 목록 불러오기가 처리하도록 둔다.
+      if (ignore || res.error || res.data.content.length === 0) return;
+
+      setErrorMsg("");
+      setRowPage(res.data);
     };
     const timer = setInterval(refresh, FRIENDS_REFRESH_MS);
     document.addEventListener("visibilitychange", refresh);
 
     return () => {
+      ignore = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [tab]);
+  }, [tab, page]);
 
   useEffect(() => {
     let ignore = false;
@@ -199,7 +207,7 @@ export default withLogin(function Page() {
     return () => {
       ignore = true;
     };
-  }, [tab, page, reloadKey, friendsRefreshKey]);
+  }, [tab, page, reloadKey]);
 
   useEffect(() => {
     let ignore = false;
@@ -344,10 +352,10 @@ export default withLogin(function Page() {
                 }
               >
                 {tab === "friends" &&
-                  // 같이 하기: 친구가 공개 방에서 플레이 중이고, 그 뒤 오프라인이 되지 않았을 때만
+                  // 같이 하기: 친구가 공개 방에서 플레이 중이고 온라인일 때만 (온라인 기준은 friendStatus와 같다)
                   row.playingGameId !== undefined &&
                   row.playingRoomId !== undefined &&
-                  liveOnline.get(row.memberId) !== false && (
+                  (liveOnline.get(row.memberId) ?? row.online) && (
                     <RowButton
                       primary
                       onClick={() =>

@@ -1089,7 +1089,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("같이 하기 확인: 친구가 있는 이 게임의 공개 방만 OK이고, 친구가 없거나·다른 게임·없는 방·테스트 플레이 방이면 NO_FRIEND, 자리가 없으면 FULL")
-    void t42() throws Exception {
+    void t45() throws Exception {
         Member other = memberService.findByUsername("user2").get();
         join(gameId, "하준").next("init"); // user1(owner)이 공개 방에 있다
         join(gameId, true, other, "민재").next("init"); // user2는 테스트 플레이 방에 있다
@@ -1109,7 +1109,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("같이 하기 입장권이면 빈자리를 고르지 않고 친구가 있는 그 방으로 들어간다")
-    void t43() throws Exception {
+    void t46() throws Exception {
         setMaxPlayers(3);
         Member friend = memberService.findByUsername("user2").get();
         Member third = memberService.findByUsername("user3").get();
@@ -1135,7 +1135,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("같이 하기 입장권을 받은 뒤 그 방이 꽉 찼거나 닫혔으면, 다른 방에 넣지 않고 이유를 알리며 닫는다")
-    void t44() throws Exception {
+    void t47() throws Exception {
         Member friend = memberService.findByUsername("user2").get();
         Member third = memberService.findByUsername("user3").get();
         Client a = join(gameId, "하준");
