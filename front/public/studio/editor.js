@@ -550,8 +550,20 @@ function showScriptError(message) {
   element.prepend("문법 오류: ");
 }
 
-/** @returns 저장한 초안. 실패하면 null */
-async function save() {
+let savedAt = loaded.data.savedAt; // 이 에디터가 마지막으로 불러오거나 저장한 초안의 저장 시각
+let saving = Promise.resolve();
+
+/**
+ * 앞의 저장이 끝난 뒤에 저장한다. 겹쳐 보내면 뒤의 요청이 옛 savedAt을 들고 가 자기 저장과 부딪친다.
+ * @returns 저장한 초안. 실패하면 null
+ */
+function save() {
+  const result = saving.then(saveNow);
+  saving = result.catch(() => {}); // 한 번 실패해도 다음 저장은 되게
+  return result;
+}
+
+async function saveNow() {
   if (!$("title").value.trim()) {
     setStatus("게임 이름을 입력해 주세요", "error");
     $("title").focus();
@@ -572,11 +584,24 @@ async function save() {
       .map((h) => h.trim())
       .filter(Boolean),
   };
-  const r = await api.saveDraft(body);
+  let r = await api.saveDraft({ ...body, baseSavedAt: savedAt });
+  if (r.error?.resultCode === "409-11") {
+    const shouldOverwrite = confirm(
+      "이 게임이 다른 탭이나 다른 컴퓨터에서 먼저 저장됐습니다.\n" +
+        "지금 화면의 내용으로 덮어쓸까요? 먼저 저장된 내용은 사라집니다.\n\n" +
+        "취소하면 저장하지 않습니다. 먼저 저장된 내용은 이 게임을 새 탭에서 열면 볼 수 있습니다.",
+    );
+    if (!shouldOverwrite) {
+      setStatus("저장 안 됨: 다른 곳에서 먼저 저장했습니다", "error");
+      return null;
+    }
+    r = await api.saveDraft(body);
+  }
   if (r.error) {
     setStatus("저장 실패: " + r.error.msg, "error");
     return null;
   }
+  savedAt = r.data.savedAt;
   const { scriptError } = r.data;
   // 저장하는 동안 예전 버전을 불러왔으면, 화면에 있는 그 버전의 오류를 저장한 초안의 것으로 덮지 않는다
   if (loads === savedLoads) showScriptError(scriptError);

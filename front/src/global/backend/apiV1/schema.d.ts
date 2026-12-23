@@ -18,7 +18,7 @@ export interface paths {
         get: operations["getDraft"];
         /**
          * 초안 저장
-         * @description 문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3
+         * @description 문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3, baseSavedAt이 지금 초안의 savedAt과 다르면(다른 곳에서 먼저 저장했으면) 409-11
          */
         put: operations["saveDraft"];
         post?: never;
@@ -922,6 +922,11 @@ export interface components {
             description: string;
             allowedHosts: string[];
             place: components["schemas"]["Place"];
+            /**
+             * Format: date-time
+             * @description 고치기 시작한 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 덮어쓴다
+             */
+            baseSavedAt?: string | null;
         };
         Part: {
             id: string;
