@@ -8,10 +8,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.client.ExpectedCount;
@@ -28,6 +30,8 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -384,20 +388,20 @@ public class StdictDictionaryServiceTest {
     @Test
     @DisplayName("findNounsStartingWith - 결과가 한 쪽을 넘으면 무작위로 한 쪽을 더 받고, 글자가 같은 단어는 하나만 저장한다")
     void t16() {
-        // 전체 25개 = 한 쪽에 10개씩 3쪽. 첫 쪽을 받은 뒤 2쪽이나 3쪽 중 하나를 더 요청해야 한다.
+        // 전체 20개 = 한 쪽에 10개씩 2쪽. 첫 쪽을 받은 뒤 남은 2쪽을 더 요청해야 한다.
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
                 .andExpect(request -> assertThat(request.getURI().getQuery()).doesNotContain("start="))
                 .andRespond(withSuccess(
-                        searchResult(25,
+                        searchResult(20,
                                 item("930001", "늑대", "명사", "갯과의 포유류."),
                                 item("930002", "늑대", "명사", "글자가 같은 다른 뜻의 단어.")
                         ),
                         MediaType.APPLICATION_JSON
                 ));
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
-                .andExpect(request -> assertThat(request.getURI().getQuery()).containsAnyOf("start=2", "start=3"))
+                .andExpect(request -> assertThat(request.getURI().getQuery()).contains("start=2"))
                 .andRespond(withSuccess(
-                        searchResult(25, item("930003", "늑골", "명사", "가슴을 구성하는 뼈.")),
+                        searchResult(20, item("930003", "늑골", "명사", "가슴을 구성하는 뼈.")),
                         MediaType.APPLICATION_JSON
                 ));
 
@@ -425,12 +429,12 @@ public class StdictDictionaryServiceTest {
     @DisplayName("findNounsStartingWith - DB에 그 글자로 시작하는 단어가 충분하면 사전 API를 부르지 않는다")
     void t18() {
         // 서버를 다시 띄워 "이미 받아 온 글자" 기억이 비워져도, DB에 쌓인 단어가 있으면 다시 받지 않는다.
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 30; i++) {
             wordRepository.save(new Word("94000" + i, "늑" + (char) ('가' + i) + "대", "테스트용 단어.", "명사", "일반어", ""));
         }
 
         // 기대한 요청이 없으므로, 요청이 하나라도 나가면 테스트가 실패한다.
-        assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(dictionaryService.findNounsStartingWith('늑')).hasSizeGreaterThanOrEqualTo(30);
         server.verify();
     }
 
@@ -476,13 +480,13 @@ public class StdictDictionaryServiceTest {
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
                 .andExpect(request -> assertThat(request.getURI().getQuery()).doesNotContain("start="))
                 .andRespond(withSuccess(
-                        searchResult(25, item("960001", "늑대", "명사", "갯과의 포유류.")),
+                        searchResult(20, item("960001", "늑대", "명사", "갯과의 포유류.")),
                         MediaType.APPLICATION_JSON
                 ));
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
-                .andExpect(request -> assertThat(request.getURI().getQuery()).containsAnyOf("start=2", "start=3"))
+                .andExpect(request -> assertThat(request.getURI().getQuery()).contains("start=2"))
                 .andRespond(withSuccess(
-                        searchResult(25,
+                        searchResult(20,
                                 item("960002", "늑골", "명사", "가슴을 구성하는 뼈."),
                                 // 첫 쪽에 이미 있는 글자의 다른 뜻. 따로 저장하면 봇이 이 단어를 더 자주 고른다.
                                 item("960003", "늑대", "명사", "글자가 같은 다른 뜻의 단어.")
@@ -513,7 +517,7 @@ public class StdictDictionaryServiceTest {
 
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
                 .andRespond(withSuccess(
-                        searchResult(25, item("970001", "늑대", "명사", "갯과의 포유류.")),
+                        searchResult(20, item("970001", "늑대", "명사", "갯과의 포유류.")),
                         MediaType.APPLICATION_JSON
                 ));
         server.expect(ExpectedCount.once(), method(HttpMethod.GET)).andRespond(withServerError());
@@ -538,12 +542,12 @@ public class StdictDictionaryServiceTest {
 
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
                 .andRespond(withSuccess(
-                        searchResult(25, item("980001", "늑대", "명사", "갯과의 포유류.")),
+                        searchResult(20, item("980001", "늑대", "명사", "갯과의 포유류.")),
                         MediaType.APPLICATION_JSON
                 ));
         server.expect(ExpectedCount.once(), method(HttpMethod.GET))
                 .andRespond(withSuccess(
-                        searchResult(25, item("980002", "늑골", "명사", "가슴을 구성하는 뼈.")),
+                        searchResult(20, item("980002", "늑골", "명사", "가슴을 구성하는 뼈.")),
                         MediaType.APPLICATION_JSON
                 ));
 
@@ -658,6 +662,54 @@ public class StdictDictionaryServiceTest {
                 .containsExactly("력사", "역사");
         // 다른 스레드에 맡기면 부른 쪽 트랜잭션 밖에서 저장돼, 부른 쪽이 롤백돼도 단어가 남는다.
         assertThat(submitted).hasValue(0);
+        server.verify();
+    }
+
+    /**
+     * 요청 주소에서 쪽 번호(start)를 꺼낸다. 첫 쪽 요청에는 start가 없으므로 무작위 쪽 요청에만 쓴다.
+     */
+    private static int pageOf(ClientHttpRequest request) {
+        Matcher matcher = Pattern.compile("start=([0-9]+)").matcher(request.getURI().getQuery());
+        assertThat(matcher.find()).as("쪽 번호가 있는 요청").isTrue();
+
+        return Integer.parseInt(matcher.group(1));
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 결과가 많으면 서로 다른 무작위 쪽 4개를 더 받는다")
+    void t28() {
+        List<Integer> pages = new ArrayList<>();
+        // 전체 1,000개 = 100쪽
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(searchResult(1000, item("991001", "늑대", "명사", "갯과의 포유류.")), MediaType.APPLICATION_JSON));
+        server.expect(ExpectedCount.times(4), method(HttpMethod.GET))
+                .andExpect(request -> pages.add(pageOf(request)))
+                .andRespond(withSuccess(searchResult(1000), MediaType.APPLICATION_JSON));
+
+        dictionaryService.findNounsStartingWith('늑');
+
+        // 첫 쪽은 이미 받았으므로 2쪽부터 100쪽 사이여야 한다.
+        assertThat(pages).hasSize(4).doesNotHaveDuplicates().allMatch(page -> page >= 2 && page <= 100);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findNounsStartingWith - 남은 쪽이 4개보다 적으면 남은 쪽만 받고, 한 쪽이 실패해도 다음 쪽을 받는다")
+    @Timeout(10) // 남은 쪽보다 많이 뽑으려 하면 끝나지 않는다. 테스트가 멈춰 있지 않고 실패하게 한다.
+    void t29() {
+        List<Integer> pages = new ArrayList<>();
+        // 전체 25개 = 3쪽. 남은 쪽은 2쪽과 3쪽뿐이다.
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andRespond(withSuccess(searchResult(25, item("992001", "늑대", "명사", "갯과의 포유류.")), MediaType.APPLICATION_JSON));
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(request -> pages.add(pageOf(request)))
+                .andRespond(withServerError());
+        server.expect(ExpectedCount.once(), method(HttpMethod.GET))
+                .andExpect(request -> pages.add(pageOf(request)))
+                .andRespond(withSuccess(searchResult(25, item("992002", "늑골", "명사", "가슴을 구성하는 뼈.")), MediaType.APPLICATION_JSON));
+
+        assertThat(dictionaryService.findNounsStartingWith('늑')).extracting(DictionaryEntry::name).contains("늑대", "늑골");
+        assertThat(pages).containsExactlyInAnyOrder(2, 3);
         server.verify();
     }
 }
