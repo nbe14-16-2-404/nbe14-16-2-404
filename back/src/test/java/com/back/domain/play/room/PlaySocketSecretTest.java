@@ -52,6 +52,8 @@ class PlaySocketSecretTest {
     @Autowired
     RoomManager roomManager;
     @Autowired
+    PlayTicketService playTicketService;
+    @Autowired
     ObjectMapper mapper;
     @Autowired
     EntityManager entityManager;
@@ -90,13 +92,14 @@ class PlaySocketSecretTest {
         gameSecretRepository.save(new GameSecret(game, "OLD_KEY", oldKey.encrypt("old", gameId + ":OLD_KEY")));
         gameSecretService.put(owner, gameId, "NEW_KEY", "new");
 
+        String ticket = playTicketService.issue(owner.getId(), "tester", gameId, false);
         BlockingQueue<JsonNode> messages = new LinkedBlockingQueue<>();
         session = new StandardWebSocketClient().execute(new TextWebSocketHandler() {
             @Override
             protected void handleTextMessage(WebSocketSession s, TextMessage message) {
                 messages.add(mapper.readTree(message.getPayload()));
             }
-        }, "ws://localhost:" + port + "/ws/play?game=" + gameId + "&name=tester").get(5, TimeUnit.SECONDS);
+        }, "ws://localhost:" + port + "/ws/play?ticket=" + ticket).get(5, TimeUnit.SECONDS);
 
         assertThat(next(messages, "init").path("title").asString()).isEqualTo("비밀키 방");
         assertThat(next(messages, "msg").path("text").asString()).isEqualTo("OLD false / NEW true");
