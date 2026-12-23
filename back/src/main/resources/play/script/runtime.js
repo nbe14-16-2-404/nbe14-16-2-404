@@ -264,7 +264,7 @@
 
   // ---------- 상품 판매 ----------
   // 스크립트는 "확인 창을 띄워 달라"고만 할 수 있다. 사용자 몰래 코인을 쓰지 못하게, 결제하는 API 는 아예 만들지 않는다.
-  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 HostApi 에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
+  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 Java(Room)에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
   const market = Object.freeze({
     /** 게임 주인이 등록한 상품인지. 상품을 등록하기 전에도 게임이 돌아가게 할 때 쓴다 */
     hasProduct(code) { return typeof code === 'string' && host.hasProduct(code); },
