@@ -35,6 +35,8 @@ interface Part extends Required<PartProps> {
   readonly alive: boolean;
   /** 플레이어가 이 블록에 닿으면 실행 */
   onTouched(fn: (player: Player, part: Part) => any): void;
+  /** 플레이어가 이 블록을 마우스로 클릭하면 실행. 너무 멀거나 다른 블록에 가려 있으면 클릭되지 않는다 */
+  onClicked(fn: (player: Player, part: Part) => any): void;
   /** 블록을 없앤다 */
   destroy(): void;
 }

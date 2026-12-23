@@ -244,6 +244,7 @@ workspace.create({ name, position, size, color, transparency, canCollide })
 
 part.position = [x, y, z]  // size, color, transparency, canCollide, name 도
 part.onTouched((player, part) => { })
+part.onClicked((player, part) => { })  // 마우스로 클릭. 너무 멀면 안 됨
 part.destroy()
 
 players.onJoin((player) => { })

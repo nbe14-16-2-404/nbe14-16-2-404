@@ -51,6 +51,7 @@ import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -912,6 +913,43 @@ class PlaySocketTest {
     Set<String> savedKeys(long id) {
         return dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.LIVE).stream()
                 .map(DataStoreEntry::getKey).collect(Collectors.toSet());
+    }
+
+    @Test
+    @DisplayName("블록 클릭: 스크립트가 클릭을 받는 블록만 화면에 알리고, 받지 않는 블록·먼 블록·너무 잦은 클릭은 무시한다")
+    void clickPart() throws Exception {
+        long id = publishScript("""
+                const add = (name, x) => {
+                  const part = workspace.create({ name, position: [x, 2, 0], size: [2, 2, 2] });
+                  part.onClicked((player, clicked) => player.message(clicked.name + ' ' + part.id));
+                };
+                add('가까움', 5);
+                add('멂', 200);
+                workspace.create({ name: '안 받음', position: [8, 2, 0], size: [2, 2, 2] });
+                players.onChat(() => add('나중', 10));
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        Map<String, String> ids = new HashMap<>();
+        for (JsonNode part : init.path("parts")) ids.put(part.path("name").asString(), part.path("id").asString());
+        String near = ids.get("가까움"), far = ids.get("멂");
+        assertThat(init.path("clickable")).extracting(JsonNode::asString).containsExactly(near, far);
+
+        a.send(Map.of("t", "click", "id", ids.get("안 받음")));
+        a.send(Map.of("t", "click", "id", far));
+        a.send(Map.of("t", "click", "id", "없는 블록"));
+        for (int i = 0; i < 5; i++) a.send(Map.of("t", "click", "id", near)); // 한꺼번에 보낸 것은 하나만 받는다
+        assertThat(a.nextText()).isEqualTo("가까움 " + near);
+
+        // 플레이하는 중에 새로 받게 된 블록은 tick 으로 알린다
+        a.send(Map.of("t", "chat", "text", "추가"));
+        JsonNode tick;
+        do tick = a.next("tick"); while (!tick.has("clickable"));
+        String later = tick.path("clickable").get(0).asString();
+        Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
+        a.send(Map.of("t", "click", "id", later));
+        // 앞의 클릭이 하나라도 더 받아들여졌으면 그 글자가 먼저 온다
+        assertThat(a.nextText()).isEqualTo("나중 " + later);
     }
 
     long publishScript(String script) {
