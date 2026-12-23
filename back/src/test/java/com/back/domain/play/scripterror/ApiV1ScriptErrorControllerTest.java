@@ -1,0 +1,107 @@
+package com.back.domain.play.scripterror;
+
+import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithUserDetails;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// 방에서 난 오류가 여기까지 오는지는 PlaySocketTest에서 본다.
+// flush는 이 스레드에서 직접 부르므로 저장한 것이 테스트와 함께 되돌려진다.
+@SpringBootTest
+@ActiveProfiles("test")
+@AutoConfigureMockMvc
+@Transactional
+class ApiV1ScriptErrorControllerTest {
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    GameAppService gameAppService;
+    @Autowired
+    MemberService memberService;
+    @Autowired
+    ScriptErrorService scriptErrorService;
+
+    long gameId;
+    String url;
+
+    @BeforeEach
+    void setUp() {
+        gameId = gameAppService.create(memberService.findByUsername("user1").get(), "게임", "", Place.template("3d")).getId();
+        url = "/api/v1/game-apps/" + gameId + "/script-errors";
+    }
+
+    @Test
+    @DisplayName("같은 버전의 같은 오류는 횟수로 묶고, 최근에 난 것부터 보여 준다. 비우면 저장 전인 것까지 사라진다")
+    @WithUserDetails("user1")
+    void groupAndClear() throws Exception {
+        scriptErrorService.record(gameId, 1, "a (server.js:1)");
+        scriptErrorService.record(gameId, 1, "a (server.js:1)");
+        scriptErrorService.record(gameId, 2, "a (server.js:1)");
+        scriptErrorService.flush();
+        scriptErrorService.record(gameId, 1, "a (server.js:1)");
+        scriptErrorService.flush();
+
+        mvc.perform(get(url))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].version").value(1))
+                .andExpect(jsonPath("$.data[0].message").value("a (server.js:1)"))
+                .andExpect(jsonPath("$.data[0].count").value(3))
+                .andExpect(jsonPath("$.data[0].lastAt").exists())
+                .andExpect(jsonPath("$.data[1].version").value(2))
+                .andExpect(jsonPath("$.data[1].count").value(1));
+
+        scriptErrorService.record(gameId, 1, "아직 저장 전");
+        mvc.perform(delete(url)).andExpect(status().isOk());
+        scriptErrorService.flush();
+        mvc.perform(get(url)).andExpect(jsonPath("$.data", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("오류 종류가 20개를 넘으면 오래전에 난 것부터 지운다. 저장할 수 없는 글자와 긴 글도 저장된다")
+    @WithUserDetails("user1")
+    void limit() throws Exception {
+        for (int i = 0; i < ScriptErrorService.MAX_PER_GAME + 5; i++) {
+            scriptErrorService.record(gameId, 1, "오류" + i);
+            scriptErrorService.flush();
+        }
+        scriptErrorService.record(gameId, 1, "\0\uD83D" + "가".repeat(1000));
+        scriptErrorService.flush();
+
+        mvc.perform(get(url))
+                .andExpect(jsonPath("$.data", hasSize(ScriptErrorService.MAX_PER_GAME)))
+                .andExpect(jsonPath("$.data[0].message").value("??" + "가".repeat(498)))
+                .andExpect(jsonPath("$.data[1].message").value("오류24"))
+                .andExpect(jsonPath("$.data[19].message").value("오류6"));
+    }
+
+    @Test
+    @DisplayName("주인이 아니면 보거나 비울 수 없다")
+    @WithUserDetails("user2")
+    void ownerOnly() throws Exception {
+        mvc.perform(get(url)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
+        mvc.perform(delete(url)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
+        mvc.perform(get("/api/v1/game-apps/999999/script-errors")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 볼 수 없다")
+    void anonymous() throws Exception {
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+    }
+}

@@ -2,6 +2,7 @@ package com.back.domain.play.room;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.scripterror.ScriptErrorService;
 import com.back.domain.play.datastore.DataStoreEntry;
 import com.back.domain.play.datastore.DataStoreEntryRepository;
 import com.back.domain.play.datastore.DataStoreScope;
@@ -97,6 +98,8 @@ class PlaySocketTest {
     @Autowired
     DataStoreEntryRepository dataStoreEntryRepository;
     @Autowired
+    ScriptErrorService scriptErrorService;
+    @Autowired
     VocabularyService vocabularyService;
     @Autowired
     VocabularyRepository vocabularyRepository;
@@ -135,6 +138,7 @@ class PlaySocketTest {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             for (Long id : createdGameIds) {
                 entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from ScriptError e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
@@ -1085,6 +1089,31 @@ class PlaySocketTest {
 
         a.session.close();
         waitUntil(() -> roomManager.findPlayingGames(List.of(owner.getId())).isEmpty());
+    }
+
+    @Test
+    @DisplayName("공개 방에서 난 스크립트 오류는 주인만 보는 목록에 모이고, 플레이어에게는 보내지 않는다. 테스트 플레이 방의 오류와 print는 모으지 않는다")
+    void publicScriptErrors() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "print('시작');\nplayers.onChat((p, text) => { nope(); });";
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+        gameAppService.publish(owner, gameId);
+
+        Client draft = join(gameId, true, owner, "하준");
+        assertThat(typesBefore("log", draft)).contains("init");
+        draft.chat("안녕");
+
+        Client live = join(gameId, "민재");
+        live.next("init");
+        live.chat("하나");
+        live.next("chat"); // 오류 알림이 온다면 이 다음, 두 번째 채팅 전에 온다
+        assertThat(typesBefore("chat", live)).doesNotContain("log");
+        waitUntil(() -> !scriptErrorService.findAll(owner, gameId).isEmpty());
+
+        var errors = scriptErrorService.findAll(owner, gameId);
+        assertThat(errors).hasSize(1);
+        assertThat(errors.getFirst().version()).isEqualTo(2);
+        assertThat(errors.getFirst().message()).contains("nope").contains("(server.js:2)");
     }
 
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */

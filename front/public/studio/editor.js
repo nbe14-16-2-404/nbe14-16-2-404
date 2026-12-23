@@ -12,6 +12,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import * as api from "./api.js";
 import { focusCode, mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
+import { mountScriptErrors } from "./script-errors.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +56,7 @@ setStatus(
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);
+if (game.publishedVersion > 0) mountScriptErrors();
 
 (function loop() {
   orbit.update();
@@ -479,4 +481,5 @@ async function saveAndPublish() {
       (dirty ? " (이후 고친 내용은 저장 안 됨)" : ""),
     "ok",
   );
+  mountScriptErrors();
 }

@@ -653,6 +653,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{gameId}/script-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 공개 게임에서 난 스크립트 오류 목록
+         * @description 최근에 난 것부터 최대 20종류. 같은 버전의 같은 오류는 횟수로 묶는다. 오류가 나고 몇 초 뒤에 보인다. 주인이 아니면 403-3
+         */
+        get: operations["getErrors"];
+        put?: never;
+        post?: never;
+        /**
+         * 스크립트 오류 목록 비우기
+         * @description 주인이 아니면 403-3
+         */
+        delete: operations["clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/templates": {
         parameters: {
             query?: never;
@@ -1236,6 +1260,22 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoGameAppDto"];
+        };
+        RsDataListScriptErrorDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["ScriptErrorDto"][];
+        };
+        ScriptErrorDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            version: number;
+            message: string;
+            /** Format: int64 */
+            count: number;
+            /** Format: date-time */
+            lastAt: string;
         };
         GameTemplateDto: {
             name: string;
@@ -2530,6 +2570,68 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataListGameSecretDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getErrors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListScriptErrorDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
                 };
             };
             /** @description Bad Request */
