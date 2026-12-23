@@ -367,6 +367,24 @@ textarea#script {
   flex-direction: column;
   gap: 4px;
 }
+.test-data-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.test-data-list b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.test-data-list code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .script-error-list {
   list-style: none;
   margin: 0;

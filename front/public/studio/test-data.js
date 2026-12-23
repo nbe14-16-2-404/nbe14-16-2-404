@@ -1,0 +1,55 @@
+// 테스트 플레이에서 스크립트가 datastore 에 저장한 값. 공개 게임의 저장값은 플레이어의 기록이라 여기에 없다.
+import * as api from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+export function mountTestData() {
+  $("test-data-refresh").onclick = refresh;
+  $("test-data-clear").onclick = clear;
+  // 테스트 플레이에서 뒤로 가기로 돌아오면 화면이 떠날 때 모습 그대로 되살아난다
+  addEventListener("pageshow", (e) => {
+    if (e.persisted) refresh();
+  });
+  refresh();
+}
+
+async function refresh() {
+  const r = await api.getTestData();
+  if (r.error) $("test-data-list").textContent = r.error.msg;
+  else render(r.data);
+}
+
+async function clear() {
+  if (
+    !confirm(
+      "테스트 저장값을 모두 비울까요? 되돌릴 수 없습니다.\n" +
+        "공개된 게임의 저장값은 바뀌지 않습니다.\n\n" +
+        "테스트 플레이 창이 열려 있으면 스크립트가 값을 다시 저장할 수 있으니 먼저 닫아 주세요.",
+    )
+  )
+    return;
+  const r = await api.clearTestData();
+  if (r.error) alert("비우기 실패: " + r.error.msg);
+  else refresh();
+}
+
+function render(entries) {
+  $("test-data-title").textContent =
+    "테스트 저장값" + (entries.length ? ` (${entries.length})` : "");
+  $("test-data-clear").hidden = !entries.length;
+  if (!entries.length) {
+    $("test-data-list").innerHTML = '<li class="muted">저장된 값 없음</li>';
+    return;
+  }
+  $("test-data-list").replaceChildren(
+    ...entries.map(({ key, valueJson }) => {
+      const li = document.createElement("li");
+      const name = document.createElement("b");
+      name.textContent = key;
+      const value = document.createElement("code");
+      value.textContent = valueJson;
+      li.append(name, value);
+      return li;
+    }),
+  );
+}

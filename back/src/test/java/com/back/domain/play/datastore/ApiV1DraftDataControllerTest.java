@@ -1,0 +1,88 @@
+package com.back.domain.play.datastore;
+
+import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithUserDetails;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+// 방이 열려 있을 때는 DataStoreServiceTest에서 본다.
+@SpringBootTest
+@ActiveProfiles("test")
+@AutoConfigureMockMvc
+@Transactional
+class ApiV1DraftDataControllerTest {
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    GameAppService gameAppService;
+    @Autowired
+    MemberService memberService;
+    @Autowired
+    DataStoreEntryRepository repository;
+
+    long gameId;
+    String url;
+
+    @BeforeEach
+    void setUp() {
+        gameId = gameAppService.create(memberService.findByUsername("user1").get(), "게임", "", Place.template("3d")).getId();
+        url = "/api/v1/game-apps/" + gameId + "/draft/datastore";
+        repository.saveAll(List.of(
+                new DataStoreEntry(gameId, DataStoreScope.DRAFT, "b", "{\"stage\":2}"),
+                new DataStoreEntry(gameId, DataStoreScope.DRAFT, "a", "1"),
+                new DataStoreEntry(gameId, DataStoreScope.LIVE, "a", "99"),
+                new DataStoreEntry(gameId + 1, DataStoreScope.DRAFT, "a", "77")));
+    }
+
+    @Test
+    @DisplayName("테스트 플레이의 저장값만 키 순서로 보이고, 비워도 공개 게임과 다른 게임의 값은 남는다")
+    @WithUserDetails("user1")
+    void listAndClear() throws Exception {
+        mvc.perform(get(url))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].key").value("a"))
+                .andExpect(jsonPath("$.data[0].valueJson").value("1"))
+                .andExpect(jsonPath("$.data[1].valueJson").value("{\"stage\":2}"));
+
+        mvc.perform(delete(url)).andExpect(status().isOk());
+
+        mvc.perform(get(url)).andExpect(jsonPath("$.data", hasSize(0)));
+        assertThat(repository.findByGameAppIdAndScope(gameId, DataStoreScope.LIVE)).hasSize(1);
+        assertThat(repository.findByGameAppIdAndScope(gameId + 1, DataStoreScope.DRAFT)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("주인이 아니면 보거나 비울 수 없다 (403-3)")
+    @WithUserDetails("user2")
+    void ownerOnly() throws Exception {
+        mvc.perform(get(url)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
+        mvc.perform(delete(url)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
+        assertThat(repository.findByGameAppIdAndScope(gameId, DataStoreScope.DRAFT)).hasSize(2);
+        mvc.perform(get("/api/v1/game-apps/999999/draft/datastore")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 볼 수 없다")
+    void anonymous() throws Exception {
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+    }
+}

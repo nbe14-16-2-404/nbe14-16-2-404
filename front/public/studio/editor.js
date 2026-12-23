@@ -15,6 +15,7 @@ import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
 import { getScripts, openScripts } from "./script-files.js";
+import { mountTestData } from "./test-data.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -398,6 +399,7 @@ function renderSecrets(secrets) {
     ul.appendChild(li);
   }
 }
+mountTestData();
 api.getSecrets().then((r) => {
   if (r.error) $("secret-list").textContent = r.error.msg;
   else renderSecrets(r.data);

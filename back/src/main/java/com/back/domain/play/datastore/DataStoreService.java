@@ -84,6 +84,31 @@ public class DataStoreService {
         return true;
     }
 
+    /** 저장된 모든 값. 방이 열려 있으면 아직 DB에 쓰지 않은 값까지 보인다. */
+    public Map<String, String> findAll(long gameAppId, DataStoreScope scope) {
+        StoreId id = new StoreId(gameAppId, scope);
+        Opened current = opened.get(id);
+        return current != null ? current.store().entries() : readSaved(id);
+    }
+
+    /**
+     * 저장값을 모두 비운다. 방이 열려 있으면 그 방이 쓰는 저장소도 함께 비운다.
+     * 커밋까지 마친 뒤 방이 열려야 옛 값을 읽지 않으므로, 트랜잭션 안에서 부르지 않는다.
+     */
+    public void clear(long gameAppId, DataStoreScope scope) {
+        Runnable deleteSaved = () -> tx.executeWithoutResult(status ->
+                repository.deleteAllByGameAppIdAndScope(gameAppId, scope));
+        // 지우는 동안 같은 저장소가 열리거나 닫히지 않게 compute 안에서 한다. 사람이 버튼을 누를 때만 하는 짧은 일이다.
+        opened.compute(new StoreId(gameAppId, scope), (id, current) -> {
+            if (current == null) {
+                deleteSaved.run();
+                return null;
+            }
+            current.store().clear(deleteSaved);
+            return current;
+        });
+    }
+
     /** 재배포로 서버가 내려갈 때 남은 변경을 저장한다. */
     @PreDestroy
     void shutdown() {
@@ -92,15 +117,18 @@ public class DataStoreService {
     }
 
     private DataStore load(StoreId id) {
-        Map<String, String> values = repository.findByGameAppIdAndScope(id.gameAppId(), id.scope()).stream()
-                .collect(Collectors.toMap(DataStoreEntry::getKey, DataStoreEntry::getValueJson));
-        return new DataStore(values, batch -> write(id, batch), task -> executor.execute(() -> {
+        return new DataStore(readSaved(id), batch -> write(id, batch), task -> executor.execute(() -> {
             try {
                 task.run();
             } catch (RuntimeException e) {
                 log.warn("DataStore 저장 실패, 다음 저장 때 다시 시도합니다: {}", id, e);
             }
         }));
+    }
+
+    private Map<String, String> readSaved(StoreId id) {
+        return repository.findByGameAppIdAndScope(id.gameAppId(), id.scope()).stream()
+                .collect(Collectors.toMap(DataStoreEntry::getKey, DataStoreEntry::getValueJson));
     }
 
     private void write(StoreId id, Map<String, String> batch) {
