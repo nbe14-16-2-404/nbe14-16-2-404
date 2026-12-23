@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
@@ -37,6 +38,12 @@ import org.springframework.core.io.ClassPathResource;
 public final class ServerScript implements AutoCloseable {
 
     static final long STATEMENT_LIMIT = 1_000_000;
+
+    private static final String OUT_OF_MEMORY = "스크립트가 메모리를 너무 많이 써서 멈췄습니다. 큰 배열이나 문자열, 계속 쌓이는 데이터가 있는지 확인하세요.";
+    private static final String TOO_LONG = "스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.";
+    private static final String CLOSED = "스크립트가 예기치 않게 멈췄습니다.";
+    /** 스크립트가 완전히 멈췄을 때 남기는 오류. 코드 위치가 붙지 않는다 */
+    public static final Set<String> STOP_REASONS = Set.of(OUT_OF_MEMORY, TOO_LONG, CLOSED);
 
     /** 문법 검사에만 쓴다. 코드를 실행하지 않으므로 함께 써도 된다 */
     private static final Engine SYNTAX_ENGINE = newEngine();
@@ -95,14 +102,14 @@ public final class ServerScript implements AutoCloseable {
             boolean outOfMemory = memory.isMemoryExceeded()
                     || e instanceof PolyglotException p && p.isResourceExhausted() && !p.isCancelled();
             if (outOfMemory) {
-                die("스크립트가 메모리를 너무 많이 써서 멈췄습니다. 큰 배열이나 문자열, 계속 쌓이는 데이터가 있는지 확인하세요.");
+                die(OUT_OF_MEMORY);
             } else if (e instanceof PolyglotException p && !p.isResourceExhausted() && !p.isCancelled()) {
                 target.log("error", what + " 중 오류: " + describe(p));
                 // 시작 중 오류면 핸들러가 반쯤만 등록됐을 수 있지만, 데모에서는 등록된 것까지는 그대로 돌린다
             } else if (e instanceof IllegalStateException && !memory.isTimeExceeded()) {
-                die("스크립트가 예기치 않게 멈췄습니다."); // 다른 이유로 이미 닫혀 있었음
+                die(CLOSED); // 다른 이유로 이미 닫혀 있었음
             } else {
-                die("스크립트가 너무 오래 실행되어 멈췄습니다 (무한 루프?). 스크립트를 고친 뒤 다시 시작하세요.");
+                die(TOO_LONG);
             }
         } finally {
             memory.end();

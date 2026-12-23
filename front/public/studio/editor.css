@@ -357,6 +357,22 @@ textarea#script {
   flex-direction: column;
   gap: 4px;
 }
+.script-error-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.script-error-list code {
+  color: #d63031;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.script-error-list .old code {
+  color: #777;
+}
 .secret-form {
   display: flex;
   gap: 4px;
