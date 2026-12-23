@@ -19,6 +19,8 @@ export default function Page() {
   const [page, setPage] = useState(1);
   const [games, setGames] = useState<GameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  // "다시 시도"를 누를 때마다 올려서 같은 쪽을 다시 불러온다.
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let ignore = false;
@@ -26,14 +28,15 @@ export default function Page() {
     getPublicGames(page, PAGE_SIZE).then((res) => {
       if (ignore) return;
 
-      setGames(res.ok ? res.data : null);
+      // 실패해도 앞서 받은 목록과 쪽 번호는 그대로 둔다. 지우면 다른 쪽으로 돌아갈 방법이 없어진다.
+      if (res.ok) setGames(res.data);
       setErrorMsg(res.ok ? "" : res.msg);
     });
 
     return () => {
       ignore = true;
     };
-  }, [page]);
+  }, [page, retryCount]);
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -46,7 +49,18 @@ export default function Page() {
         )}
       </div>
 
-      {errorMsg && <p className="text-red-600">{errorMsg}</p>}
+      {errorMsg && (
+        <div className="flex items-center gap-2">
+          <p className="text-red-600">{errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => setRetryCount((count) => count + 1)}
+            className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-gray-100"
+          >
+            다시 시도
+          </button>
+        </div>
+      )}
 
       {!games && !errorMsg && <p className="text-gray-500">불러오는 중</p>}
 

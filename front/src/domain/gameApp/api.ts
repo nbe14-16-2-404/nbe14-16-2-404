@@ -24,9 +24,6 @@ export function getPublicGame(id: number) {
 
 export const gameAppUrl = (gameId: number) => `/game-apps/${gameId}`;
 
-// 플레이 화면 주소
-export const playUrl = (gameId: number) => `/play/${gameId}`;
-
 // 발행한 날. 공개 목록·상세에 나오는 게임은 모두 발행된 게임이지만, 타입에서는 null일 수 있어 함께 처리한다.
 export const formatPublishedAt = (game: GameAppDto) =>
   game.publishedAt

@@ -9,7 +9,6 @@ import {
   type GameAppDto,
   formatPublishedAt,
   getPublicGame,
-  playUrl,
 } from "@/domain/gameApp/api";
 
 // 주소의 게임 번호. 숫자가 아니면(예: /game-apps/abc) null
@@ -36,7 +35,12 @@ export default function GameAppPage() {
       if (ignore) return;
 
       setGame(res.ok ? res.data : null);
-      setErrorMsg(res.ok ? "" : res.msg);
+      // 없는 번호, 발행 전, 비공개는 모두 404로 온다. 서버 문구 대신 이 화면의 안내를 보여 준다.
+      if (res.ok) setErrorMsg("");
+      else
+        setErrorMsg(
+          res.resultCode?.startsWith("404") ? NOT_FOUND_MSG : res.msg,
+        );
     });
 
     return () => {
@@ -83,12 +87,14 @@ export default function GameAppPage() {
             {game.description || "설명이 없어요."}
           </p>
 
-          <Link
-            href={playUrl(game.id)}
-            className="rounded bg-gray-700 p-3 text-center text-white hover:bg-gray-800"
+          {/* 플레이 화면이 아직 없어 누를 수 없게 둔다. 화면이 생기면 그 주소로 가는 링크로 바꾼다. */}
+          <button
+            type="button"
+            disabled
+            className="rounded bg-gray-300 p-3 text-center text-gray-500"
           >
-            플레이
-          </Link>
+            플레이 (준비 중)
+          </button>
         </>
       )}
     </div>
