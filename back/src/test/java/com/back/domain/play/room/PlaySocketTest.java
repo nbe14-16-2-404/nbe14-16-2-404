@@ -343,7 +343,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("방이 열린 뒤에 등록한 상품은 그 방에서는 보이지 않고, 다시 발행하면 다음 입장부터 보인다")
-    void t41() throws Exception {
+    void t45() throws Exception {
         Place place = Place.template("3d");
         place.script = "players.onJoin((p) => p.message(String(market.hasProduct('CHECKPOINT'))));";
         long id = gameAppService.create(owner, "상품 방", "", place).getId();
