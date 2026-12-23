@@ -26,6 +26,7 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
+import { isRejected } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
 
@@ -44,8 +45,11 @@ type Other = { avatar: THREE.Group; target: Vec3; yaw: number };
 type Handlers = {
   /** 서버 메시지. 글자로 보여 줄 것(채팅, 순위표 등)은 화면이 그린다 */
   onMessage: (message: ServerMessage) => void;
-  /** 서버가 끊었거나, 연결이나 3D 화면 만들기에 실패했을 때. stop()으로 끊으면 부르지 않는다 */
-  onClose: (reason: string) => void;
+  /**
+   * 서버가 끊었거나, 연결이나 3D 화면 만들기에 실패했을 때. stop()으로 끊으면 부르지 않는다.
+   * canRetry는 다시 연결하면 될 수도 있는지. 서버가 거절했거나 3D 화면을 못 여는 브라우저면 false
+   */
+  onClose: (reason: string, canRetry: boolean) => void;
   /** Enter나 /를 눌렀을 때 */
   onOpenChat: () => void;
 };
@@ -108,7 +112,7 @@ export function startPlaySession(
     "close",
     (e) => {
       stop();
-      onClose(e.reason);
+      onClose(e.reason, !isRejected(e.code));
     },
     { signal },
   );
@@ -148,7 +152,7 @@ export function startPlaySession(
     } catch {
       // 브라우저가 WebGL을 못 쓰는 경우. 그냥 두면 "연결 중"에 멈춘 채 방의 자리만 차지한다.
       stop();
-      onClose("이 브라우저에서 3D 화면을 열 수 없어요.");
+      onClose("이 브라우저에서 3D 화면을 열 수 없어요.", false);
       return;
     }
     for (const part of m.parts) view.upsertPart(part);

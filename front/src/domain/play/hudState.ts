@@ -7,7 +7,7 @@ const MAX_LOG_LINES = 200;
 const MAX_TOASTS = 5;
 
 export type HudState = {
-  phase: "connecting" | "playing" | "failed";
+  phase: "connecting" | "playing" | "reconnecting" | "failed";
   /** phase가 failed일 때 보여 줄 이유 */
   failure: string;
   /** 로그인하지 않아서 실패했는지. 로그인 버튼을 보여 준다 */
@@ -29,6 +29,7 @@ export type HudState = {
 export type HudAction =
   | { t: "start" }
   | { t: "game"; title: string; official: boolean }
+  | { t: "reconnect" }
   | { t: "fail"; reason: string; needsLogin?: boolean }
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
@@ -58,6 +59,18 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       return initialHud;
     case "game":
       return { ...state, title: action.title, official: action.official };
+    // 채팅과 스크립트 콘솔은 남긴다. 나머지는 다시 들어간 방에서 새로 받는다.
+    case "reconnect":
+      return {
+        ...initialHud,
+        phase: "reconnecting",
+        title: state.title,
+        official: state.official,
+        chat: state.chat,
+        logs: state.logs,
+        isConsoleOpen: state.isConsoleOpen,
+        nextKey: state.nextKey,
+      };
     case "fail":
       return {
         ...state,
