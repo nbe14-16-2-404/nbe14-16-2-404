@@ -63,6 +63,8 @@ public class Room implements HostApi.Target {
     /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
+    /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
+    static final double TOUCH_MARGIN = 0.15;
     static final int MAX_PARTS = 3000;
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
@@ -261,6 +263,7 @@ public class Room implements HostApi.Target {
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
         p.outbox = new Outbox(raw);
         p.pos = spawnPosition();
+        p.path.reset(p.pos);
         p.move.reset(now());
         players.put(p.id, p);
         playerBySession.put(raw.getId(), p.id);
@@ -363,6 +366,7 @@ public class Room implements HostApi.Target {
             return;
         }
         p.pos = np;
+        p.path.add(np);
         p.yaw = m.path("r").asDouble(0);
     }
 
@@ -459,10 +463,15 @@ public class Room implements HostApi.Target {
     private void detectTouches() {
         for (PlayerState p : new ArrayList<>(players.values())) {
             Set<String> now = new HashSet<>();
+            // 지금 닿은 블록 + 지금은 떨어져 있지만 지난 틱부터 지나온 블록
+            Set<String> touched = new LinkedHashSet<>();
             for (Part part : parts.values()) {
-                if (overlaps(p.pos, part, 0.15)) now.add(part.id);
+                boolean touchingNow = overlaps(p.pos, part, TOUCH_MARGIN);
+                if (touchingNow) now.add(part.id);
+                if (touchingNow || p.path.touches(part, PLAYER_HALF, TOUCH_MARGIN)) touched.add(part.id);
             }
-            for (String partId : now) {
+            p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
+            for (String partId : touched) {
                 if (!p.touching.contains(partId) && players.containsKey(p.id)) {
                     dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
                 }
@@ -712,6 +721,7 @@ public class Room implements HostApi.Target {
     private void teleport(PlayerState p, double[] pos) {
         p.seq++;
         p.pos = pos.clone();
+        p.path.reset(p.pos);
         p.touching.clear();
         p.move.reset(now());
         ObjectNode m = mapper.createObjectNode();
@@ -856,6 +866,7 @@ public class Room implements HostApi.Target {
         String color;
         Outbox outbox;
         double[] pos;
+        final MovePath path = new MovePath();
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
         int seq;

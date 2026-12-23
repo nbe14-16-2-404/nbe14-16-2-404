@@ -951,6 +951,47 @@ class PlaySocketTest {
         assertThat(b.messages).extracting(m -> m.path("t").asString()).contains("msg").doesNotContain("movement");
     }
 
+    @Test
+    @DisplayName("닿음: 한 틱 사이에 지나친 얇은 블록은 닿은 것이고, 뛰어넘은 블록과 순간이동으로 건너뛴 블록은 아니다")
+    void touchWhilePassing() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  const add = (name, dx) => workspace.create({ name, position: [x + dx, y, z], size: [0.2, 1, 1], canCollide: false })
+                    .onTouched((p, part) => {
+                      p.message(part.name);
+                      if (name === '문') p.teleport([x + 60, y, z]);
+                    });
+                  add('선', 5);
+                  add('용암', 20);
+                  add('문', 35);
+                  add('건너뜀', 50);
+                  add('끝', 65);
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+        Thread.sleep(1000); // 한꺼번에 움직일 수 있는 거리가 쌓이게 기다린다
+
+        // 위치가 몰려 와서 한 틱에 모두 처리되는 경우. {가로, 높이}
+        double[][] moves = {{10, 0}, {10, 8}, {30, 8}, {30, 0}, {40, 0}};
+        for (double[] move : moves) sendPosition(a, init.path("n").asInt(), start, move);
+        assertThat(a.nextText()).isEqualTo("선");
+        assertThat(a.nextText()).isEqualTo("문");
+
+        int n = a.next("teleport").path("n").asInt();
+        Thread.sleep(200);
+        sendPosition(a, n, start, new double[] {70, 0});
+        assertThat(a.nextText()).isEqualTo("끝");
+    }
+
+    private void sendPosition(Client client, int n, double[] start, double[] move) throws Exception {
+        double[] pos = {start[0] + move[0], start[1] + move[1], start[2]};
+        client.send(Map.of("t", "pos", "n", n, "p", pos, "r", 0));
+    }
+
     long publishScript(String script) {
         Place place = Place.template("3d");
         place.script = script;
