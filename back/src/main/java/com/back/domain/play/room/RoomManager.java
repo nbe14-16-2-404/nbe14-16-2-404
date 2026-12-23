@@ -56,7 +56,7 @@ public class RoomManager {
     private final Map<String, Room> rooms = new HashMap<>();
     /** 방 코드 → 비공개 방. 방이 닫히면 지운다 */
     private final Map<String, Room> privateRooms = new HashMap<>();
-    /** "{회원 id}:{게임 id}" → 그 회원이 그 게임에 연 비공개 방. 한 사람이 방을 끝없이 열지 못하게 한다. 방이 닫히면 지운다 */
+    /** "{회원 id}:{게임 id}:v{발행 버전}" → 그 회원이 그 버전에 연 비공개 방. 한 사람이 방을 끝없이 열지 못하게 한다. 방이 닫히면 지운다 */
     private final Map<String, Room> privateRoomByOwner = new HashMap<>();
     /** 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다. 테스트에서 줄인다 */
     volatile long privateRoomEmptyGraceMs = 10 * 60 * 1000;
@@ -148,8 +148,10 @@ public class RoomManager {
      * 수업용 비공개 방을 연다. 아무도 없는 채로 열리고, 돌려준 방 코드를 아는 사람만 들어온다.
      * 공개 게임이면 누구나(로그인한 회원) 만들 수 있다. 선생님이 다른 사람이 만든 게임으로도 수업할 수 있게 한다.
      * <p>
-     * 방마다 스크립트 실행기가 메모리를 쓰므로, 한 회원은 한 게임에 비공개 방을 하나만 연다.
+     * 방마다 스크립트 실행기가 메모리를 쓰므로, 한 회원은 한 게임의 같은 발행 버전에 비공개 방을 하나만 연다.
      * 이미 연 방이 아직 열려 있으면 새로 열지 않고 그 방(같은 코드)을 돌려준다.
+     * 게임을 새로 발행하면 새 버전의 방을 연다. 옛 버전 방은 비면 정해진 시간 뒤 닫힌다.
+     * 회원 한 명이 여는 비공개 방 전체 수의 상한은 방 상한 작업에서 넣는다.
      *
      * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나 비공개 처리된 게임
      */
@@ -162,19 +164,20 @@ public class RoomManager {
 
     /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
     private PrivateRoom tryCreatePrivateRoom(long gameAppId, long memberId) {
-        String ownerKey = memberId + ":" + gameAppId;
         int hideCountBefore;
         synchronized (this) {
             hideCountBefore = hideCount;
         }
         // 비공개로 바뀐 게임이면 이미 연 방이 있어도 404-1 이어야 하므로 공개 여부부터 본다
         GameApp gameApp = gameAppService.findPublished(gameAppId);
+        int version = gameApp.getPublishedVersion();
+        // 버전까지 넣어야, 다시 발행한 뒤 만들면 고친 맵으로 새 방이 열린다
+        String ownerKey = memberId + ":" + gameAppId + ":v" + version;
         synchronized (this) {
             PrivateRoom existing = findOpenPrivateRoom(ownerKey);
             if (existing != null) return existing;
         }
         // DB를 읽으므로 락 밖에서 준비한다. (tryJoin 과 같은 이유)
-        int version = gameApp.getPublishedVersion();
         Place place = gameAppService.loadPlace(gameAppId, version);
         HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, gameAppService.findAllowedHosts(gameAppId, version),
                 gameSecretService.decryptAll(gameAppId));

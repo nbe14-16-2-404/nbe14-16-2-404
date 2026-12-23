@@ -81,7 +81,13 @@ function ShareLinkButton({
 }
 
 // 수업용 비공개 방. 선생님이 방을 만들어 코드를 나눠 주고, 학생은 코드를 넣어 그 방에 들어간다.
-function PrivateRoomPanel({ gameId }: { gameId: number }) {
+function PrivateRoomPanel({
+  gameId,
+  maxPlayers,
+}: {
+  gameId: number;
+  maxPlayers: number;
+}) {
   const router = useRouter();
   const [room, setRoom] = useState<PrivateRoomDto | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -123,8 +129,9 @@ function PrivateRoomPanel({ gameId }: { gameId: number }) {
     <section className="flex flex-col gap-3 rounded-lg border border-gray-300 p-3">
       <h2 className="font-bold">수업용 비공개 방</h2>
       <p className="text-sm text-gray-500">
-        방을 만들고 코드를 나눠 주면, 코드를 아는 사람만 같은 방에 들어와요.
-        아무도 없는 채로 10분이 지나면 방이 닫혀요.
+        방을 만들고 코드를 나눠 주면, 코드를 아는 사람만 같은 방에 들어와요. 한
+        방에는 만든 사람을 포함해 {maxPlayers}명까지 들어올 수 있고, 아무도 없는
+        채로 10분이 지나면 방이 닫혀요.
       </p>
 
       {room ? (
@@ -144,6 +151,15 @@ function PrivateRoomPanel({ gameId }: { gameId: number }) {
             path={playPrivateRoomUrl(gameId, room.roomCode)}
             copiedText="비공개 방 링크를 복사했어요."
           />
+          {/* 화면을 띄워 둔 사이 방이 닫혔을 수 있다. 열려 있으면 서버가 같은 코드를, 닫혔으면 새 코드를 준다 */}
+          <button
+            type="button"
+            onClick={create}
+            disabled={isCreating}
+            className="text-sm text-gray-500 underline disabled:opacity-50"
+          >
+            {isCreating ? "확인하는 중" : "코드 다시 받기"}
+          </button>
         </div>
       ) : (
         <button
@@ -282,7 +298,7 @@ export default function GameAppPage() {
 
           <ShareLinkButton gameId={game.id} />
 
-          <PrivateRoomPanel gameId={game.id} />
+          <PrivateRoomPanel gameId={game.id} maxPlayers={game.maxPlayers} />
         </>
       )}
     </div>

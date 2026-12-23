@@ -1301,6 +1301,68 @@ class PlaySocketTest {
         waitUntil(() -> calls("close", gameId) == calls("open", gameId));
     }
 
+    @Test
+    @DisplayName("방 코드 입장권을 받은 뒤 방이 꽉 차면 이유를 알리며 닫고, 방 코드 입장권으로는 공개 방에 들어갈 수 없다")
+    void t53() throws Exception {
+        Member student = memberService.findByUsername("user2").get();
+        Member other = memberService.findByUsername("user3").get();
+        privateRoomGrace(3000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        a.next("init");
+        String lateTicket = playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true);
+
+        setMaxPlayers(1); // 입장권을 받은 뒤 방이 꽉 찬 것과 같다
+        assertThat(connect("/ws/play?ticket=" + lateTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_FULL);
+
+        setMaxPlayers(12);
+        Client b = join(gameId, false, other, "서연"); // 공개 방
+        b.next("init");
+        String publicRoomId = roomManager.findPlayingGames(List.of(other.getId())).get(other.getId()).roomId();
+        String wrongKind = playTicketService.issue(student.getId(), "민재", gameId, false, publicRoomId, true);
+        assertThat(connect("/ws/play?ticket=" + wrongKind).closed()).isEqualTo(PlaySocketHandler.PRIVATE_ROOM_GONE);
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactlyInAnyOrder(1, 1);
+    }
+
+    @Test
+    @DisplayName("같은 회원이 비공개 방 만들기를 동시에 두 번 눌러도 방은 하나만 열리고, 남는 저장소는 돌려준다")
+    void t54() throws Exception {
+        privateRoomGrace(3000);
+        // 두 요청이 모두 락 밖에서 저장소를 받아 온 뒤에 방을 열게 한다
+        CountDownLatch bothPrepared = new CountDownLatch(2);
+        doAnswer(open -> {
+            bothPrepared.countDown();
+            bothPrepared.await(5, TimeUnit.SECONDS);
+            return open.callRealMethod();
+        }).when(dataStoreService).open(eq(gameId), any());
+
+        CompletableFuture<RoomManager.PrivateRoom> first = CompletableFuture.supplyAsync(() -> roomManager.createPrivateRoom(gameId, owner.getId()));
+        CompletableFuture<RoomManager.PrivateRoom> second = CompletableFuture.supplyAsync(() -> roomManager.createPrivateRoom(gameId, owner.getId()));
+
+        assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(second.get(5, TimeUnit.SECONDS));
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+        assertThat(calls("open")).isEqualTo(2);
+        assertThat(calls("close")).isEqualTo(1); // 늦게 온 요청이 받아 온 저장소
+    }
+
+    @Test
+    @DisplayName("게임을 다시 발행한 뒤 비공개 방을 만들면 새 버전의 방을 연다. 옛 버전 방은 그대로 두었다가 비면 닫힌다")
+    void t55() throws Exception {
+        privateRoomGrace(1500);
+        RoomManager.PrivateRoom oldRoom = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.publish(owner, gameId);
+        RoomManager.PrivateRoom newRoom = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        assertThat(oldRoom.roomId()).startsWith(gameId + ":v1:p");
+        assertThat(newRoom.roomId()).startsWith(gameId + ":v2:p");
+        assertThat(newRoom.code()).isNotEqualTo(oldRoom.code());
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(newRoom);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+        waitUntil(() -> roomManager.roomCount() == 0); // 아무도 없으므로 둘 다 닫힌다
+    }
+
     /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */
     void privateRoomGrace(long millis) {
         long before = roomManager.privateRoomEmptyGraceMs;
