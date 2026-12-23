@@ -45,6 +45,8 @@ public final class HostApi {
 
         String storeSet(String key, String valueJson);
 
+        void storeRemove(String key);
+
         void log(String level, String text);
 
         void teleportPlayer(String playerId, String positionJson);
@@ -155,6 +157,11 @@ public final class HostApi {
     @HostAccess.Export
     public String storeSet(String key, String valueJson) {
         return target.storeSet(key, valueJson);
+    }
+
+    @HostAccess.Export
+    public void storeRemove(String key) {
+        target.storeRemove(key);
     }
 
     @HostAccess.Export

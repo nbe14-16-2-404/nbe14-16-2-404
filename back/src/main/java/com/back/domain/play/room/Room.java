@@ -539,6 +539,11 @@ public class Room implements HostApi.Target {
         return store.set(key, valueJson); // DB 저장은 DataStore 가 다른 스레드에서 한다
     }
 
+    @Override
+    public void storeRemove(String key) {
+        store.remove(key);
+    }
+
     /**
      * 스크립트의 print / 오류. 만드는 사람이 보는 것이라 테스트 플레이 방에만 보낸다. 공개 방에 보내면 다른 플레이어가 브라우저에서 볼 수 있다.
      * 공개 방의 오류는 따로 모아 게임 주인에게만 보여 준다.
