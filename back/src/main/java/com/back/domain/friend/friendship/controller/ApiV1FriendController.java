@@ -7,6 +7,7 @@ import com.back.domain.friend.friendship.dto.PlayingGameDto;
 import com.back.domain.friend.friendship.entity.Friendship;
 import com.back.domain.friend.friendship.service.FriendshipService;
 import com.back.domain.member.member.entity.Member;
+import com.back.domain.presence.PresenceService;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 친구 목록, 받은·보낸 요청 목록, 회원 검색과 친구 요청·수락·거절·삭제 API.
@@ -41,12 +43,13 @@ import java.util.Map;
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1FriendController {
     private final FriendshipService friendshipService;
+    private final PresenceService presenceService;
     private final Rq rq;
 
 
     @GetMapping
     @Transactional(readOnly = true)
-    @Operation(summary = "친구 목록", description = "수락된 친구만, 닉네임 순. 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null")
+    @Operation(summary = "친구 목록", description = "수락된 친구만, 닉네임 순. online은 친구가 지금 접속해 있는지(STOMP 연결이 하나라도 있으면 true). 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null")
     public RsData<PageDto<FriendDto>> getFriends(
             // 상한이 없으면 큰 page에서 500이 난다. 이유와 값은 PageDto.MAX_PAGE 참고
             @RequestParam(defaultValue = "1") @Min(1) @Max(PageDto.MAX_PAGE) int page,
@@ -61,6 +64,7 @@ public class ApiV1FriendController {
                 .map(friendship -> friendship.getOtherMember(actorId).getId())
                 .toList();
         Map<Long, PlayingGameDto> playingGames = friendshipService.findPlayingGames(friendIds);
+        Set<Long> onlineIds = presenceService.findOnline(friendIds);
 
         return new RsData<>(
                 "200-1",
@@ -69,7 +73,7 @@ public class ApiV1FriendController {
                         friendships.map(friendship -> {
                             Member friend = friendship.getOtherMember(actorId);
 
-                            return new FriendDto(friendship, friend, playingGames.get(friend.getId()));
+                            return new FriendDto(friendship, friend, onlineIds.contains(friend.getId()), playingGames.get(friend.getId()));
                         })
                 )
         );

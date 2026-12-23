@@ -8,7 +8,9 @@ export type PlayingGameDto = Schemas["PlayingGameDto"];
 // null로 올 수 있는 필드를 모른다. 그런 필드는 여기서 직접 적는다.
 
 // 친구 목록의 한 줄. 친구가 방에 들어가 있지 않으면 playingGame은 null이다.
-export type FriendDto = Omit<Schemas["FriendDto"], "playingGame"> & {
+// online은 친구가 지금 접속해 있는지다. (화면을 하나라도 열어 두면 true)
+export type FriendDto = Omit<Schemas["FriendDto"], "playingGame" | "online"> & {
+  online: boolean;
   playingGame: PlayingGameDto | null;
 };
 

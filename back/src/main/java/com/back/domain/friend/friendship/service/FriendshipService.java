@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -145,6 +146,12 @@ public class FriendshipService {
             relations.put(friendship.getOtherMember(memberId).getId(), friendship);
 
         return relations;
+    }
+
+    /** 회원의 친구(수락된 것만) 회원 ID 전체. 접속 상태가 바뀌었을 때 알릴 친구를 고를 때 쓴다 */
+    @Transactional(readOnly = true)
+    public List<Long> findFriendIds(long memberId) {
+        return friendshipRepository.findFriendIds(memberId);
     }
 
     /**
