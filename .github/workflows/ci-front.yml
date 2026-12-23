@@ -7,11 +7,14 @@ name: CI Front
 on:
   pull_request:
     branches: [dev, main]
+  push:
+    branches: [dev] # 병합되면 캐시를 저장한다. PR마다 따로 저장하지 않고 이 캐시를 함께 쓴다
   workflow_dispatch: # Actions 탭에서 수동 실행
 
 concurrency:
   group: ci-front-${{ github.ref }}
-  cancel-in-progress: true
+  # dev에서는 끝까지 돌린다. 취소하면 캐시가 저장되지 않는다.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

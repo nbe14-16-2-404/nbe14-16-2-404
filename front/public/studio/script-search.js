@@ -79,7 +79,7 @@ export function mountScriptSearch(beforeOpen) {
     clearTimeout(timer);
     timer = setTimeout(refresh, REFRESH_DELAY);
   });
-  // 모듈을 지우거나 이름을 바꾼 것은 위에서 알 수 없어, 결과를 누르러 올 때 다시 찾는다
+  // 모듈을 지우거나 이름을 바꾼 것, 이전 버전을 불러온 것은 위에서 알 수 없어, 결과를 누르러 올 때 다시 찾는다
   panel.onpointerenter = refresh;
   panel.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
