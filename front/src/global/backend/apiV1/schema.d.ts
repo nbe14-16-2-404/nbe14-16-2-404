@@ -1402,7 +1402,7 @@ export interface components {
         DmMessagePageDto: {
             messages: components["schemas"]["DmMessageDto"][];
             /** Format: int64 */
-            nextCursor: number;
+            nextCursor: number | null;
         };
         RsDataDmMessagePageDto: {
             resultCode: string;

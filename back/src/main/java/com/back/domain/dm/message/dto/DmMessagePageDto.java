@@ -1,5 +1,7 @@
 package com.back.domain.dm.message.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.List;
 
 /**
@@ -10,6 +12,6 @@ import java.util.List;
  */
 public record DmMessagePageDto(
         List<DmMessageDto> messages,
-        Long nextCursor
+        @Schema(nullable = true) Long nextCursor
 ) {
 }

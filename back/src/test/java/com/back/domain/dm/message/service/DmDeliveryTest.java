@@ -178,6 +178,26 @@ class DmDeliveryTest {
         assertThat(inbox.poll(500)).isNull();
     }
 
+    @Test
+    @DisplayName("저장이 롤백되면 전달되지 않는다 — 커밋된 뒤에만 보낸다")
+    void t6() throws Exception {
+        makeFriends(user1, user2);
+        Inbox inbox = subscribeDm(user2);
+
+        // 보내기는 성공했지만 바깥 트랜잭션이 롤백된다. 커밋 전에 전달하면 저장되지 않은 메시지가 화면에 뜬다.
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            dmService.send(user1, user2.getId(), "저장되지 않을 메시지");
+            status.setRollbackOnly();
+        });
+
+        assertThat(inbox.poll(500)).isNull();
+        assertThat(dmService.findMessages(user2, user1.getId(), null).messages()).isEmpty();
+
+        // 같은 연결로 커밋된 메시지는 받는다 (위에서 안 온 것이 연결 문제가 아님을 확인)
+        dmService.send(user1, user2.getId(), "저장된 메시지");
+        assertThat(inbox.next().path("content").asString()).isEqualTo("저장된 메시지");
+    }
+
     // ------------------------------------------------------------------ 도우미
 
     void makeFriends(Member requester, Member receiver) {
