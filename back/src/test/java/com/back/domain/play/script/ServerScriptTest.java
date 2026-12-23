@@ -527,6 +527,16 @@ class ServerScriptTest {
         assertThat(r.calls.get(2)).startsWith("log error TypeError: market.prompt");
     }
 
+    @Test
+    void market_등록된_상품인지_오류_없이_확인할_수_있다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                for (const code of ['CHECKPOINT', 'OTHER_GAME_ITEM', undefined, 3]) broadcast(market.hasProduct(code));
+                """, PARTS, r)) {
+            assertThat(r.calls).containsExactly("broadcast true", "broadcast false", "broadcast false", "broadcast false");
+        }
+    }
+
     private static void touch(ServerScript s, String playerId, String partId) {
         s.dispatch("touch", "{\"playerId\":\"" + playerId + "\",\"partId\":\"" + partId + "\"}");
     }
@@ -554,8 +564,9 @@ class ServerScriptTest {
             touch(s, "u1", "lava-bar");
             assertThat(r.calls).contains("respawn u1"); // 창만 띄우고 사지 않았으면 그대로
 
-            // 산 뒤: 이미 밟아 둔 체크포인트로
+            // 산 뒤: 이미 밟아 둔 체크포인트로. 또 밟으라고 안내하지 않는다
             s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            assertThat(r.calls).contains("message u1 체크포인트 이용권을 샀어요! 이제 떨어져도 체크포인트에서 다시 시작해요");
             r.calls.clear();
             touch(s, "u1", "lava-bar");
             assertThat(r.calls).contains("teleport u1 [0,7.6,-59]").doesNotContain("respawn u1");
@@ -584,6 +595,26 @@ class ServerScriptTest {
             }
         }
         assertThat(r.calls).contains("teleport u1 [0,7.6,-59]", "respawn u2").doesNotContain("respawn u1");
+    }
+
+    @Test
+    void 체크포인트_샘플_밟기_전에_사면_밟으라고_알리고_다시_들어오면_새_판이다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            assertThat(r.calls).contains("message u1 체크포인트 이용권을 샀어요! 다리 앞 파란 발판을 밟으면 거기서 다시 시작해요");
+            touch(s, "u1", "checkpoint");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+
+            // 다시 들어오면 이용권은 남아 있지만 체크포인트는 다시 밟아야 한다
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
+            touch(s, "u2", "lava-floor");
+            assertThat(r.calls).contains("respawn u2").noneMatch(c -> c.startsWith("teleport"));
+            touch(s, "u2", "checkpoint");
+            touch(s, "u2", "lava-floor");
+            assertThat(r.calls).contains("teleport u2 [0,7.6,-59]");
+        }
     }
 
     @Test
