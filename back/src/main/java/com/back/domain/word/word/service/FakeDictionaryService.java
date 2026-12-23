@@ -63,7 +63,8 @@ public class FakeDictionaryService implements DictionaryService {
         for (int i = 0; i < NOUNS.length; i++) {
             String name = NOUNS[i][0];
             // 실제 사전 번호(숫자)와 겹치지 않게 FAKE- 접두어를 붙인다.
-            entries.put(name, new DictionaryEntry("FAKE-" + (i + 1), name, NOUNS[i][1], "명사"));
+            // 범주를 "일반어"로 넣어야 쉬운 단어(isEasy)로 친다. 비워 두면 사전 키가 없는 환경에서 쉬움 봇이 첫 차례에 진다. (WORD-131)
+            entries.put(name, new DictionaryEntry("FAKE-" + (i + 1), name, NOUNS[i][1], "명사", "일반어", ""));
         }
     }
 
