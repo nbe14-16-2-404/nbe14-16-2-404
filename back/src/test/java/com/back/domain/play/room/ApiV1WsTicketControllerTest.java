@@ -1,5 +1,7 @@
 package com.back.domain.play.room;
 
+import com.back.domain.friend.friendship.entity.Friendship;
+import com.back.domain.friend.friendship.service.FriendshipService;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
@@ -13,12 +15,23 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.Collection;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -38,6 +51,14 @@ class ApiV1WsTicketControllerTest {
     PlayTicketService playTicketService;
     @Autowired
     ObjectMapper mapper;
+    @Autowired
+    FriendshipService friendshipService;
+    /**
+     * 같이 하기의 방 확인은 실제 방이 있어야 해서 PlaySocketTest 에서 본다.
+     * 여기서는 그 결과에 따라 응답 코드가 맞게 나가는지만 본다
+     */
+    @MockitoBean
+    RoomManager roomManager;
 
     Member owner;
     long publishedId;
@@ -135,5 +156,63 @@ class ApiV1WsTicketControllerTest {
         issue("{\"gameAppId\": %d}".formatted(publishedId))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"));
+    }
+
+    @Test
+    @DisplayName("같이 하기: 친구가 있는 방이면, 그 방으로 들어가는 입장권을 준다")
+    @WithUserDetails("user2")
+    void t8() throws Exception {
+        Member user2 = memberService.findByUsername("user2").get();
+        Friendship friendship = friendshipService.request(owner, user2.getId());
+        friendshipService.accept(friendship);
+        when(roomManager.checkFriendRoom(eq(publishedId), eq(publishedId + ":v1:7"), any(), anyInt()))
+                .thenReturn(RoomManager.FriendRoomCheck.OK);
+
+        ResultActions result = issue("{\"gameAppId\": %d, \"roomId\": \"%d:v1:7\"}".formatted(publishedId, publishedId))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"));
+
+        assertThat(playTicketService.consume(ticketOf(result)).roomId()).isEqualTo(publishedId + ":v1:7");
+        // 방에 친구가 있는지 볼 때 내 친구 목록을 넘긴다
+        verify(roomManager).checkFriendRoom(eq(publishedId), eq(publishedId + ":v1:7"),
+                argThat((Collection<Long> ids) -> ids.contains(owner.getId())), anyInt());
+    }
+
+    @Test
+    @DisplayName("같이 하기: 그 방에 지금 내 친구가 없으면 403-5")
+    @WithUserDetails("user2")
+    void t9() throws Exception {
+        when(roomManager.checkFriendRoom(anyLong(), any(), any(), anyInt()))
+                .thenReturn(RoomManager.FriendRoomCheck.NO_FRIEND);
+
+        issue("{\"gameAppId\": %d, \"roomId\": \"%d:v1:7\"}".formatted(publishedId, publishedId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-5"));
+    }
+
+    @Test
+    @DisplayName("같이 하기: 그 방이 꽉 찼으면 409-7")
+    @WithUserDetails("user2")
+    void t10() throws Exception {
+        when(roomManager.checkFriendRoom(anyLong(), any(), any(), anyInt()))
+                .thenReturn(RoomManager.FriendRoomCheck.FULL);
+
+        issue("{\"gameAppId\": %d, \"roomId\": \"%d:v1:7\"}".formatted(publishedId, publishedId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-7"));
+    }
+
+    @Test
+    @DisplayName("같이 하기: roomId 는 테스트 플레이나 게임 없는 입장권과 함께 쓸 수 없다 (400-1)")
+    @WithUserDetails("user1")
+    void t11() throws Exception {
+        issue("{\"gameAppId\": %d, \"draft\": true, \"roomId\": \"x\"}".formatted(draftOnlyId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+        issue("{\"roomId\": \"x\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
+
+        verify(roomManager, never()).checkFriendRoom(anyLong(), any(), any(), anyInt());
     }
 }

@@ -85,6 +85,59 @@ public class RoomManager {
         }
     }
 
+    /**
+     * 같이 하기: 빈자리를 고르지 않고 정해진 방(roomId)에 들어간다. 입장권을 줄 때 친구가 있는지 확인했다.
+     * 입장권을 받은 뒤 30초 사이에 방이 꽉 찼거나 닫혔을 수 있어 여기서 다시 본다.
+     *
+     * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나 비공개 처리된 게임
+     * @throws RoomGoneException                그 방이 닫혔거나 이 게임의 공개 방이 아님
+     * @throws RoomFullException                그 방의 자리가 다 참
+     */
+    public Room joinRoom(long gameAppId, String roomId, WebSocketSession session, String name, long memberId) {
+        // DB를 읽으므로 락 밖에서 한다
+        int maxPlayers = gameAppService.findPublished(gameAppId).getMaxPlayers();
+
+        synchronized (this) {
+            Room room = rooms.get(roomId);
+            if (!isOpenPublicRoom(room, gameAppId)) throw new RoomGoneException();
+            if (room.seats >= maxPlayers) throw new RoomFullException();
+            return enter(room, session, name, memberId);
+        }
+    }
+
+    /**
+     * 같이 하기 입장권을 주기 전에 확인한다. 그 방이 이 게임의 열린 공개 방이고 friendIds 중 누가 지금 있는지, 자리가 남았는지 본다.
+     * 테스트 플레이 방은 주인만 들어가므로 같이 하기로 들어갈 수 없다.
+     */
+    public synchronized FriendRoomCheck checkFriendRoom(long gameAppId, String roomId, Collection<Long> friendIds, int maxPlayers) {
+        Room room = rooms.get(roomId);
+        if (!isOpenPublicRoom(room, gameAppId) || friendIds.stream().noneMatch(room::hasMember)) return FriendRoomCheck.NO_FRIEND;
+        if (room.seats >= maxPlayers) return FriendRoomCheck.FULL;
+        return FriendRoomCheck.OK;
+    }
+
+    /** 락 안에서만 부른다 */
+    private static boolean isOpenPublicRoom(Room room, long gameAppId) {
+        return room != null && !room.closed && !room.isDraft() && room.gameAppId() == gameAppId;
+    }
+
+    /** 같이 하기 입장권을 주기 전에 확인한 결과 */
+    public enum FriendRoomCheck {
+        OK,
+        /** 그 방이 없거나 닫혔거나, 지금 그 방에 친구가 없다 */
+        NO_FRIEND,
+        /** 방 인원이 다 찼다 */
+        FULL
+    }
+
+    /** 같이 하기로 들어가려던 방이 닫혔다 (입장권을 받은 뒤 친구들이 모두 나감) */
+    static class RoomGoneException extends RuntimeException {
+    }
+
+    /** 같이 하기로 들어가려던 방이 그사이 꽉 찼다 */
+    static class RoomFullException extends RuntimeException {
+    }
+
     /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
     private Room tryJoin(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId) {
         int hideCountBefore;
@@ -189,6 +242,12 @@ public class RoomManager {
             }
         }
         return result;
+    }
+
+    /** 그 게임의 테스트 플레이 방 키. 테스트에서 같이 하기로 들어갈 수 없는지 볼 때 쓴다 */
+    synchronized List<String> draftRoomKeys(long gameAppId) {
+        String prefix = gameAppId + ":draft:";
+        return rooms.keySet().stream().filter(key -> key.startsWith(prefix)).toList();
     }
 
     /** 지금 열려 있는 방 수. 테스트와 상한(WORD-105)에서 쓴다. */
