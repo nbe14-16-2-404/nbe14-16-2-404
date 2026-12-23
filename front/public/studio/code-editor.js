@@ -58,9 +58,26 @@ export function goToLine(line, match) {
     const lineHeight = input.scrollHeight / input.value.split("\n").length;
     input.scrollTop =
       lineHeight * (position.lineNumber - 1) - input.clientHeight / 2;
-    input.scrollLeft = 0;
+    input.scrollLeft = match ? scrollLeftFor(input, offset, end) : 0;
   }
   return found;
+}
+
+/** 입력칸에서 start~end 글자가 보이는 가로 스크롤 위치. 맨 왼쪽에서도 보이면 0 */
+function scrollLeftFor(input, start, end) {
+  const style = getComputedStyle(input);
+  const context = document.createElement("canvas").getContext("2d");
+  context.font = style.font; // 한글은 영문보다 넓어서 글자 수로는 계산할 수 없다
+  const lineStart = input.value.lastIndexOf("\n", start - 1) + 1;
+  const widthTo = (offset) => {
+    const text = input.value.slice(lineStart, offset);
+    return context.measureText(
+      text.replaceAll("\t", " ".repeat(Number(style.tabSize))),
+    ).width;
+  };
+  return widthTo(end) < input.clientWidth - 20 // 안쪽 여백
+    ? 0
+    : widthTo(start) - input.clientWidth / 2;
 }
 
 export function setCodeFontSize(px) {
