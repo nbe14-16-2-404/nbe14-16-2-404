@@ -23,6 +23,9 @@ public interface GameAppRepository extends JpaRepository<GameApp, Long> {
 
     boolean existsByTitle(String title);
 
+    /** 게임이 있고, 그 회원이 주인이 아닌지 */
+    boolean existsByIdAndOwnerIdNot(long id, long memberId);
+
     // 저장·발행이 겹치면 저장 중인 초안이 발행되거나 버전 번호가 겹칠 수 있어, 게임 행을 잠그고 한 번에 하나씩 처리한다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<GameApp> findWithLockById(long id);

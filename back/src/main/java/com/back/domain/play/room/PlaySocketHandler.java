@@ -1,5 +1,6 @@
 package com.back.domain.play.room;
 
+import com.back.domain.play.playcount.PlayCountService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
@@ -41,10 +42,12 @@ public class PlaySocketHandler extends TextWebSocketHandler {
 
     private final RoomManager rooms;
     private final PlayTicketService tickets;
+    private final PlayCountService playCountService;
 
-    public PlaySocketHandler(RoomManager rooms, PlayTicketService tickets) {
+    public PlaySocketHandler(RoomManager rooms, PlayTicketService tickets, PlayCountService playCountService) {
         this.rooms = rooms;
         this.tickets = tickets;
+        this.playCountService = playCountService;
     }
 
     @Override
@@ -88,6 +91,7 @@ public class PlaySocketHandler extends TextWebSocketHandler {
             return;
         }
         session.getAttributes().put(ROOM, room);
+        if (!ticket.draft()) playCountService.record(ticket.gameAppId(), ticket.memberId());
     }
 
     @Override

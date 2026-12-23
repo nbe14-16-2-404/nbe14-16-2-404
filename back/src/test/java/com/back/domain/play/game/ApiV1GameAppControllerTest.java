@@ -11,6 +11,8 @@ import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.playcount.GamePlay;
+import com.back.domain.play.playcount.GamePlayRepository;
 import com.back.domain.play.secret.GameSecret;
 import com.back.domain.play.secret.GameSecretRepository;
 import com.back.domain.shop.product.service.ProductService;
@@ -29,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -61,6 +64,8 @@ class ApiV1GameAppControllerTest {
     GameSecretRepository gameSecretRepository;
     @Autowired
     DataStoreEntryRepository dataStoreEntryRepository;
+    @Autowired
+    GamePlayRepository gamePlayRepository;
     @Autowired
     ProductService productService;
     @Autowired
@@ -413,6 +418,32 @@ class ApiV1GameAppControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.place").doesNotExist())
                 .andExpect(jsonPath("$.data.script").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("플레이 횟수와 인원은 내 게임 목록에만 있고, 공개 목록·상세에는 없다. 플레이가 없는 게임은 0이다")
+    @WithUserDetails("user1")
+    void playCounts() throws Exception {
+        var owner = memberService.findByUsername("user1").get();
+        gameAppService.publish(owner, gameId);
+        long unplayedId = gameAppService.create(owner, "새 게임", "", Place.template("3d")).getId();
+        for (String username : List.of("user2", "user3"))
+            gamePlayRepository.save(new GamePlay(gameId, memberService.findByUsername(username).get().getId(), LocalDateTime.now()));
+        gamePlayRepository.recordAgain(gameId, memberService.findByUsername("user2").get().getId(),
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusHours(1));
+
+        mvc.perform(get(URL + "/mine"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].id").value(unplayedId))
+                .andExpect(jsonPath("$.data.content[0].plays").value(0))
+                .andExpect(jsonPath("$.data.content[0].players").value(0))
+                .andExpect(jsonPath("$.data.content[1].id").value(gameId))
+                .andExpect(jsonPath("$.data.content[1].title").value("용암 탈출"))
+                .andExpect(jsonPath("$.data.content[1].plays").value(3))
+                .andExpect(jsonPath("$.data.content[1].players").value(2));
+
+        mvc.perform(get(URL + "/" + gameId)).andExpect(jsonPath("$.data.plays").doesNotExist());
+        mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[0].plays").doesNotExist());
     }
 
     @Test

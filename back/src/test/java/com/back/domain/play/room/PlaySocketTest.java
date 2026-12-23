@@ -11,6 +11,8 @@ import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.playcount.PlayCount;
+import com.back.domain.play.playcount.PlayCountService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
 import com.back.domain.word.word.entity.Word;
@@ -101,6 +103,8 @@ class PlaySocketTest {
     @Autowired
     ScriptErrorService scriptErrorService;
     @Autowired
+    PlayCountService playCountService;
+    @Autowired
     VocabularyService vocabularyService;
     @Autowired
     VocabularyRepository vocabularyRepository;
@@ -140,6 +144,7 @@ class PlaySocketTest {
             for (Long id : createdGameIds) {
                 entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from ScriptError e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from GamePlay p where p.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
@@ -1115,6 +1120,22 @@ class PlaySocketTest {
         assertThat(errors).hasSize(1);
         assertThat(errors.getFirst().version()).isEqualTo(2);
         assertThat(errors.getFirst().message()).contains("nope").contains("(server.js:2)");
+    }
+
+    @Test
+    @DisplayName("다른 회원이 공개 방에 들어오면 플레이로 세고, 주인의 플레이와 테스트 플레이, 바로 다시 들어온 것은 세지 않는다")
+    void playCount() throws Exception {
+        Member player = memberService.findByUsername("user2").get();
+        Member last = memberService.findByUsername("user3").get();
+        join(gameId, false, owner, "하준").next("init");
+        join(gameId, true, player, "민재").next("init");
+        join(gameId, false, player, "민재").next("init");
+        join(gameId, false, player, "민재").next("init");
+        join(gameId, false, last, "서연").next("init");
+
+        // 들어온 순서대로 저장하므로, 마지막 사람이 보이면 앞의 것도 모두 처리됐다
+        waitUntil(() -> playCountService.count(List.of(gameId)).get(gameId).players() == 2);
+        assertThat(playCountService.count(List.of(gameId))).containsEntry(gameId, new PlayCount(gameId, 2, 2));
     }
 
     @Test

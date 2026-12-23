@@ -15,6 +15,13 @@ export type GameAppPage = {
   pageable: Schemas["PageableDto"];
 };
 
+/** 내 게임 목록의 게임. 플레이 횟수와 플레이한 회원 수(주인 제외)는 주인에게만 온다. */
+export type MyGameAppDto = GameAppDto & { plays: number; players: number };
+
+export type MyGameAppPage = Omit<GameAppPage, "content"> & {
+  content: MyGameAppDto[];
+};
+
 export type GameTemplateDto = Schemas["GameTemplateDto"];
 
 /** 새 게임의 시작 맵. 빈 맵이거나 템플릿이다. */
@@ -47,7 +54,7 @@ export async function call<T>(
 
 // GET /api/v1/game-apps/mine
 export function getMyGames(page: number, pageSize: number) {
-  return call<GameAppPage>(() =>
+  return call<MyGameAppPage>(() =>
     client.GET("/api/v1/game-apps/mine", {
       params: { query: { page, pageSize } },
     }),
