@@ -45,10 +45,10 @@ class OutboxTest {
     @DisplayName("받는 쪽이 멈춰도 기다리지 않고, 한도를 넘게 밀리면 한 번만 끊고 더 보내지 않는다")
     void disconnectsSlowReceiver() throws Exception {
         blockSending();
-        TextMessage quarter = new TextMessage("a".repeat(Outbox.MAX_PENDING_CHARS / 4));
+        TextMessage quarter = new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES / 4));
 
         long start = System.nanoTime();
-        for (int i = 0; i < 4; i++) outbox.send(quarter); // 한도까지는 쌓는다
+        for (int i = 0; i < 5; i++) outbox.send(quarter); // 보내는 중인 하나를 빼고 한도까지는 쌓는다
         verify(session, after(200).never()).close(any());
         for (int i = 0; i < 3; i++) outbox.send(quarter);
         assertThat(System.nanoTime() - start).isLessThan(2_000_000_000L);
@@ -61,10 +61,25 @@ class OutboxTest {
     @Test
     @DisplayName("한도보다 큰 메시지도 밀린 것이 없으면 보낸다")
     void sendsSingleLargeMessage() throws Exception {
-        outbox.send(new TextMessage("a".repeat(Outbox.MAX_PENDING_CHARS + 1)));
+        outbox.send(new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES + 1)));
 
         verify(session, timeout(1000)).sendMessage(any());
         verify(session, never()).close(any());
+    }
+
+    @Test
+    @DisplayName("한도보다 큰 메시지를 보내는 중에 다음 메시지가 와도 끊지 않고, 그 뒤로 한도를 넘게 밀리면 끊는다")
+    void keepsQueueingBehindLargeMessage() throws Exception {
+        blockSending();
+        outbox.send(new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES + 1)));
+        TextMessage half = new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES / 2));
+        outbox.send(half);
+        outbox.send(half);
+        verify(session, after(200).never()).close(any());
+
+        outbox.send(half);
+        verify(session, timeout(1000)).close(CloseStatus.SESSION_NOT_RELIABLE);
+        blocked.countDown();
     }
 
     @Test
