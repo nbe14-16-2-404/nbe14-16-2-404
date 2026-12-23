@@ -1,0 +1,86 @@
+// 맵 편집의 되돌리기·다시 실행. 화면(DOM)과 Three.js 를 모르는 순수한 기록 부분이라 editor.js 에서 떼어 놓았다.
+//
+// 편집 하나가 끝날 때마다 맵 전체의 모습을 남긴다. 바뀌지 않은 블록은 앞 기록의 문자열을 그대로 함께 쓰므로,
+// 블록이 많아도 기록 하나가 차지하는 메모리는 바뀐 블록만큼이다.
+
+const MAX_STEPS = 100;
+
+// 문자열로 비교하므로, 나중에 채워진 속성도 늘 같은 자리에 오게 맨 앞에 둔다
+const DEFAULTS = { kind: "Part", transparency: 0, canCollide: true, text: "" };
+
+/** 값을 안 적은 것과 기본값을 적은 것을 같게 본다. 속성 칸을 건드리면 기본값이 채워지는데, 그것만으로 기록이 생기지 않게 */
+const serialize = (part) =>
+  JSON.stringify({
+    ...DEFAULTS,
+    ...part,
+    kind: part.kind || DEFAULTS.kind,
+    transparency: part.transparency || DEFAULTS.transparency,
+    canCollide: part.canCollide !== false,
+    text: part.text || DEFAULTS.text,
+  });
+
+/** @returns {{ dimension: string, parts: Map<string, string> }} parts 는 블록 id → JSON. 순서는 탐색기에 보이는 순서 */
+function takeSnapshot(dimension, parts, previous) {
+  const snapshot = { dimension, parts: new Map() };
+  for (const part of parts) {
+    const json = serialize(part);
+    const before = previous?.parts.get(part.id);
+    snapshot.parts.set(part.id, before === json ? before : json);
+  }
+  return snapshot;
+}
+
+function isSame(a, b) {
+  if (a.dimension !== b.dimension || a.parts.size !== b.parts.size)
+    return false;
+  for (const [id, json] of a.parts) if (b.parts.get(id) !== json) return false;
+  return true;
+}
+
+export class MapHistory {
+  constructor(dimension, parts) {
+    this.steps = [takeSnapshot(dimension, parts)];
+    this.index = 0;
+  }
+
+  get canUndo() {
+    return this.index > 0;
+  }
+
+  get canRedo() {
+    return this.index < this.steps.length - 1;
+  }
+
+  /** 지금 맵을 기록한다. 마지막 기록과 같으면 아무것도 하지 않는다. 새로 기록하면 다시 실행할 것은 사라진다 */
+  record(dimension, parts) {
+    const current = this.steps[this.index];
+    const next = takeSnapshot(dimension, parts, current);
+    if (isSame(current, next)) return;
+    this.steps.splice(this.index + 1, Infinity, next);
+    if (this.steps.length > MAX_STEPS + 1) this.steps.shift();
+    this.index = this.steps.length - 1;
+  }
+
+  undo() {
+    return this.canUndo ? this.moveTo(this.index - 1) : null;
+  }
+
+  redo() {
+    return this.canRedo ? this.moveTo(this.index + 1) : null;
+  }
+
+  /** @returns 옮겨 갈 모습. ids = 전체 블록 순서, changed = 새로 그릴 블록, removed = 없앨 블록 id */
+  moveTo(index) {
+    const from = this.steps[this.index];
+    const to = this.steps[index];
+    this.index = index;
+    return {
+      dimension: to.dimension,
+      ids: [...to.parts.keys()],
+      changed: [...to.parts]
+        .filter(([id, json]) => from.parts.get(id) !== json)
+        .map(([, json]) => JSON.parse(json)),
+      removed: [...from.parts.keys()].filter((id) => !to.parts.has(id)),
+    };
+  }
+}
