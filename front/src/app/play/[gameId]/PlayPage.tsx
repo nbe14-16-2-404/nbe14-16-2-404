@@ -183,6 +183,7 @@ export default function PlayPage() {
           {draft && hud.isConsoleOpen && (
             <div className="absolute right-3 bottom-3">
               <ScriptConsole
+                gameId={gameId}
                 logs={hud.logs}
                 onClose={() => dispatch({ t: "closeConsole" })}
               />

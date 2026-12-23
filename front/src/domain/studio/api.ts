@@ -78,5 +78,13 @@ export function deleteGame(id: number) {
 }
 
 // 에디터는 Next.js 화면이 아니라 정적 파일이다. <Link>·router가 아니라 일반 이동(<a>, location)으로 연다.
-export const editorUrl = (gameId: number) =>
-  `/studio/editor.html?game=${gameId}`;
+// at을 주면 그 파일의 그 줄을 연다. 에디터의 error-location.js(readLocationParams)가 읽는다.
+export const editorUrl = (
+  gameId: number,
+  at?: { name: string; line: number | null },
+) => {
+  const params = new URLSearchParams({ game: String(gameId) });
+  if (at) params.set("file", at.name);
+  if (at?.line) params.set("line", String(at.line));
+  return `/studio/editor.html?${params}`;
+};

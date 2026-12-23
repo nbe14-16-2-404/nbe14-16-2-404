@@ -1,6 +1,13 @@
 // 게임의 스크립트 파일들: 늘 있는 server.js 하나 + require('이름')으로 불러다 쓰는 모듈 여러 개.
 // 목록을 화면에 보여 주고, 고른 파일의 코드를 코드 편집기에 연다. 저장은 editor.js 가 getScripts() 로 읽어서 한다.
-import { closeFile, focusCode, goToLine, showFile } from "./code-editor.js";
+import {
+  closeFile,
+  focusCode,
+  goToLine,
+  lineToOffset,
+  showFile,
+} from "./code-editor.js";
+import { parseErrorLocation, readLocationParams } from "./error-location.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,19 +33,6 @@ export function checkModuleName(name, others) {
   if (others.some((other) => other.toLowerCase() === lower))
     return "같은 이름의 모듈이 있습니다.";
   return null;
-}
-
-/**
- * 서버(ServerScript)는 오류 메시지 끝에 "(shop.js:3)"처럼 난 곳을 붙인다. 줄을 알 수 없으면 "(server.js)"만 붙인다.
- * @returns { text, name, line } text 는 위치를 뺀 메시지. 줄이 없으면 line 은 null, 위치가 없으면 name 도 null
- */
-export function parseErrorLocation(message) {
-  const found = /^(.*) \(([\p{L}\p{N}_-]{1,40})\.js(?::(\d+))?\)$/su.exec(
-    message,
-  );
-  if (!found) return { text: message, name: null, line: null };
-  const [, text, name, line] = found;
-  return { text, name, line: line ? Number(line) : null };
 }
 
 /** 오류 메시지를 "위치 버튼 + 내용"으로 그린다. 버튼을 누르면 그 파일의 그 줄을 연다 */
@@ -71,6 +65,24 @@ function openAt(name, line) {
     alert(
       `${name}.js 에 ${line}번째 줄이 없습니다. 오류가 난 뒤에 코드가 바뀌었습니다.`,
     );
+}
+
+/**
+ * 플레이 화면의 콘솔에서 오류 위치를 누르고 왔으면(editor.html?game=3&file=shop&line=12) 그 파일의 그 줄을 연다.
+ * 그 사이 코드가 바뀌어 파일이나 줄이 없으면 아무 말 없이 평소처럼 server.js 를 보여 준다. openScripts 다음에 부른다.
+ */
+export function openFromAddress() {
+  const target = readLocationParams(location.search);
+  // 새로고침할 때마다 다시 그 줄로 가지 않게 주소에서 지운다
+  const url = new URL(location.href);
+  url.searchParams.delete("file");
+  url.searchParams.delete("line");
+  history.replaceState(history.state, "", url);
+
+  const file = target && files().find((f) => f.name === target.name);
+  if (!file) return;
+  if (target.line && !lineToOffset(file.code, target.line).found) return;
+  openAt(target.name, target.line);
 }
 
 /** @param change 코드나 모듈 목록이 바뀔 때마다 부를 함수 */

@@ -14,7 +14,12 @@ import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
-import { getScripts, openScripts, renderScriptError } from "./script-files.js";
+import {
+  getScripts,
+  openFromAddress,
+  openScripts,
+  renderScriptError,
+} from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,6 +50,7 @@ $("title").value = game.title;
 $("description").value = game.description || "";
 openScripts(place, markDirty);
 mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
+openFromAddress();
 $("dimension").value = dimension;
 document.title = game.title + " - 에디터";
 
