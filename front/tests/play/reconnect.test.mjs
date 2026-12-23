@@ -8,6 +8,7 @@ import {
   Reconnector,
   isRejected,
   isTemporary,
+  withTimeout,
 } from "../../src/domain/play/reconnect.ts";
 
 /** 그만둘 때까지 계속 실패시키며 받은 시간들(초) */
@@ -39,6 +40,25 @@ test("들어가자마자 끊기기를 반복하면 횟수를 되돌리지 않아
   }
 
   assert.deepEqual(delays, RETRY_DELAYS);
+});
+
+test("시도가 오래 걸리면 횟수가 남았어도 끊긴 지 90초가 지나면 그만둔다", () => {
+  const reconnector = new Reconnector();
+  reconnector.joined(0);
+
+  assert.equal(reconnector.nextDelay(60_000), 1000);
+  // 마지막 시도는 90초가 되는 때에 맞춘다
+  assert.equal(reconnector.nextDelay(149_500), 500);
+  assert.equal(reconnector.nextDelay(150_000), null);
+});
+
+test("요청이 제때 끝나지 않으면 다시 시도할 수 있는 실패로 본다", async () => {
+  const done = { ok: true, data: 1 };
+  assert.equal(await withTimeout(Promise.resolve(done), 1000), done);
+
+  const late = await withTimeout(new Promise(() => {}), 5);
+  assert.equal(late.ok, false);
+  assert.equal(isTemporary(late.resultCode), true);
 });
 
 test("다시 들어가 오래 플레이했으면 횟수를 처음부터 센다", () => {

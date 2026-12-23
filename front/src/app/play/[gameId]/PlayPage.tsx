@@ -19,7 +19,7 @@ import {
 } from "@/domain/play/components/PlayHud";
 import { hudReducer, initialHud } from "@/domain/play/hudState";
 import type { PlaySession } from "@/domain/play/playSession";
-import { Reconnector, isTemporary } from "@/domain/play/reconnect";
+import { Reconnector, isTemporary, withTimeout } from "@/domain/play/reconnect";
 import { editorUrl } from "@/domain/studio/api";
 import { loginUrl } from "@/global/auth/nextPath";
 
@@ -98,7 +98,8 @@ export default function PlayPage() {
 
       // 초안은 공개 상세에 없으므로 건너뛴다. 주인인지는 입장권을 줄 때 서버가 확인한다.
       if (!draft) {
-        const game = await getPublicGame(gameId);
+        const gameRequest = getPublicGame(gameId);
+        const game = await (isRetry ? withTimeout(gameRequest) : gameRequest);
         if (ignore) return;
         if (!game.ok)
           return isTemporary(game.resultCode)
@@ -108,12 +109,15 @@ export default function PlayPage() {
         dispatch({ t: "game", title, official });
       }
 
-      const issued = await issuePlayTicket(
+      const ticketRequest = issuePlayTicket(
         gameId,
         draft,
         roomId,
         roomCode && normalizeRoomCode(roomCode),
       );
+      const issued = await (isRetry
+        ? withTimeout(ticketRequest)
+        : ticketRequest);
       if (ignore || !containerRef.current) return;
       if (!issued.ok) {
         if (isTemporary(issued.resultCode)) return retryOrFail(issued.msg);
