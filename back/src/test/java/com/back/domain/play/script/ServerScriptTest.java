@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -475,6 +477,31 @@ class ServerScriptTest {
     }
 
     @Test
+    void market_구매_창은_3초가_지나면_다시_띄울_수_있고_거절된_요청은_세지_않는다() {
+        Recorder r = new Recorder();
+        AtomicLong clock = new AtomicLong();
+        AtomicReference<String> rejection = new AtomicReference<>("창이 이미 열려 있습니다");
+        HostApi api = new HostApi(new Recorder() {
+            @Override
+            public String promptPurchase(String playerId, String code) {
+                return rejection.get() != null ? rejection.get() : r.promptPurchase(playerId, code);
+            }
+        }, clock::get);
+
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("창이 이미 열려 있습니다");
+        rejection.set(null);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull(); // 거절된 직후에도 바로 띄울 수 있다
+
+        clock.addAndGet(ofSeconds(3).toNanos() - 1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("구매 창을 너무 자주 띄웠습니다");
+        assertThat(api.promptPurchase("u2", "CHECKPOINT")).isNull(); // 다른 플레이어는 따로 센다
+
+        clock.addAndGet(1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull();
+        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT", "prompt u2 CHECKPOINT", "prompt u1 CHECKPOINT");
+    }
+
+    @Test
     void market_예전에_산_상품은_들어올_때부터_가지고_있다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("players.onJoin((p) => p.message(p.owns('CHECKPOINT')));", PARTS, r)) {
@@ -498,6 +525,16 @@ class ServerScriptTest {
         assertThat(r.calls.get(0)).isEqualTo("message guest1 로그인이 필요합니다");
         assertThat(r.calls.get(1)).startsWith("log error Error: 이 게임에 등록되지 않은 상품입니다: OTHER_GAME_ITEM");
         assertThat(r.calls.get(2)).startsWith("log error TypeError: market.prompt");
+    }
+
+    @Test
+    void market_등록된_상품인지_오류_없이_확인할_수_있다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                for (const code of ['CHECKPOINT', 'OTHER_GAME_ITEM', undefined, 3]) broadcast(market.hasProduct(code));
+                """, PARTS, r)) {
+            assertThat(r.calls).containsExactly("broadcast true", "broadcast false", "broadcast false", "broadcast false");
+        }
     }
 
     private static void touch(ServerScript s, String playerId, String partId) {
@@ -527,8 +564,9 @@ class ServerScriptTest {
             touch(s, "u1", "lava-bar");
             assertThat(r.calls).contains("respawn u1"); // 창만 띄우고 사지 않았으면 그대로
 
-            // 산 뒤: 이미 밟아 둔 체크포인트로
+            // 산 뒤: 이미 밟아 둔 체크포인트로. 또 밟으라고 안내하지 않는다
             s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            assertThat(r.calls).contains("message u1 체크포인트 이용권을 샀어요! 이제 떨어져도 체크포인트에서 다시 시작해요");
             r.calls.clear();
             touch(s, "u1", "lava-bar");
             assertThat(r.calls).contains("teleport u1 [0,7.6,-59]").doesNotContain("respawn u1");
@@ -560,6 +598,26 @@ class ServerScriptTest {
     }
 
     @Test
+    void 체크포인트_샘플_밟기_전에_사면_밟으라고_알리고_다시_들어오면_새_판이다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            assertThat(r.calls).contains("message u1 체크포인트 이용권을 샀어요! 다리 앞 파란 발판을 밟으면 거기서 다시 시작해요");
+            touch(s, "u1", "checkpoint");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+
+            // 다시 들어오면 이용권은 남아 있지만 체크포인트는 다시 밟아야 한다
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
+            touch(s, "u2", "lava-floor");
+            assertThat(r.calls).contains("respawn u2").noneMatch(c -> c.startsWith("teleport"));
+            touch(s, "u2", "checkpoint");
+            touch(s, "u2", "lava-floor");
+            assertThat(r.calls).contains("teleport u2 [0,7.6,-59]");
+        }
+    }
+
+    @Test
     void 체크포인트_샘플_상품을_등록하지_않아도_게임은_돌아간다() {
         Recorder r = new Recorder() {
             @Override
@@ -573,6 +631,25 @@ class ServerScriptTest {
         assertThat(r.calls)
                 .contains("setPart shop-sign text \"체크포인트 이용권\\n준비 중\"", "message u1 아직 판매를 준비하고 있어요", "stat u1 클리어 1")
                 .noneMatch(c -> c.startsWith("prompt") || c.startsWith("log error"));
+    }
+
+    @Test
+    void 단어장에_잘못된_단어를_저장해도_예외가_아니라_결과로_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  for (const word of [text.split(' ')[1], '', 3, '가'.repeat(101)]) {
+                    const { ok, reason } = await player.saveToVocabulary(word);
+                    player.message(ok + ' ' + reason);
+                  }
+                  player.setStat('점수', 1);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+        }
+        String empty = "message u1 false 단어 은(는) 빈 문자열이 아닌 문자열이어야 합니다";
+        assertThat(r.calls).containsExactly(empty, empty, empty, "message u1 false 단어 은(는) 100자까지입니다", "stat u1 점수 1");
     }
 
     @Test

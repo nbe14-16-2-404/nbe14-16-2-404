@@ -97,7 +97,7 @@ class PlayVocabularyServiceTest {
     @Test
     @DisplayName("한 게임이 분당 한도를 넘으면 막고, 다른 게임에는 영향이 없다")
     void limit() throws Exception {
-        for (int i = 0; i < PlayVocabularyService.MAX_SAVES_PER_MINUTE; i++) service.trySave(2, member.getId(), "apple");
+        for (int i = 0; i < PlayVocabularyService.MAX_SAVES_PER_MINUTE; i++) save(2, member.getId(), "apple");
         assertThat(save(2, member.getId(), WORD)).hasValueSatisfying(r -> assertThat(r).contains("한도"));
         assertThat(save(3, member.getId(), WORD)).isEmpty();
     }

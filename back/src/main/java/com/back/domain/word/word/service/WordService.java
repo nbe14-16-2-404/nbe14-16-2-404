@@ -83,9 +83,19 @@ public class WordService {
      */
     public Optional<Word> findNoun(String name) {
         // 끝말잇기 단어가 될 수 없는 입력은 사전 호출을 아끼려고 먼저 거른다. (search와 같은 기준)
-        if (name.length() < WordRuleValidator.MIN_LENGTH || !WordRuleValidator.isHangulSyllables(name)) return Optional.empty();
+        if (!canBeNoun(name)) return Optional.empty();
 
         return dictionaryService.findNoun(name).map(this::findOrCreate);
+    }
+
+    /** 끝말잇기 단어가 될 수 있는 모양인지(두 글자 이상의 한글). 아니면 사전을 부를 필요도 없다. */
+    public static boolean canBeNoun(String name) {
+        return name.length() >= WordRuleValidator.MIN_LENGTH && WordRuleValidator.isHangulSyllables(name);
+    }
+
+    /** DB에 이미 저장된 단어를 찾는다. 사전 API는 부르지 않는다. */
+    public Optional<Word> findSaved(String name) {
+        return wordRepository.findFirstByNameOrderByIdAsc(name);
     }
 
     /**

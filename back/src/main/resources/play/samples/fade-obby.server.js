@@ -17,7 +17,8 @@ for (const part of workspace.findAll('Fade')) {
 //    - 스크립트는 구매 창을 띄우기만 한다. 사는 것은 플레이어가 창에서 직접 누른다.
 const PASS = 'CHECKPOINT';
 const checkpoint = workspace.find('Checkpoint');
-const reached = new Set(); // 이번 판에 체크포인트를 밟은 플레이어 id
+// 이번 판에 체크포인트를 밟은 플레이어 id. 나갔다 다시 들어오면 새 판이라 체크포인트를 다시 밟아야 한다. (이용권은 그대로 남는다)
+const reached = new Set();
 
 // 효과는 돌아갈 때마다 player.owns 로 확인한다. 그래서 예전에 산 사람도, 방금 산 사람도 똑같이 적용된다.
 function sendBack(player) {
@@ -48,7 +49,10 @@ workspace.find('Shop').onTouched((player) => {
 });
 
 players.onPurchase((player, code) => {
-  if (code === PASS) player.message('체크포인트 이용권을 샀어요! 다리 앞 파란 발판을 밟으면 거기서 다시 시작해요');
+  if (code !== PASS) return;
+  player.message(reached.has(player.id)
+    ? '체크포인트 이용권을 샀어요! 이제 떨어져도 체크포인트에서 다시 시작해요'
+    : '체크포인트 이용권을 샀어요! 다리 앞 파란 발판을 밟으면 거기서 다시 시작해요');
 });
 
 players.onLeave((player) => reached.delete(player.id));

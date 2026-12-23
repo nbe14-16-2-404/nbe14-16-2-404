@@ -58,7 +58,7 @@ export default withAdmin(function Page() {
   const toggle = async (game: GameAppDto) => {
     const question = query.hidden
       ? `'${game.title}'을(를) 다시 공개할까요?`
-      : `'${game.title}'을(를) 비공개로 바꿀까요?\n목록에서 빠지고 새로 들어올 수 없으며, 제작자가 다시 발행할 수도 없습니다. 이미 플레이 중인 사람은 나갈 때까지 계속할 수 있습니다.`;
+      : `'${game.title}'을(를) 비공개로 바꿀까요?\n목록에서 빠지고 새로 들어올 수 없으며, 제작자가 다시 발행할 수도 없습니다. 지금 플레이 중인 사람도 모두 나가게 됩니다.`;
     if (!confirm(question)) return;
 
     setPendingId(game.id);

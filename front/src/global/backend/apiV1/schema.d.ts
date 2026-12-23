@@ -322,7 +322,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 비공개 처리
-         * @description 목록·상세에서 빠지고 다시 발행할 수 없다.
+         * @description 목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.
          */
         post: operations["hide"];
         delete?: never;
