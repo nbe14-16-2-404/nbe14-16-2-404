@@ -8,11 +8,13 @@ import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
 import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
+import com.back.global.exception.ServiceException;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +48,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.concurrent.BlockingQueue;
@@ -57,6 +60,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -79,6 +83,8 @@ class PlaySocketTest {
 
     @Autowired
     GameAppService gameAppService;
+    @Autowired
+    GameAppDeleteService gameAppDeleteService;
     @Autowired
     MemberService memberService;
     @Autowired
@@ -222,6 +228,64 @@ class PlaySocketTest {
         waitUntil(() -> roomManager.roomCount() == 1);
         waitUntil(() -> scopeCalls("close", DataStoreScope.DRAFT) == 1); // 초안 저장소를 돌려준다
         assertThat(scopeCalls("close", DataStoreScope.LIVE)).isZero(); // 공개 방이 쓰는 저장소는 그대로다
+    }
+
+    @Test
+    @DisplayName("테스트 플레이 중인 게임은 삭제할 수 없고, 창을 닫으면 방이 남긴 저장값까지 지워진다")
+    void t42() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "players.onLeave((p) => datastore.set('나감', 1));";
+        long id = gameAppService.create(owner, "지울 게임", "", place).getId();
+        createdGameIds.add(id);
+        Client a = join(id, true, owner, "하준");
+        a.next("init");
+
+        assertThatThrownBy(() -> gameAppDeleteService.delete(owner, id)).hasMessageContaining("409-8");
+
+        a.session.close();
+        waitUntil(() -> dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT).size() == 1);
+        waitUntil(() -> { // 값이 저장된 뒤에도 방이 닫히는 중이면 잠깐 거절될 수 있다
+            try {
+                gameAppDeleteService.delete(owner, id);
+                return true;
+            } catch (ServiceException e) {
+                return false;
+            }
+        });
+
+        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).isEmpty();
+        assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("테스트 플레이 방을 준비하는 사이 게임이 지워지면 방을 열지 않고 저장소를 돌려준다")
+    void t43() throws Exception {
+        long id = createGame(false);
+        doAnswer(invocation -> {
+            gameAppDeleteService.delete(owner, id); // 맵까지 읽은 뒤, 저장소를 열기 직전에 지워진다
+            return invocation.callRealMethod();
+        }).when(dataStoreService).open(id, DataStoreScope.DRAFT);
+
+        assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+        assertThat(roomManager.roomCount()).isZero();
+        assertThat(calls("open", id)).isEqualTo(1);
+        assertThat(calls("close", id)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("게임을 지우는 도중에 온 발행 요청은 기다렸다가, 지워진 뒤 없는 게임으로 끝난다")
+    void t44() {
+        long id = createGame(false);
+
+        CompletableFuture<Void> publish = new TransactionTemplate(transactionManager).execute(status -> {
+            gameAppDeleteService.delete(owner, id); // 아직 커밋되지 않았다
+            CompletableFuture<Void> request = CompletableFuture.runAsync(() -> gameAppService.publish(owner, id));
+            assertThatThrownBy(() -> request.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            return request;
+        });
+
+        assertThatThrownBy(() -> publish.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> gameAppService.findDraft(owner, id)).isInstanceOf(NoSuchElementException.class);
     }
 
     @Test

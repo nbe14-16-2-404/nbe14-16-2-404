@@ -10,6 +10,7 @@ import {
   type GameAppPage,
   type GameTemplateDto,
   createGame,
+  deleteGame,
   editorUrl,
   getGameTemplates,
   getMyGames,
@@ -32,6 +33,8 @@ export default withLogin(function Page() {
   const [games, setGames] = useState<GameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const [templates, setTemplates] = useState<GameTemplateDto[]>([]);
   // "blank:3d", "blank:2d" 또는 "template:이름"
   const [start, setStart] = useState("blank:3d");
@@ -57,6 +60,12 @@ export default withLogin(function Page() {
     getMyGames(page, PAGE_SIZE).then((res) => {
       if (ignore) return;
 
+      // 마지막 쪽의 게임을 모두 지우면 그 쪽이 없어진다. 남은 마지막 쪽으로 옮긴다.
+      if (res.ok && page > 1 && res.data.content.length === 0) {
+        setPage(Math.max(1, res.data.pageable.totalPages));
+        return;
+      }
+
       setGames(res.ok ? res.data : null);
       setErrorMsg(res.ok ? "" : res.msg);
     });
@@ -64,7 +73,7 @@ export default withLogin(function Page() {
     return () => {
       ignore = true;
     };
-  }, [page]);
+  }, [page, reloadCount]);
 
   // 에디터에서 "뒤로 가기"로 오면 브라우저가 떠날 때 화면을 그대로 되살리기도 한다. 그때 잠긴 버튼을 푼다.
   useEffect(() => {
@@ -98,6 +107,24 @@ export default withLogin(function Page() {
     }
 
     window.location.assign(editorUrl(res.data.id));
+  };
+
+  const handleDelete = async (game: GameAppDto) => {
+    if (deletingId !== null) return;
+    if (
+      !confirm(
+        `'${game.title}' 게임을 삭제할까요?\n맵, 스크립트, 비밀키, 저장값이 모두 지워지고 되돌릴 수 없어요.`,
+      )
+    )
+      return;
+
+    setDeletingId(game.id);
+    const res = await deleteGame(game.id);
+    setDeletingId(null);
+    if (!res.ok) alert(res.msg);
+
+    // 실패했어도 다른 탭에서 발행했거나 지웠을 수 있으므로 목록을 다시 읽는다.
+    setReloadCount((count) => count + 1);
   };
 
   return (
@@ -176,6 +203,17 @@ export default withLogin(function Page() {
                 >
                   플레이
                 </Link>
+              )}
+              {game.status === "DRAFT" && (
+                <button
+                  type="button"
+                  className="rounded border border-red-600 px-3 py-1 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"
+                  aria-label={`${game.title} 삭제`}
+                  disabled={deletingId !== null}
+                  onClick={() => handleDelete(game)}
+                >
+                  삭제
+                </button>
               )}
               <a
                 href={editorUrl(game.id)}

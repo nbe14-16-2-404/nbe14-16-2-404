@@ -7,6 +7,7 @@ import com.back.domain.play.game.dto.GameTemplateDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.sample.GameSampleService;
+import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
@@ -33,6 +34,7 @@ import java.util.List;
 @SecurityRequirement(name = "bearerAuth")
 public class ApiV1GameAppController {
     private final GameAppService gameAppService;
+    private final GameAppDeleteService gameAppDeleteService;
     private final GameSampleService gameSampleService;
     private final Rq rq;
 
@@ -138,5 +140,14 @@ public class ApiV1GameAppController {
         GameApp gameApp = gameAppService.publish(rq.getActor(), id);
 
         return new RsData<>("200-1", "버전 %d을(를) 발행했습니다.".formatted(gameApp.getPublishedVersion()), new GameAppDto(gameApp));
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "발행 전 게임 삭제", description = "초안·비밀키·저장값을 함께 지운다. 되돌릴 수 없다. "
+            + "주인이 아니면 403-3, 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8")
+    public RsData<Void> delete(@PathVariable long id) {
+        gameAppDeleteService.delete(rq.getActor(), id);
+
+        return new RsData<>("200-1", "게임을 삭제했습니다.");
     }
 }
