@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   parseErrorLocation,
   readLocationParams,
+  toLocationParams,
 } from "../../public/studio/error-location.js";
 
 test("서버가 준 오류 메시지 끝에서 파일과 줄을 읽는다", () => {
@@ -36,6 +37,20 @@ test("에디터 주소에서 파일과 줄을 읽는다", () => {
   ];
   for (const [search, expected] of cases)
     assert.deepEqual(readLocationParams(search), expected, search);
+});
+
+test("에디터 주소에 붙인 파일과 줄을 그대로 다시 읽는다", () => {
+  for (const location of [
+    { name: "shop", line: 12 },
+    { name: "상점_2-b", line: 1 },
+    { name: "server", line: null },
+  ]) {
+    const params = new URLSearchParams({
+      game: "3",
+      ...toLocationParams(location),
+    });
+    assert.deepEqual(readLocationParams(`?${params}`), location);
+  }
 });
 
 test("주소의 위치가 없거나 잘못됐으면 무시한다", () => {

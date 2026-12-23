@@ -16,7 +16,16 @@ export function parseErrorLocation(message) {
 }
 
 /**
- * 에디터 주소의 file, line 을 읽는다. 주소는 src/domain/studio/api.ts 의 editorUrl 이 만든다.
+ * 에디터 주소에 붙일 값. 아래 readLocationParams 가 다시 읽는다. 주소 전체는 src/domain/studio/api.ts 의 editorUrl 이 만든다.
+ * @param {{ name: string, line: number | null }} location
+ * @returns {Record<string, string>}
+ */
+export function toLocationParams({ name, line }) {
+  return line === null ? { file: name } : { file: name, line: String(line) };
+}
+
+/**
+ * 에디터 주소에서 toLocationParams 가 붙인 값을 읽는다.
  * @param {string} search 주소의 ? 뒤쪽
  * @returns {{ name: string, line: number | null } | null} line 이 없으면 null(파일만 연다). 파일이 없거나 줄이 1 이상의 정수가 아니면 통째로 null
  */
