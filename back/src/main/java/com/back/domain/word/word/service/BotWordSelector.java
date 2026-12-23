@@ -107,6 +107,7 @@ public class BotWordSelector {
             playable = filterPlayable(findSavedCandidates(lastChar), lastChar, usedNames, game.getDifficulty());
         }
 
+        // 정말 낼 단어가 없으면 봇이 세 단어를 내기 전이라도 진다. 막다른 글자로 이기는 것은 끝말잇기의 원래 규칙이다.
         if (playable.isEmpty()) {
             gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
 

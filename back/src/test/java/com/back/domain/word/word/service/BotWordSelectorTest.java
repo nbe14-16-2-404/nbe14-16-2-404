@@ -380,4 +380,31 @@ public class BotWordSelectorTest {
         assertThat(select(game)).map(DictionaryEntry::name).contains("과자");
         assertThat(game.isFinished()).isFalse();
     }
+
+    @Test
+    @DisplayName("쉬움 봇이 두 단어만 냈으면 포기 확률이 1이어도 단어를 낸다.")
+    void t21() {
+        Game game = gameService.startForGuest("guest-token-for-bot-test", null, GameDifficulty.EASY);
+        addTurn(game, "T-1", "나무", PlayerType.USER);
+        addTurn(game, "T-2", "무기", PlayerType.BOT);
+        addTurn(game, "T-3", "기차", PlayerType.USER);
+        addTurn(game, "T-4", "차표", PlayerType.BOT);
+        addTurn(game, "T-5", "사과", PlayerType.USER);
+        doReturn(List.of(EASY_WORD)).when(dictionaryService).findNounsStartingWith('과');
+
+        // 쓴 단어 5개에서 봇이 낸 수를 3으로 잘못 세면 여기서 포기해 버린다.
+        assertThat(select(game)).map(DictionaryEntry::name).contains("과자");
+        assertThat(game.isFinished()).isFalse();
+    }
+
+    @Test
+    @DisplayName("사전 API 키가 없어 가짜 사전을 쓸 때도 쉬움 봇이 단어를 낸다.")
+    void t22() {
+        Game game = gameService.startForGuest("guest-token-for-bot-test", null, GameDifficulty.EASY);
+        addTurn(game, "T-1", "사과", PlayerType.USER);
+
+        // 후보를 바꿔 끼우지 않는다. 가짜 사전의 단어가 쉬운 단어로 판정되는지 보려는 것이다.
+        assertThat(select(game)).map(DictionaryEntry::name).contains("과자");
+        assertThat(game.isFinished()).isFalse();
+    }
 }

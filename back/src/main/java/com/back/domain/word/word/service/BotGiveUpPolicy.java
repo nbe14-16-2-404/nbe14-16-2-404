@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadLocalRandom;
 @Component
 public class BotGiveUpPolicy {
     // 봇이 이만큼 내기 전에는 포기하지 않는다. 시작하자마자 이기면 허무하기 때문이다.
+    // 낼 단어가 있는데 일부러 포기할 때만 적용한다. 낼 단어가 없으면 그 전에도 진다. (BotWordSelector)
     static final int MIN_BOT_WORDS = 3;
 
     private final double easyGiveUpProbability;
