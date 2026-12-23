@@ -8,10 +8,13 @@ import { useState } from "react";
 import SocialLoginLinks from "@/global/auth/components/SocialLoginLinks";
 import withLogout from "@/global/auth/hoc/withLogout";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
+import { joinUrl, useNextPath } from "@/global/auth/nextPath";
 import client from "@/global/backend/client";
 
 export default withLogout(function Page() {
   const router = useRouter();
+  // 로그인한 뒤 돌아갈 곳. 공유받은 게임 링크로 들어왔다가 로그인하러 온 경우다. 없으면 홈으로 간다.
+  const next = useNextPath();
   const { setLoginMember } = useAuthContext();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -76,7 +79,7 @@ export default withLogout(function Page() {
         setLoginMember(res.data.data.item);
 
         alert(res.data.msg);
-        router.replace(`/`);
+        router.replace(next ?? "/");
       })
       .catch(() => {
         // 서버가 꺼져 있거나 네트워크 오류일 때 버튼이 계속 잠기지 않게 푼다.
@@ -120,7 +123,7 @@ export default withLogout(function Page() {
 
       <p className="text-center text-sm text-gray-500">
         계정이 없나요?{" "}
-        <Link href="/members/join" className="underline">
+        <Link href={joinUrl(next)} className="underline">
           회원가입
         </Link>
       </p>
@@ -131,7 +134,7 @@ export default withLogout(function Page() {
         <span className="h-px flex-1 bg-gray-300" />
       </div>
 
-      <SocialLoginLinks />
+      <SocialLoginLinks next={next} />
 
       <Link
         href="/"
