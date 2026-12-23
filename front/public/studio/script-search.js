@@ -1,7 +1,7 @@
 // 모든 스크립트 파일에서 찾기. 파일 하나 안에서 찾는 Ctrl+F 는 코드 편집기(Monaco)의 것을 그대로 쓴다.
 // 저장된 초안이 아니라 지금 화면의 코드에서 찾는다.
 import { focusCode } from "./code-editor.js";
-import { getScripts, openAt } from "./script-files.js";
+import { getScripts, openAt, watchFiles } from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,7 +13,7 @@ const REFRESH_DELAY = 200; // 치는 동안에는 기다린다 (밀리초)
 /**
  * 대소문자를 가리지 않고 찾는다. 한 줄에 여러 번 나와도 결과는 하나다.
  * @param {{ name: string, code: string }[]} files
- * @returns { results, more } results 는 { name, line, before, match, after } 의 배열이고 more 는 limit 를 넘어 뺀 것이 있는지
+ * @returns { results, more } results 는 { name, line, index, before, match, after } 의 배열이고 index 는 줄에서 찾은 위치(0부터), more 는 limit 를 넘어 뺀 것이 있는지
  */
 export function searchFiles(files, query, limit = MAX_RESULTS) {
   const results = [];
@@ -29,7 +29,8 @@ export function searchFiles(files, query, limit = MAX_RESULTS) {
       const found = pattern.exec(text);
       if (!found) continue;
       if (results.length === limit) return { results, more: true };
-      results.push({ name, line: i + 1, ...cutAround(text, found) });
+      const { index } = found;
+      results.push({ name, line: i + 1, index, ...cutAround(text, found) });
     }
   }
   return { results, more: false };
@@ -79,8 +80,8 @@ export function mountScriptSearch(beforeOpen) {
     clearTimeout(timer);
     timer = setTimeout(refresh, REFRESH_DELAY);
   });
-  // 모듈을 지우거나 이름을 바꾼 것, 이전 버전을 불러온 것은 위에서 알 수 없어, 결과를 누르러 올 때 다시 찾는다
-  panel.onpointerenter = refresh;
+  // 모듈을 지우거나 이전 버전을 불러오면 옛 결과가 남지 않게 바로 다시 찾는다
+  watchFiles(refresh);
   panel.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     e.stopPropagation(); // 크게 보기까지 함께 풀리지 않게 한다
@@ -124,10 +125,10 @@ function render(query) {
   $("script-search-list").replaceChildren(...results.map(resultItem));
 }
 
-function resultItem({ name, line, before, match, after }) {
+function resultItem({ name, line, index, before, match, after }) {
   const button = document.createElement("button");
   button.type = "button";
-  button.onclick = () => openAt(name, line);
+  button.onclick = () => openAt(name, line, { index, length: match.length });
   const place = document.createElement("b");
   place.textContent = `${name}.js:${line}`;
   const code = document.createElement("code");

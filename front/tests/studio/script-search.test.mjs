@@ -35,8 +35,8 @@ test("기호도 글자 그대로 찾는다", () => {
 test("소문자로 바꾸면 길어지는 글자 뒤에서도 찾은 곳이 맞다", () => {
   const [found] = searchFiles([file("  İİ Coin();")], "coin").results;
   assert.deepEqual(
-    [found.before, found.match, found.after],
-    ["İİ ", "Coin", "();"],
+    [found.index, found.before, found.match, found.after],
+    [5, "İİ ", "Coin", "();"],
   );
 });
 
