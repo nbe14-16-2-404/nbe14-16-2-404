@@ -307,15 +307,18 @@ for (const id of ["title", "description", "script", "hosts"])
 // ---------------------------------------------------------------- 게임 설정: 허용 도메인 + 비밀키
 $("hosts").value = allowedHosts.join("\n");
 
-function renderSecrets(names) {
+function renderSecrets(secrets) {
   const ul = $("secret-list");
   ul.replaceChildren();
-  if (!names.length)
+  if (!secrets.length)
     ul.innerHTML = '<li class="muted small">등록된 비밀키 없음</li>';
-  for (const name of names) {
+  for (const { name, usable } of secrets) {
     const li = document.createElement("li");
-    li.innerHTML = `<code></code> <span class="muted small">설정됨</span> <button class="btn small" type="button">삭제</button>`;
+    li.innerHTML = `<code></code> <span class="small"></span> <button class="btn small" type="button">삭제</button>`;
     li.querySelector("code").textContent = name;
+    const state = li.querySelector("span");
+    state.textContent = usable ? "설정됨" : "값을 다시 저장해 주세요";
+    state.classList.add(usable ? "muted" : "error");
     li.querySelector("button").onclick = async () => {
       if (!confirm(`비밀키 ${name} 을(를) 삭제할까요?`)) return;
       const r = await api.deleteSecret(name);

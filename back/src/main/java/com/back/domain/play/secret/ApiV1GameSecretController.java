@@ -28,9 +28,9 @@ public class ApiV1GameSecretController {
     private final Rq rq;
 
     @GetMapping
-    @Operation(summary = "비밀키 이름 목록", description = "주인이 아니면 403-3")
-    public RsData<List<String>> getNames(@PathVariable long gameId) {
-        return new RsData<>("200-1", "비밀키 이름 목록입니다.", gameSecretService.findNames(rq.getActor(), gameId));
+    @Operation(summary = "비밀키 이름 목록", description = "usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 값을 다시 등록해야 한다. 주인이 아니면 403-3")
+    public RsData<List<GameSecretDto>> getSecrets(@PathVariable long gameId) {
+        return new RsData<>("200-1", "비밀키 이름 목록입니다.", gameSecretService.findAll(rq.getActor(), gameId));
     }
 
     public record GameSecretPutReqBody(@NotBlank @Size(max = 500) String value) {
@@ -43,7 +43,7 @@ public class ApiV1GameSecretController {
 
     @PutMapping("/{name}")
     @Operation(summary = "비밀키 등록·변경", description = "이름은 대문자·숫자·_ (예: STDICT_KEY). 주인이 아니면 403-3")
-    public RsData<List<String>> put(
+    public RsData<List<GameSecretDto>> put(
             @PathVariable long gameId,
             // message를 직접 쓰면 GlobalExceptionHandler가 메시지 형식을 해석하지 못해 500이 난다. 기본 메시지를 쓴다.
             @PathVariable @Pattern(regexp = NAME_PATTERN) String name,
@@ -55,7 +55,7 @@ public class ApiV1GameSecretController {
 
     @DeleteMapping("/{name}")
     @Operation(summary = "비밀키 삭제", description = "주인이 아니면 403-3")
-    public RsData<List<String>> delete(@PathVariable long gameId, @PathVariable String name) {
+    public RsData<List<GameSecretDto>> delete(@PathVariable long gameId, @PathVariable String name) {
         return new RsData<>("200-1", "비밀키를 삭제했습니다.", gameSecretService.delete(rq.getActor(), gameId, name));
     }
 }

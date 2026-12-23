@@ -518,9 +518,9 @@ export interface paths {
         };
         /**
          * 비밀키 이름 목록
-         * @description 주인이 아니면 403-3
+         * @description usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 값을 다시 등록해야 한다. 주인이 아니면 403-3
          */
-        get: operations["getNames"];
+        get: operations["getSecrets"];
         put?: never;
         post?: never;
         delete?: never;
@@ -808,10 +808,14 @@ export interface components {
         GameSecretPutReqBody: {
             value: string;
         };
-        RsDataListString: {
+        GameSecretDto: {
+            name: string;
+            usable: boolean;
+        };
+        RsDataListGameSecretDto: {
             resultCode: string;
             msg: string;
-            data: string[];
+            data: components["schemas"]["GameSecretDto"][];
         };
         VocabularyCreateReqBody: {
             /** Format: int64 */
@@ -1220,7 +1224,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataListString"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListGameSecretDto"];
                 };
             };
             /** @description Bad Request */
@@ -1252,7 +1256,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataListString"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListGameSecretDto"];
                 };
             };
             /** @description Bad Request */
@@ -2096,7 +2100,7 @@ export interface operations {
             };
         };
     };
-    getNames: {
+    getSecrets: {
         parameters: {
             query?: never;
             header?: never;
@@ -2113,7 +2117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataListString"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListGameSecretDto"];
                 };
             };
             /** @description Bad Request */
