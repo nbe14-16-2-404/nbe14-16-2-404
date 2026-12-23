@@ -39,9 +39,11 @@ public class ApiV1WsTicketController {
      * @param gameAppId 들어갈 게임. 게임 방이 아닌 연결(DM 등)용이면 비운다
      * @param draft     테스트 플레이(초안) 방이면 true. 빼면 일반 방
      * @param roomId    같이 하기: 친구가 있는 방. 친구 목록의 playingGame.roomId 를 그대로 넣는다. 빼면 빈자리가 있는 방
+     * @param roomCode  비공개 방: 방을 만든 사람에게 받은 6자리 방 코드. 대소문자를 가리지 않는다
      */
     // draft 를 Boolean 으로 둔다. boolean 이면 Jackson 3 이 빠진 값을 false 로 채우지 않고 본문 오류(400-1)를 낸다
-    public record WsTicketReqBody(@Positive Long gameAppId, Boolean draft, @Size(max = 100) String roomId) {
+    public record WsTicketReqBody(@Positive Long gameAppId, Boolean draft, @Size(max = 100) String roomId,
+                                  @Size(max = 20) String roomCode) {
         boolean draftOrFalse() {
             return Boolean.TRUE.equals(draft);
         }
@@ -49,6 +51,11 @@ public class ApiV1WsTicketController {
         /** 빈 문자열도 없는 것으로 본다 */
         String roomIdOrNull() {
             return roomId == null || roomId.isBlank() ? null : roomId;
+        }
+
+        /** 빈 문자열도 없는 것으로 본다 */
+        String roomCodeOrNull() {
+            return roomCode == null || roomCode.isBlank() ? null : roomCode;
         }
     }
 
@@ -63,16 +70,21 @@ public class ApiV1WsTicketController {
                     + "발행 전이거나 없는 게임은 404-1. 테스트 플레이(draft=true)는 게임 주인만 받을 수 있고 아니면 403-3. "
                     + "draft=true인데 gameAppId가 없으면 400-1. "
                     + "같이 하기: roomId(친구 목록의 playingGame.roomId)를 넣으면 그 방으로 들어가는 입장권을 준다. "
-                    + "그 방에 지금 내 친구가 없으면 403-5, 방이 꽉 찼으면 409-7, gameAppId 없이 또는 draft=true와 함께 보내면 400-1"
+                    + "그 방에 지금 내 친구가 없으면 403-5, 방이 꽉 찼으면 409-7, gameAppId 없이 또는 draft=true와 함께 보내면 400-1. "
+                    + "비공개 방: roomCode(비공개 방 만들기에서 받은 6자리 코드)를 넣으면 그 방으로 들어가는 입장권을 준다. "
+                    + "코드가 틀렸거나 방이 닫혔으면 404-1, 방이 꽉 찼으면 409-7, gameAppId 없이 또는 draft=true나 roomId와 함께 보내면 400-1"
     )
     public RsData<WsTicketDto> issue(@Valid @RequestBody WsTicketReqBody reqBody) {
         Member actor = rq.getActor();
         Long gameAppId = reqBody.gameAppId();
         boolean draft = reqBody.draftOrFalse();
         String roomId = reqBody.roomIdOrNull();
+        String roomCode = reqBody.roomCodeOrNull();
 
         if (roomId != null && (gameAppId == null || draft))
             throw new ServiceException("400-1", "같이 하기(roomId)는 공개 게임의 입장권에만 쓸 수 있습니다.");
+        if (roomCode != null && (gameAppId == null || draft || roomId != null))
+            throw new ServiceException("400-1", "방 코드(roomCode)는 공개 게임의 입장권에만, 같이 하기(roomId) 없이 쓸 수 있습니다.");
 
         if (gameAppId == null) {
             if (draft) throw new ServiceException("400-1", "테스트 플레이 입장권에는 gameAppId가 필요합니다.");
@@ -81,9 +93,10 @@ public class ApiV1WsTicketController {
         } else {
             GameApp gameApp = gameAppService.findPublished(gameAppId); // 발행 전이거나 없으면 404-1
             if (roomId != null) checkFriendRoom(actor, gameApp, roomId);
+            if (roomCode != null) roomId = findPrivateRoom(gameApp, roomCode);
         }
 
-        String ticket = playTicketService.issue(actor.getId(), actor.getName(), gameAppId, draft, roomId);
+        String ticket = playTicketService.issue(actor.getId(), actor.getName(), gameAppId, draft, roomId, roomCode != null);
         return new RsData<>(
                 "201-1",
                 "웹소켓 입장권을 발급했습니다.",
@@ -101,5 +114,16 @@ public class ApiV1WsTicketController {
             case OK -> {
             }
         }
+    }
+
+    /** 비공개 방: 방 코드로 그 게임의 열린 비공개 방을 찾는다. 없으면 404-1, 꽉 찼으면 409-7 */
+    private String findPrivateRoom(GameApp gameApp, String roomCode) {
+        RoomManager.PrivateRoomCheck check = roomManager.checkPrivateRoom(gameApp.getId(), roomCode, gameApp.getMaxPlayers());
+
+        return switch (check.result()) {
+            case NOT_FOUND -> throw new ServiceException("404-1", "방 코드가 맞지 않거나 이미 닫힌 방입니다.");
+            case FULL -> throw new ServiceException("409-7", "방이 꽉 찼습니다.");
+            case OK -> check.roomId();
+        };
     }
 }

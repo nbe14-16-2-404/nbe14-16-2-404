@@ -119,6 +119,8 @@ class PlaySocketTest {
     final List<Long> createdGameIds = new ArrayList<>();
     // t9에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
     final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
+    /** 테스트가 바꾼 설정을 되돌리는 일. tearDown 에서 부른다 */
+    final List<Runnable> restoreAfterTest = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -128,6 +130,7 @@ class PlaySocketTest {
 
     @AfterEach
     void tearDown() {
+        restoreAfterTest.forEach(Runnable::run);
         for (WebSocketSession s : sessions) {
             try {
                 s.close();
@@ -1181,6 +1184,128 @@ class PlaySocketTest {
         waitUntil(() -> roomManager.roomCount() == 0);
         assertThat(connect("/ws/play?ticket=" + goneTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_GONE);
         assertThat(roomManager.roomCount()).isZero(); // 새 방을 열지도 않는다
+    }
+
+    @Test
+    @DisplayName("비공개 방 만들기: 6자리 코드를 주고, 같은 회원이 같은 게임에 다시 만들면 같은 방을, 다른 회원에게는 새 방을 준다")
+    void t48() {
+        Member other = memberService.findByUsername("user2").get();
+        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        assertThat(room.code()).hasSize(RoomManager.ROOM_CODE_LENGTH);
+        assertThat(room.code().chars().allMatch(c -> RoomManager.ROOM_CODE_CHARS.indexOf(c) >= 0)).isTrue();
+        assertThat(room.roomId()).startsWith(gameId + ":v1:p");
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(room);
+        RoomManager.PrivateRoom otherRoom = roomManager.createPrivateRoom(gameId, other.getId());
+        assertThat(otherRoom.code()).isNotEqualTo(room.code());
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+
+        // 코드는 대소문자를 가리지 않는다. 다른 게임의 코드나 없는 코드는 찾지 못한다
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code().toLowerCase(), 12))
+                .isEqualTo(new RoomManager.PrivateRoomCheck(RoomManager.PrivateRoomCheck.Result.OK, room.roomId()));
+        assertThat(roomManager.checkPrivateRoom(createGame(true), room.code(), 12).result())
+                .isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
+        assertThat(roomManager.checkPrivateRoom(gameId, "ZZZZZZ", 12).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
+        // 발행 전 게임에는 만들 수 없다
+        assertThatThrownBy(() -> roomManager.createPrivateRoom(createGame(false), owner.getId())).isInstanceOf(NoSuchElementException.class);
+    }
+
+    @Test
+    @DisplayName("비공개 방에는 방 코드 입장권으로만 들어간다. 빈자리 자동 배정, 같이 하기, 친구 목록의 플레이 중인 게임에는 나오지 않는다")
+    void t49() throws Exception {
+        Member student = memberService.findByUsername("user2").get();
+        Member friend = memberService.findByUsername("user3").get();
+        privateRoomGrace(3000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true));
+        a.next("init");
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactly(1);
+
+        // 그냥 들어오면 비공개 방에 빈자리가 있어도 새 공개 방이 열린다
+        Client b = join(gameId, false, friend, "서연");
+        assertThat(b.next("init").path("players").size()).isEqualTo(1);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+
+        // 비공개 방에 있는 회원은 플레이 중인 게임으로 나오지 않고, 같이 하기로 그 방에 들어갈 수 없다
+        assertThat(roomManager.findPlayingGames(List.of(student.getId()))).isEmpty();
+        assertThat(roomManager.checkFriendRoom(gameId, room.roomId(), List.of(student.getId()), 12))
+                .isEqualTo(RoomManager.FriendRoomCheck.NO_FRIEND);
+        String friendTicket = playTicketService.issue(friend.getId(), "서연2", gameId, false, room.roomId());
+        assertThat(connect("/ws/play?ticket=" + friendTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_GONE);
+
+        // 자리가 다 차면 FULL
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code(), 1).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.FULL);
+    }
+
+    @Test
+    @DisplayName("비공개 방은 만든 사람이 나가도, 모두 나가도 바로 닫히지 않고, 아무도 없는 채로 정해진 시간이 지나야 닫힌다")
+    void t50() throws Exception {
+        Member student = memberService.findByUsername("user2").get();
+        privateRoomGrace(1500);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        Client teacher = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        teacher.next("init");
+        teacher.session.close();
+        Thread.sleep(500);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1); // 아직 열려 있다
+
+        // 잠깐 비었다가 같은 코드로 다시 들어오면 같은 방이다
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code(), 12).roomId()).isEqualTo(room.roomId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true));
+        a.next("init");
+        Thread.sleep(1700); // 사람이 있으면 시간이 지나도 닫히지 않는다
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+
+        String lateTicket = playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true);
+        a.session.close();
+        waitUntil(() -> roomManager.roomCount() == 0);
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code(), 12).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
+        // 닫힌 뒤에 온 입장권은 새 방을 열지 않고 이유를 알리며 닫는다
+        assertThat(connect("/ws/play?ticket=" + lateTicket).closed()).isEqualTo(PlaySocketHandler.PRIVATE_ROOM_GONE);
+        assertThat(roomManager.roomCount()).isZero();
+        // 닫히면 같은 회원이 새 방을 만들 수 있다
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId()).code()).isNotEqualTo(room.code());
+    }
+
+    @Test
+    @DisplayName("아무도 들어오지 않은 비공개 방도 정해진 시간이 지나면 닫히고 저장소를 돌려준다")
+    void t51() {
+        privateRoomGrace(300);
+
+        roomManager.createPrivateRoom(gameId, owner.getId());
+
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> calls("close", gameId) == calls("open", gameId));
+    }
+
+    @Test
+    @DisplayName("운영자가 게임을 비공개로 바꾸면 비공개 방도 사람이 있든 없든 바로 닫힌다")
+    void t52() throws Exception {
+        privateRoomGrace(60_000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        a.next("init");
+        Member other = memberService.findByUsername("user2").get();
+        roomManager.createPrivateRoom(gameId, other.getId()); // 아무도 없는 비공개 방
+
+        gameAppService.hide(gameId);
+
+        assertThat(a.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        // 비어 있던 방도 닫기 예약을 기다리지 않고 닫힌다
+        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> calls("close", gameId) == calls("open", gameId));
+    }
+
+    /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */
+    void privateRoomGrace(long millis) {
+        long before = roomManager.privateRoomEmptyGraceMs;
+        roomManager.privateRoomEmptyGraceMs = millis;
+        restoreAfterTest.add(() -> roomManager.privateRoomEmptyGraceMs = before);
     }
 
     /** 그 게임의 테스트 플레이 방 키. 테스트에서 같이 하기로 들어갈 수 없는지 볼 때 쓴다 */
