@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.PongMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
@@ -96,6 +97,14 @@ public class PlaySocketHandler extends TextWebSocketHandler {
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
         if (session.getAttributes().get(ROOM) instanceof Room room) {
             room.enqueueMessage(session.getId(), message.getPayload());
+        }
+    }
+
+    /** 방이 보낸 ping 의 답. 브라우저가 알아서 보낸다 */
+    @Override
+    protected void handlePongMessage(WebSocketSession session, PongMessage message) {
+        if (session.getAttributes().get(ROOM) instanceof Room room) {
+            room.enqueuePong(session.getId());
         }
     }
 
