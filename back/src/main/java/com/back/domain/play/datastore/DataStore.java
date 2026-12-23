@@ -80,6 +80,15 @@ public final class DataStore {
         writing = false;
     }
 
+    /** 저장하지 못한 변경을 버린다. 저장하는 중이면 끝날 때까지 기다리므로, 돌아온 뒤에는 더 쓰지 않는다. */
+    void discardUnsaved() {
+        synchronized (writeLock) {
+            synchronized (this) {
+                dirty.clear();
+            }
+        }
+    }
+
     /** 모든 변경이 DB에 들어갔는지. 저장하는 중이면 false */
     synchronized boolean isSaved() {
         return dirty.isEmpty() && !writing;
