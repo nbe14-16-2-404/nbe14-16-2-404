@@ -106,6 +106,7 @@ players.onJoin((player) => shop.open(player));
 |---|---|---|
 | `datastore_entry`: 게임+키 유일 | 게임+`scope`+키 유일 | 테스트 플레이가 실제 기록을 덮지 않게 나눴다 (데모도 나눠 뒀음) |
 | — | `GET /api/v1/game-apps/mine` | 발행 전 게임을 다시 찾아 편집하려면 필요하다 |
+| — | `GET /api/v1/game-apps/{id}/products` | 에디터에서 등록한 상품을 주인이 다시 볼 수 있어야 한다 |
 | — | `DELETE /api/v1/game-apps/{id}` | 잘못 만든 발행 전 게임을 지운다. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8 |
 | 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
 | — | 스크립트의 `market.hasProduct(code)` | `market.prompt`는 등록되지 않은 상품이면 오류를 낸다. 상품을 등록하기 전에도 게임이 돌아가게 하려면 먼저 물어볼 수 있어야 한다 |

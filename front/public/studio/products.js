@@ -35,13 +35,11 @@ async function add(e) {
   const button = form.querySelector("button");
   button.disabled = true; // 두 번 눌러 "이미 등록한 코드" 오류가 나지 않게
   const r = await api.addProduct(product);
-  button.disabled = false;
-  if (r.error) {
-    alert("등록 실패: " + r.error.msg);
-    return;
-  }
-  form.reset();
+  // 실패해도 다시 읽는다. 응답만 끊겼거나 다른 탭에서 먼저 등록했으면 서버에는 이미 있다
   await refresh();
+  button.disabled = false;
+  if (r.error) alert("등록 실패: " + r.error.msg);
+  else form.reset();
 }
 
 function render(products) {
