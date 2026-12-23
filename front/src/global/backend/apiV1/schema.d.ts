@@ -63,7 +63,7 @@ export interface paths {
         put?: never;
         /**
          * 웹소켓 입장권 발급
-         * @description 30초 동안 1번만 쓸 수 있다. 받은 입장권으로 /ws/play?ticket={입장권}에 연결하고, 다시 연결할 때는 새로 받는다. 발행 전이거나 없는 게임은 404-1. 테스트 플레이(draft=true)는 게임 주인만 받을 수 있고 아니면 403-3. draft=true인데 gameAppId가 없으면 400-1
+         * @description 30초 동안 1번만 쓸 수 있다. 받은 입장권으로 /ws/play?ticket={입장권}에 연결하고, 다시 연결할 때는 새로 받는다. 발행 전이거나 없는 게임은 404-1. 테스트 플레이(draft=true)는 게임 주인만 받을 수 있고 아니면 403-3. draft=true인데 gameAppId가 없으면 400-1. 같이 하기: roomId(친구 목록의 playingGame.roomId)를 넣으면 그 방으로 들어가는 입장권을 준다. 그 방에 지금 내 친구가 없으면 403-5, 방이 꽉 찼으면 409-7, gameAppId 없이 또는 draft=true와 함께 보내면 400-1. 비공개 방: roomCode(비공개 방 만들기에서 받은 6자리 코드)를 넣으면 그 방으로 들어가는 입장권을 준다. 코드가 틀렸거나 방이 닫혔으면 404-1, 방이 꽉 찼으면 409-7, gameAppId 없이 또는 draft=true나 roomId와 함께 보내면 400-1
          */
         post: operations["issue"];
         delete?: never;
@@ -265,6 +265,26 @@ export interface paths {
          * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4
          */
         post: operations["publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/game-apps/{gameAppId}/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 비공개 방 만들기
+         * @description 수업용 비공개 방을 열고 6자리 방 코드를 준다. 로그인한 회원이면 누구나, 발행된 공개 게임에 만들 수 있다. 코드를 아는 사람만 입장권 발급(roomCode)으로 들어오고, 빈자리 자동 배정과 같이 하기로는 들어갈 수 없다. 만든 사람이 나가도 방은 남고, 아무도 없는 채로 10분이 지나면 닫힌다. 한 회원은 한 게임에 비공개 방을 하나만 열 수 있다. 이미 연 방이 열려 있으면 그 방과 코드를 다시 준다. 다시 발행한 뒤에는 그 방이 비어 있을 때만 새 버전의 방을 연다(사람이 있으면 같은 코드). 방 인원은 게임의 한 방 최대 인원(만든 사람 포함)과 같다. 발행 전이거나 비공개 처리됐거나 없는 게임은 404-1
+         */
+        post: operations["create_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -653,6 +673,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 발행한 버전 목록 (에디터)
+         * @description 최근 발행한 것부터 50개까지. 주인이 아니면 403-3
+         */
+        get: operations["getVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/game-apps/{id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 발행한 버전 내용 (에디터)
+         * @description 초안 조회와 같은 모양. 없는 버전이면 404-1, 주인이 아니면 403-3
+         */
+        get: operations["getVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/{gameId}/secrets": {
         parameters: {
             query?: never;
@@ -1000,6 +1060,8 @@ export interface components {
             /** Format: int64 */
             gameAppId: number;
             draft: boolean;
+            roomId: string;
+            roomCode: string;
         };
         RsDataWsTicketDto: {
             resultCode: string;
@@ -1146,6 +1208,15 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameAppDto"];
+        };
+        PrivateRoomDto: {
+            roomId: string;
+            roomCode: string;
+        };
+        RsDataPrivateRoomDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PrivateRoomDto"];
         };
         ProductRegisterReqBody: {
             code: string;
@@ -1307,6 +1378,18 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoGameAppDto"];
+        };
+        GameVersionDto: {
+            /** Format: int32 */
+            version: number;
+            title: string;
+            /** Format: date-time */
+            publishedAt: string;
+        };
+        RsDataListGameVersionDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameVersionDto"][];
         };
         RsDataListScriptErrorDto: {
             resultCode: string;
@@ -1955,6 +2038,37 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    create_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameAppId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPrivateRoomDto"];
                 };
             };
             /** @description Bad Request */
@@ -2621,6 +2735,69 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListGameVersionDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameDraftDto"];
                 };
             };
             /** @description Bad Request */
