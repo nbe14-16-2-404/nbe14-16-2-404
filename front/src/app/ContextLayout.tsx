@@ -1,6 +1,7 @@
 "use client";
 
 import { AuthProvider } from "@/global/auth/hooks/useAuth";
+import { StompProvider } from "@/global/realtime/StompProvider";
 
 import ClientLayout from "./ClientLayout";
 
@@ -11,7 +12,9 @@ export default function ContextLayout({
 }>) {
   return (
     <AuthProvider>
-      <ClientLayout>{children}</ClientLayout>
+      <StompProvider>
+        <ClientLayout>{children}</ClientLayout>
+      </StompProvider>
     </AuthProvider>
   );
 }

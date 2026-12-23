@@ -22,6 +22,10 @@ import type {
 } from "@/domain/friend/types";
 import Pagination from "@/domain/vocabulary/components/Pagination";
 import withLogin from "@/global/auth/hoc/withLogin";
+import {
+  usePresenceEvents,
+  useStompConnected,
+} from "@/global/realtime/StompProvider";
 
 const PAGE_SIZE = 10;
 
@@ -47,6 +51,9 @@ type Row = {
   nickname: string;
   profileImgUrl: string;
   description?: string;
+  // 친구 탭에서만 쓴다. 접속 상태 표시용
+  online?: boolean;
+  playingTitle?: string;
 };
 
 type RowPage = PageDto<Row>;
@@ -59,10 +66,18 @@ const friendToRow = (friend: FriendDto): Row => ({
   memberId: friend.memberId,
   nickname: friend.nickname,
   profileImgUrl: friend.profileImgUrl,
-  description: friend.playingGame
-    ? `🎮 ${friend.playingGame.gameTitle} 플레이 중`
-    : undefined,
+  online: friend.online,
+  playingTitle: friend.playingGame?.gameTitle,
 });
+
+// 친구의 접속 상태 문구. liveOnline은 목록을 받은 뒤 실시간으로 온 접속 상태다(없으면 목록의 값을 쓴다).
+// 오프라인이 되면 플레이 중이던 게임도 끝난 것이므로 오프라인으로 보인다.
+const friendStatus = (row: Row, liveOnline: boolean | undefined) => {
+  if (!(liveOnline ?? row.online)) return "⚪ 오프라인";
+  if (row.playingTitle) return `🎮 ${row.playingTitle} 플레이 중`;
+
+  return "🟢 온라인";
+};
 
 const requestToRow = (request: FriendRequestDto): Row => ({
   friendshipId: request.requestId,
@@ -106,6 +121,22 @@ export default withLogin(function Page() {
   const [busyMemberIds, setBusyMemberIds] = useState<ReadonlySet<number>>(
     new Set(),
   );
+  // 목록을 받은 뒤 실시간으로 온 친구 접속 상태 (회원 ID → 온라인 여부).
+  // 연결이 끊긴 동안 온 변화는 받지 못하므로, 다시 연결되면 비우고 목록을 새로 받는다. (아래 useStompConnected)
+  const [liveOnline, setLiveOnline] = useState<ReadonlyMap<number, boolean>>(
+    new Map(),
+  );
+
+  usePresenceEvents((message) =>
+    setLiveOnline((prev) =>
+      new Map(prev).set(message.memberId, message.status === "ONLINE"),
+    ),
+  );
+
+  useStompConnected(() => {
+    setLiveOnline(new Map());
+    setReloadKey((k) => k + 1);
+  });
 
   useEffect(() => {
     let ignore = false;
@@ -275,7 +306,11 @@ export default withLogin(function Page() {
                 key={row.friendshipId}
                 nickname={row.nickname}
                 profileImgUrl={row.profileImgUrl}
-                description={row.description}
+                description={
+                  tab === "friends"
+                    ? friendStatus(row, liveOnline.get(row.memberId))
+                    : row.description
+                }
               >
                 {tab === "friends" && (
                   <RowButton disabled={disabled} onClick={() => remove(row)}>

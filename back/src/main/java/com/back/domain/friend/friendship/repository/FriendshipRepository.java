@@ -81,6 +81,17 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
     Page<Friendship> findSentRequests(@Param("memberId") long memberId, Pageable pageable);
 
     /**
+     * 회원의 친구(수락된 것만) 회원 ID를 모두 찾는다. 접속 상태가 바뀌었을 때 알릴 친구를 고를 때 쓴다.
+     */
+    @Query("""
+            select case when f.memberLow.id = :memberId then f.memberHigh.id else f.memberLow.id end
+            from Friendship f
+            where f.status = com.back.domain.friend.friendship.entity.FriendshipStatus.ACCEPTED
+              and (f.memberLow.id = :memberId or f.memberHigh.id = :memberId)
+            """)
+    List<Long> findFriendIds(@Param("memberId") long memberId);
+
+    /**
      * 회원과 넘긴 회원들 사이의 관계(요청 포함)를 한 번에 찾는다. 회원 검색 결과에 관계를 붙일 때 쓴다.
      */
     @Query("""

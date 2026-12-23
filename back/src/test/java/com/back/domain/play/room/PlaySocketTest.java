@@ -1004,6 +1004,25 @@ class PlaySocketTest {
         }
     }
 
+    @Test
+    @DisplayName("공개 방에 있는 회원은 친구 목록의 \"플레이 중인 게임\"으로 찾고, 테스트 플레이 방에 있거나 나간 회원은 찾지 않는다")
+    void t41() throws Exception {
+        Member other = memberService.findByUsername("user2").get();
+        Client a = join(gameId, false, owner, "하준");
+        Client b = join(gameId, true, other, "민재"); // 입장권을 직접 만들었으므로 주인이 아니어도 초안 방에 들어간다
+        a.next("init");
+        b.next("init");
+
+        var playing = roomManager.findPlayingGames(List.of(owner.getId(), other.getId()));
+        assertThat(playing).containsOnlyKeys(owner.getId());
+        assertThat(playing.get(owner.getId()).gameAppId()).isEqualTo(gameId);
+        assertThat(playing.get(owner.getId()).gameTitle()).isEqualTo("방 테스트");
+        assertThat(playing.get(owner.getId()).roomId()).startsWith(gameId + ":v");
+
+        a.session.close();
+        waitUntil(() -> roomManager.findPlayingGames(List.of(owner.getId())).isEmpty());
+    }
+
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
     void setMaxPlayers(int maxPlayers) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->
