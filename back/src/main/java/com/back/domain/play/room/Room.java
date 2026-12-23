@@ -80,8 +80,8 @@ public class Room implements HostApi.Target {
     private int pendingFetches;
     private int pendingSaves;
     /**
-     * 플레이어 번호 → 회원 번호. 게스트는 넣지 않는다. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
-     * 지금은 누구인지 몰라 비어 있고, 입장권(WORD-88)이 생기면 들어올 때 채운다
+     * 플레이어 번호 → 회원 번호. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
+     * 들어올 때 입장권에 담긴 회원 번호로 채운다. 플레이는 로그인한 회원만 할 수 있어 게스트는 없다
      */
     private final Map<String, Long> memberIds = new HashMap<>();
 
@@ -133,12 +133,12 @@ public class Room implements HostApi.Target {
 
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
 
-    void enqueueJoin(WebSocketSession session, String name) {
+    void enqueueJoin(WebSocketSession session, String name, long memberId) {
         loop.execute(() -> {
             synchronized (managerLock) {
                 pendingJoins--;
             }
-            join(session, name);
+            join(session, name, memberId);
         });
     }
 
@@ -150,7 +150,7 @@ public class Room implements HostApi.Target {
         loop.execute(() -> onMessage(sessionId, payload));
     }
 
-    private void join(WebSocketSession raw, String name) {
+    private void join(WebSocketSession raw, String name, long memberId) {
         if (!raw.isOpen()) {
             // 들어오기 전에 연결이 끊겼으면 잡아 둔 자리를 돌려준다
             synchronized (managerLock) {
@@ -168,6 +168,7 @@ public class Room implements HostApi.Target {
         p.move.reset(now());
         players.put(p.id, p);
         playerBySession.put(raw.getId(), p.id);
+        memberIds.put(p.id, memberId);
 
         ObjectNode init = mapper.createObjectNode();
         init.put("t", "init");

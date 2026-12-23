@@ -5,6 +5,7 @@ import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.secret.GameSecretService;
@@ -27,8 +28,9 @@ import java.util.Map;
  * <p>
  * 새로 발행하면 다음 입장부터 새 버전 방에 들어가고, 옛 버전 방은 마지막 사람이 나가면 닫힌다.
  * <p>
- * 지금은 발행된 게임만 연다. 테스트 플레이(초안) 방은 들어오는 사람이 게임 주인인지 확인해야 해서,
- * 로그인 확인이 생기는 WORD-88(웹소켓 입장권)에서 연다. 전체 방 수 상한(WORD-105)도 아직 없다.
+ * 테스트 플레이(초안) 방은 키가 "{게임 id}:draft:{방 번호}"이고, 초안 맵(version 0)과 초안 저장소(DRAFT)를 쓴다.
+ * 게임 주인만 들어오므로(입장권을 발급할 때 확인) 보통 게임마다 1개다. 공개 목록의 플레이 인원에는 세지 않는다.
+ * 전체 방 수 상한(WORD-105)은 아직 없다.
  */
 @Component
 public class RoomManager {
@@ -37,15 +39,18 @@ public class RoomManager {
     /** 방 번호. 락 안에서만 올린다. 서버가 켜져 있는 동안 같은 번호를 다시 쓰지 않는다 */
     private long roomSeq;
     private final GameAppService gameAppService;
+    private final GameAppRepository gameAppRepository;
     private final GameSecretService gameSecretService;
     private final DataStoreService dataStoreService;
     private final HttpGateway gateway;
     private final ObjectMapper mapper;
     private final PlayVocabularyService vocabularyService;
 
-    public RoomManager(GameAppService gameAppService, GameSecretService gameSecretService, DataStoreService dataStoreService,
-                       HttpGateway gateway, ObjectMapper mapper, PlayVocabularyService vocabularyService) {
+    public RoomManager(GameAppService gameAppService, GameAppRepository gameAppRepository, GameSecretService gameSecretService,
+                       DataStoreService dataStoreService, HttpGateway gateway, ObjectMapper mapper,
+                       PlayVocabularyService vocabularyService) {
         this.gameAppService = gameAppService;
+        this.gameAppRepository = gameAppRepository;
         this.gameSecretService = gameSecretService;
         this.dataStoreService = dataStoreService;
         this.gateway = gateway;
@@ -54,20 +59,24 @@ public class RoomManager {
     }
 
     /**
-     * 발행된 게임의 방에 들어간다. 그 버전에 빈자리가 있는 방이 없으면 새로 연다.
+     * 게임 방에 들어간다. 그 버전에 빈자리가 있는 방이 없으면 새로 연다.
+     * 누가 어느 게임에 들어가는지는 입장권에서 꺼낸 값이다. 초안 방은 입장권을 발급할 때 게임 주인인지 확인했다.
      *
-     * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나, 비공개 처리된 게임
+     * @param draft    테스트 플레이(초안) 방이면 true
+     * @param memberId 들어오는 회원. 방에서 단어장을 저장할 때 쓴다
+     * @throws java.util.NoSuchElementException 없는 게임이거나, (초안이 아닌데) 발행 전이거나 비공개 처리된 게임
      */
-    public Room join(long gameAppId, WebSocketSession session, String name) {
+    public Room join(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId) {
         // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
-        GameApp gameApp = gameAppService.findPublished(gameAppId);
-        int version = gameApp.getPublishedVersion();
-        String keyPrefix = gameAppId + ":v" + version + ":";
+        GameApp gameApp = draft ? gameAppRepository.findById(gameAppId).orElseThrow() : gameAppService.findPublished(gameAppId);
+        int version = draft ? 0 : gameApp.getPublishedVersion();
+        String keyPrefix = draft ? gameAppId + ":draft:" : gameAppId + ":v" + version + ":";
+        DataStoreScope scope = draft ? DataStoreScope.DRAFT : DataStoreScope.LIVE;
         int maxPlayers = gameApp.getMaxPlayers();
 
         synchronized (this) {
             Room room = findVacantRoom(keyPrefix, maxPlayers);
-            if (room != null) return enter(room, session, name);
+            if (room != null) return enter(room, session, name, memberId);
         }
 
         // 방을 새로 연다. 맵·비밀키·저장소도 DB를 읽으므로 락 밖에서 준비한다.
@@ -75,30 +84,30 @@ public class RoomManager {
         Place place = gameAppService.loadPlace(gameAppId, version);
         List<String> allowedHosts = gameAppService.findAllowedHosts(gameAppId, version);
         HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, allowedHosts, gameSecretService.decryptAll(gameAppId));
-        DataStore store = dataStoreService.open(gameAppId, DataStoreScope.LIVE);
+        DataStore store = dataStoreService.open(gameAppId, scope);
 
         synchronized (this) {
             // 준비하는 사이 다른 사람이 연 방에 빈자리가 생겼으면 그 방에 들어가고, 받아 온 저장소는 돌려준다.
             Room existing = findVacantRoom(keyPrefix, maxPlayers);
             if (existing != null) {
-                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
-                return enter(existing, session, name);
+                dataStoreService.close(gameAppId, scope);
+                return enter(existing, session, name, memberId);
             }
 
             String key = keyPrefix + (++roomSeq);
             Room[] holder = new Room[1];
             Room room;
             try {
-                room = new Room(key, gameApp.getTitle(), false, place, this,
-                        () -> onClosed(holder[0], gameAppId), mapper, store, gateway, grant, vocabularyService);
+                room = new Room(key, gameApp.getTitle(), draft, place, this,
+                        () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService);
             } catch (RuntimeException e) {
                 // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
-                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                dataStoreService.close(gameAppId, scope);
                 throw e;
             }
             holder[0] = room;
             rooms.put(key, room);
-            return enter(room, session, name);
+            return enter(room, session, name, memberId);
         }
     }
 
@@ -151,19 +160,19 @@ public class RoomManager {
      * 락 안에서만 부른다. pendingJoins 를 먼저 올려야, 입장 처리 전에 방이 빈 줄 알고 닫히지 않는다.
      * 자리(seats)도 여기서 바로 잡아야, 동시에 여러 명이 와도 방 인원 상한을 넘지 않는다.
      */
-    private Room enter(Room room, WebSocketSession session, String name) {
+    private Room enter(Room room, WebSocketSession session, String name, long memberId) {
         room.pendingJoins++;
         room.seats++;
-        room.enqueueJoin(session, name);
+        room.enqueueJoin(session, name, memberId);
         return room;
     }
 
     /** 방의 마지막 사람이 나가 방이 닫힐 때 방 루프에서 불린다. */
-    private void onClosed(Room room, long gameAppId) {
+    private void onClosed(Room room, long gameAppId, DataStoreScope scope) {
         synchronized (this) {
             rooms.remove(room.key, room);
         }
         // 남은 저장을 DB에 쓰므로 락 밖에서 한다.
-        dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+        dataStoreService.close(gameAppId, scope);
     }
 }
