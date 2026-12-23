@@ -7,7 +7,7 @@ import client from "@/global/backend/client";
 export type { GameAppDto };
 
 export type PublicGameAppDto = GameAppDto & {
-  // 지금 공개 방에서 플레이 중인 인원
+  // 지금 공개 방에서 플레이 중인 회원 수
   playingCount: number;
 };
 

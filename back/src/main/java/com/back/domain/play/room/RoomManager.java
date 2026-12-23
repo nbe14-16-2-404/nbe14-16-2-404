@@ -28,6 +28,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -387,22 +388,27 @@ public class RoomManager {
     }
 
     /**
-     * 넘긴 게임마다 지금 플레이 중인 인원. 공개 목록·상세에서 쓴다. ({@link RoomPlayingCounter})
-     * 들어오는 중인 사람도 세고, 다시 발행하기 전의 옛 버전 방도 더한다. 아무도 없는 게임은 키가 없다.
-     * 테스트 플레이(초안) 방과 비공개 방은 목록을 보고 들어가도 만날 수 없으므로 세지 않는다.
+     * 넘긴 게임마다 지금 플레이 중인 회원 수. 공개 목록·상세에서 쓴다. ({@link RoomPlayingCounter}) 아무도 없는 게임은 키가 없다.
+     * 연결이 아니라 회원을 센다. 탭을 여러 개 열거나, 끊긴 옛 연결이 남은 채 다시 들어와도 한 명이다.
+     * 다시 발행하기 전의 옛 버전 방도 더한다. 빼면 다시 발행할 때마다 플레이하던 사람이 사라진 것처럼 보인다.
+     * 테스트 플레이(초안) 방과 비공개 방은 공개된 플레이가 아니므로 세지 않는다.
      */
     synchronized Map<Long, Integer> countPlaying(Collection<Long> gameAppIds) {
-        Map<Long, Integer> result = new HashMap<>();
+        Map<Long, Set<Long>> memberIds = new HashMap<>();
         for (Room room : rooms.values()) {
-            if (room.closed || room.isDraft() || room.isPrivate() || room.seats == 0) continue;
-            if (gameAppIds.contains(room.gameAppId())) result.merge(room.gameAppId(), room.seats, Integer::sum);
+            if (room.closed || room.isDraft() || room.isPrivate() || !gameAppIds.contains(room.gameAppId())) continue;
+            memberIds.computeIfAbsent(room.gameAppId(), id -> new HashSet<>()).addAll(room.presentMemberIds());
         }
+        Map<Long, Integer> result = new HashMap<>();
+        memberIds.forEach((gameAppId, ids) -> {
+            if (!ids.isEmpty()) result.put(gameAppId, ids.size());
+        });
         return result;
     }
 
-    /** 그 게임을 지금 플레이 중인 인원. 테스트에서 쓴다. */
-    public int playerCount(long gameAppId) {
-        return countPlaying(List.of(gameAppId)).getOrDefault(gameAppId, 0);
+    /** 그 게임의 연결 수(들어오는 중인 것 포함). 모든 버전, 모든 방을 더한다. 테스트에서 쓴다. */
+    public synchronized int playerCount(long gameAppId) {
+        return seatsByRoom(gameAppId).stream().mapToInt(Integer::intValue).sum();
     }
 
     /** 그 게임의 방 수. 테스트에서 방이 몇 개 열렸는지 본다. */

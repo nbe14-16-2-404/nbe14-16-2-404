@@ -110,7 +110,7 @@ public class Room implements HostApi.Target {
      */
     private final Map<String, Long> memberIds = new HashMap<>();
     /**
-     * 지금 방에 있는 회원 → 그 회원의 접속 수. 친구 목록의 "플레이 중인 게임"에서 다른 스레드가 읽는다.
+     * 지금 방에 있는 회원 → 그 회원의 접속 수. 친구 목록의 "플레이 중인 게임"과 공개 목록의 플레이 인원에서 다른 스레드가 읽는다.
      * memberIds 와 달리 나가면 지운다. 같은 회원이 탭 두 개로 들어올 수 있어 수를 센다
      */
     private final Map<Long, Integer> presentMembers = new ConcurrentHashMap<>();
@@ -184,6 +184,11 @@ public class Room implements HostApi.Target {
     /** 그 회원이 지금 이 방에 있는지. 친구 목록의 "플레이 중인 게임"용 */
     boolean hasMember(long memberId) {
         return presentMembers.containsKey(memberId);
+    }
+
+    /** 지금 이 방에 있는 회원 번호. 탭 두 개로 들어온 회원도 하나다 */
+    Set<Long> presentMemberIds() {
+        return presentMembers.keySet();
     }
 
     long gameAppId() {

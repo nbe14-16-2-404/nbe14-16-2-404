@@ -1471,14 +1471,17 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("공개 목록·상세의 플레이 인원은 공개 방(옛 버전 포함)만 세고, 테스트 플레이 방과 비공개 방은 세지 않는다. 나가면 줄어든다")
+    @DisplayName("공개 목록·상세의 플레이 인원은 공개 방(옛 버전 포함)의 회원만 겹치지 않게 세고, 테스트 플레이 방과 비공개 방은 세지 않는다. 나가면 줄어든다")
     void playingCount() throws Exception {
         privateRoomGrace(3000);
         long emptyGameId = createGame(true);
-        Client a = join(gameId, "하준");
-        a.next("init");
+        Member member2 = memberService.findByUsername("user2").get();
+        Member member3 = memberService.findByUsername("user3").get();
+        join(gameId, false, member2, "민재").next("init");
         gameAppService.publish(owner, gameId);
-        join(gameId, "민재").next("init"); // 새 버전 방
+        Client newVersion = join(gameId, false, member3, "서연");
+        newVersion.next("init");
+        join(gameId, false, member2, "민재").next("init"); // 다른 탭으로 새 버전 방에도 들어왔다
         join(gameId, true, owner, "주인").next("init");
         RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
         connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true)).next("init");
@@ -1490,8 +1493,8 @@ class PlaySocketTest {
         assertThat(counts).containsEntry(gameId, 2).containsEntry(emptyGameId, 0);
         assertThat(getData("/api/v1/game-apps/" + gameId).path("playingCount").asInt(-1)).isEqualTo(2);
 
-        a.session.close();
-        waitUntil(() -> roomManager.playerCount(gameId) == 1);
+        newVersion.session.close();
+        waitUntil(() -> roomManager.countPlaying(List.of(gameId)).get(gameId) == 1);
     }
 
     @Test
