@@ -117,6 +117,60 @@ public class WalletService {
     }
 
     /**
+     * 구매에 필요한 지갑을 미리 만든다. 구매 트랜잭션을 열기 전에 부른다 (클래스 주석의 1단계).
+     *
+     * @param sellerId 제작자의 회원 id. 플랫폼 상품이면 null
+     */
+    public void prepareForPurchase(long buyerId, Long sellerId) {
+        requireNoTransaction();
+
+        ensureWallet(WalletOwnerType.MEMBER, buyerId);
+        if (sellerId != null) ensureWallet(WalletOwnerType.EARNING, sellerId);
+        ensureWallet(WalletOwnerType.PLATFORM, Wallet.PLATFORM_OWNER_ID);
+    }
+
+    /**
+     * 회원 지갑을 잠근다. 같은 회원의 구매를 한 번에 하나씩 처리하려고, 구매 트랜잭션의 맨 처음에 부른다.
+     * <p>
+     * MANDATORY: 트랜잭션 없이 부르면 실패한다. 따로 트랜잭션을 열면 이 메서드가 끝날 때 잠금이 풀려 버린다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockMemberWallet(long memberId) {
+        getWithLock(WalletOwnerType.MEMBER, memberId);
+    }
+
+    /**
+     * 구매 한 건의 코인을 옮기고 원장을 쓴다. 원장 금액의 합은 항상 0이다.
+     * <p>
+     * 모든 구매가 구매자 → 제작자 수익 → 플랫폼 순서로 잠근다. 순서가 같아야 서로를 기다리다 멈추지 않는다(교착 상태).
+     * 플랫폼 지갑은 모든 구매가 함께 쓰므로, 잠그는 시간이 가장 짧게 마지막에 잠근다.
+     *
+     * @param sellerId     제작자의 회원 id. 플랫폼 상품이면 null
+     * @param sellerAmount 제작자 몫. 0이면 원장에 쓰지 않는다.
+     * @param fee          플랫폼 몫. 0이면 원장에 쓰지 않는다.
+     * @param productName  원장 사유로 남길 상품 이름
+     * @throws com.back.global.exception.ServiceException 잔액이 부족하면 400-8 (구매 트랜잭션 전체가 롤백된다)
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void payForPurchase(
+            long buyerId, Long sellerId, long sellerAmount, long fee, long purchaseId, String productName
+    ) {
+        Wallet buyerWallet = getWithLock(WalletOwnerType.MEMBER, buyerId);
+        post(buyerWallet, -(sellerAmount + fee), LedgerEntryType.PURCHASE, purchaseId, productName);
+
+        if (sellerAmount > 0) {
+            Wallet earningWallet = getWithLock(WalletOwnerType.EARNING, sellerId);
+            post(earningWallet, sellerAmount, LedgerEntryType.SALE, purchaseId, productName);
+        }
+
+        // 싼 상품은 수수료가 0이 될 수 있다. 0원 거래는 원장에 쓰지 않는다 (Wallet.changeBalance).
+        if (fee > 0) {
+            Wallet platformWallet = getWithLock(WalletOwnerType.PLATFORM, Wallet.PLATFORM_OWNER_ID);
+            post(platformWallet, fee, LedgerEntryType.FEE, purchaseId, productName);
+        }
+    }
+
+    /**
      * 잔액을 바꾸고 원장 한 줄을 남긴다. 잔액을 바꾸는 유일한 곳이다.
      * 구매·충전·정산 기능도 이 메서드를 써야 한다.
      *
@@ -175,7 +229,12 @@ public class WalletService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void createWallet(WalletOwnerType ownerType, long ownerId) {
-        Wallet wallet = ownerType == WalletOwnerType.PLATFORM ? Wallet.ofPlatform() : Wallet.ofMember(ownerId);
+        // default를 두지 않는다. 지갑 종류가 늘었는데 여기를 빠뜨리면 컴파일 오류로 알 수 있다.
+        Wallet wallet = switch (ownerType) {
+            case MEMBER -> Wallet.ofMember(ownerId);
+            case EARNING -> Wallet.ofEarning(ownerId);
+            case PLATFORM -> Wallet.ofPlatform();
+        };
 
         // flush해서 유니크 제약 위반을 커밋 때가 아니라 여기서 바로 받는다.
         walletRepository.saveAndFlush(wallet);
