@@ -14,7 +14,7 @@ import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
-import { getScripts, openScripts } from "./script-files.js";
+import { getScripts, openScripts, renderScriptError } from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -493,9 +493,10 @@ function setStatus(text, cls = "") {
 }
 
 function showScriptError(message) {
-  $("script-error").textContent = $("script-error").title = message
-    ? "문법 오류: " + message
-    : "";
+  const element = $("script-error");
+  element.title = message ? "문법 오류: " + message : ""; // 칸이 좁아 잘리면 마우스를 올려 본다
+  renderScriptError(element, message || "");
+  if (message) element.prepend("문법 오류: ");
 }
 
 /** @returns 저장한 초안. 실패하면 null */

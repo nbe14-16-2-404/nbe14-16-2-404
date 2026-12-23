@@ -380,6 +380,16 @@ textarea#script {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.error-location {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .script-error-list .old code {
   color: #777;
 }

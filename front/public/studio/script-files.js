@@ -1,6 +1,6 @@
 // 게임의 스크립트 파일들: 늘 있는 server.js 하나 + require('이름')으로 불러다 쓰는 모듈 여러 개.
 // 목록을 화면에 보여 주고, 고른 파일의 코드를 코드 편집기에 연다. 저장은 editor.js 가 getScripts() 로 읽어서 한다.
-import { closeFile, focusCode, showFile } from "./code-editor.js";
+import { closeFile, focusCode, goToLine, showFile } from "./code-editor.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,6 +26,50 @@ export function checkModuleName(name, others) {
   if (others.some((other) => other.toLowerCase() === lower))
     return "같은 이름의 모듈이 있습니다.";
   return null;
+}
+
+/**
+ * 서버(ServerScript)는 오류 메시지 끝에 "(shop.js:3)"처럼 난 곳을 붙인다. 줄을 알 수 없으면 "(server.js)"만 붙인다.
+ * @returns { text, name, line } text 는 위치를 뺀 메시지. 줄이 없으면 line 은 null, 위치가 없으면 name 도 null
+ */
+export function parseErrorLocation(message) {
+  const found = /^(.*) \(([\p{L}\p{N}_-]{1,40})\.js(?::(\d+))?\)$/su.exec(
+    message,
+  );
+  if (!found) return { text: message, name: null, line: null };
+  const [, text, name, line] = found;
+  return { text, name, line: line ? Number(line) : null };
+}
+
+/** 오류 메시지를 "위치 버튼 + 내용"으로 그린다. 버튼을 누르면 그 파일의 그 줄을 연다 */
+export function renderScriptError(element, message) {
+  const { text, name, line } = parseErrorLocation(message);
+  element.replaceChildren(text);
+  if (!name) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "error-location";
+  button.textContent = `${name}.js${line ? ":" + line : ""}`;
+  button.title = "코드에서 보기";
+  button.onclick = () => openAt(name, line);
+  element.prepend(button, " ");
+}
+
+function openAt(name, line) {
+  // 모듈 이름은 server 일 수 없어 겹치지 않는다
+  const file = files().find((f) => f.name === name);
+  if (!file) {
+    alert(
+      `${name}.js 가 지금 코드에 없습니다. 지웠거나 이름을 바꿨을 수 있습니다.`,
+    );
+    return;
+  }
+  open(file);
+  if (!line) focusCode();
+  else if (!goToLine(line))
+    alert(
+      `${name}.js 에 ${line}번째 줄이 없습니다. 오류가 난 뒤에 코드가 바뀌었습니다.`,
+    );
 }
 
 /** @param change 코드나 모듈 목록이 바뀔 때마다 부를 함수 */

@@ -16,6 +16,31 @@ export function focusCode() {
   (editor || textarea || document.getElementById("script")).focus();
 }
 
+/**
+ * 지금 열린 파일의 그 줄로 커서를 옮긴다. 줄이 모자라면 마지막 줄로 간다.
+ * @returns 그 줄이 있었는지
+ */
+export function goToLine(line) {
+  const input = textarea || document.getElementById("script");
+  const lines = input.value.split("\n");
+  const target = Math.min(line, lines.length);
+  if (editor) {
+    const column = editor.getModel().getLineFirstNonWhitespaceColumn(target);
+    editor.setPosition({ lineNumber: target, column: column || 1 });
+    editor.revealLineInCenter(target);
+  } else {
+    const start = lines.slice(0, target - 1).join("\n").length + (target > 1);
+    input.setSelectionRange(start, start + lines[target - 1].length);
+    // 입력칸은 커서가 있는 곳으로 저절로 스크롤되지 않는다
+    input.scrollTop =
+      (input.scrollHeight / lines.length) * (target - 1) -
+      input.clientHeight / 2;
+    input.scrollLeft = 0;
+  }
+  focusCode();
+  return target === line;
+}
+
 export function setCodeFontSize(px) {
   fontSize = px;
   editor?.updateOptions({ fontSize: px });
