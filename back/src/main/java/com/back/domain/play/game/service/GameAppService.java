@@ -9,6 +9,7 @@ import com.back.domain.play.game.entity.GameVersion;
 import com.back.domain.play.game.event.GameHiddenEvent;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.place.ScriptModule;
 import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.repository.GameVersionRepository;
 import com.back.domain.play.game.sample.GameSample;
@@ -27,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -78,7 +80,8 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
                 gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script));
+                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                objectMapper.writeValueAsString(place.modules)));
         return gameApp;
     }
 
@@ -107,7 +110,8 @@ public class GameAppService {
         place.normalize();
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script);
+                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                objectMapper.writeValueAsString(place.modules));
         gameApp.draftSaved(draft);
 
         return toDraftDto(gameApp, draft);
@@ -120,7 +124,7 @@ public class GameAppService {
         gameApp.checkOwner(actor);
 
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
-        String scriptError = ServerScript.checkSyntax(draft.getScript());
+        String scriptError = ServerScript.checkSyntax(draft.getScript(), readModules(draft));
         if (scriptError != null)
             throw new ServiceException("400-9", "스크립트 문법 오류가 있어 발행할 수 없습니다: " + scriptError);
 
@@ -183,12 +187,13 @@ public class GameAppService {
     }
 
     private GameDraftDto toDraftDto(GameApp gameApp, GameVersion draft) {
+        Place place = toPlace(draft);
         return new GameDraftDto(
                 new GameAppDto(gameApp, draft),
-                toPlace(draft),
+                place,
                 List.copyOf(draft.getAllowedHosts()),
                 draft.getSavedAt(),
-                ServerScript.checkSyntax(draft.getScript())
+                ServerScript.checkSyntax(place.script, place.modules)
         );
     }
 
@@ -196,16 +201,42 @@ public class GameAppService {
         Place place = new Place();
         place.dimension = version.getDimension();
         place.script = version.getScript();
+        place.modules = readModules(version);
         place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
         });
         return place;
     }
 
+    private List<ScriptModule> readModules(GameVersion version) {
+        if (version.getModulesJson() == null) return new ArrayList<>();
+        return objectMapper.readValue(version.getModulesJson(), new TypeReference<ArrayList<ScriptModule>>() {
+        });
+    }
+
     private static void checkLimits(Place place) {
         if (place.parts != null && place.parts.size() > Place.MAX_PARTS)
             throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
-        if (place.script != null && place.script.length() > Place.MAX_SCRIPT_CHARS)
-            throw new ServiceException("400-1", "스크립트는 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
+
+        List<ScriptModule> modules = place.modules == null ? List.of() : place.modules;
+        if (modules.size() > Place.MAX_MODULES)
+            throw new ServiceException("400-1", "모듈은 %d개까지 만들 수 있습니다.".formatted(Place.MAX_MODULES));
+        checkModuleNames(modules);
+
+        long chars = place.script == null ? 0 : place.script.length();
+        for (ScriptModule module : modules) chars += module.code().length();
+        if (chars > Place.MAX_SCRIPT_CHARS)
+            throw new ServiceException("400-1", "스크립트는 모듈까지 합쳐 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
+    }
+
+    private static void checkModuleNames(List<ScriptModule> modules) {
+        Set<String> names = new HashSet<>();
+        for (ScriptModule module : modules) {
+            if (module == null || !module.hasValidName())
+                throw new ServiceException("400-1", "모듈 이름은 글자, 숫자, _, - 로 40자까지 쓸 수 있습니다. server와 runtime은 쓸 수 없습니다.");
+            // 대소문자만 다른 이름은 잘못 부르기 쉬워서 같은 이름으로 본다
+            if (!names.add(module.name().toLowerCase(Locale.ROOT)))
+                throw new ServiceException("400-1", "같은 이름의 모듈이 있습니다: " + module.name());
+        }
     }
 
     /** 주소를 붙여 넣어도 도메인만 남긴다. 도메인이 아니면 조용히 버리지 않고 400-1로 알린다. */

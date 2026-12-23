@@ -67,29 +67,34 @@ public class GameVersion {
     @Column(nullable = false)
     private String script;
 
+    /** 스크립트 모듈 목록(JSON 배열). 모듈 기능이 생기기 전에 저장한 게임은 null */
+    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
+    private String modulesJson;
+
     @Column(nullable = false)
     private LocalDateTime savedAt;
 
     public GameVersion(GameApp gameApp, int version, String title, String description, List<String> allowedHosts,
-                       String dimension, String placeJson, String script) {
+                       String dimension, String placeJson, String script, String modulesJson) {
         this.gameApp = gameApp;
         this.version = version;
-        write(title, description, allowedHosts, dimension, placeJson, script);
+        write(title, description, allowedHosts, dimension, placeJson, script, modulesJson);
     }
 
     public void overwriteDraft(String title, String description, List<String> allowedHosts,
-                               String dimension, String placeJson, String script) {
+                               String dimension, String placeJson, String script, String modulesJson) {
         if (version != DRAFT) throw new IllegalStateException("발행본은 바꿀 수 없습니다.");
-        write(title, description, allowedHosts, dimension, placeJson, script);
+        write(title, description, allowedHosts, dimension, placeJson, script, modulesJson);
     }
 
     /** 초안을 그대로 복사해 발행본을 만든다. */
     public GameVersion copyAs(int newVersion) {
-        return new GameVersion(gameApp, newVersion, title, description, allowedHosts, dimension, placeJson, script);
+        return new GameVersion(gameApp, newVersion, title, description, allowedHosts, dimension, placeJson, script,
+                modulesJson);
     }
 
     private void write(String title, String description, List<String> allowedHosts,
-                       String dimension, String placeJson, String script) {
+                       String dimension, String placeJson, String script, String modulesJson) {
         this.title = title;
         this.description = description;
         this.allowedHosts.clear();
@@ -97,6 +102,7 @@ public class GameVersion {
         this.dimension = dimension;
         this.placeJson = placeJson;
         this.script = script;
+        this.modulesJson = modulesJson;
         this.savedAt = LocalDateTime.now();
     }
 }

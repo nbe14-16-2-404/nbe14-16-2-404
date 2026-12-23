@@ -72,9 +72,7 @@
       <div class="tree-label">Workspace</div>
       <ul id="tree"></ul>
       <div class="tree-label">ServerScriptService</div>
-      <ul>
-        <li id="tree-script" class="tree-item script">📜 server.js</li>
-      </ul>
+      <ul id="script-tree"></ul>
     </aside>
 
     <main id="viewport">
@@ -201,7 +199,17 @@
     <section class="script-panel">
       <div id="script-resize" title="끌어서 높이 조절"></div>
       <div class="script-head">
-        <span class="script-name">📜 server.js — 서버에서 실행</span>
+        <select id="script-file" title="스크립트 파일 고르기"></select>
+        <button
+          id="module-add"
+          class="btn small"
+          title="server.js 에서 require 로 불러다 쓰는 코드를 따로 만듭니다"
+        >
+          ＋ 모듈
+        </button>
+        <button id="module-rename" class="btn small" hidden>이름 바꾸기</button>
+        <button id="module-delete" class="btn small" hidden>모듈 삭제</button>
+        <span id="script-kind" class="script-name"></span>
         <span id="script-error" class="error"></span>
         <button id="font-down" class="btn small" title="글자 작게">가−</button>
         <button id="font-up" class="btn small" title="글자 크게">가＋</button>
@@ -244,6 +252,8 @@ market.hasProduct('상품코드')       // 등록한 상품인지 (새 상품은
 market.prompt(player, '상품코드')  // 구매 확인 창 띄우기
 players.onPurchase((player, code) => { })
 player.owns('상품코드')            // 예전에 산 것도 true
+
+const shop = require('shop')       // 모듈 shop.js 가 return 한 값. 처음 부를 때 한 번만 실행
 
 broadcast('모두에게')
 after(초, fn)   every(초, fn)   // 취소 함수 반환

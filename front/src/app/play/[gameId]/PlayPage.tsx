@@ -17,6 +17,7 @@ import { PurchaseDialog } from "@/domain/play/components/PurchaseDialog";
 import { hudReducer, initialHud } from "@/domain/play/hudState";
 import type { PlaySession } from "@/domain/play/playSession";
 import { editorUrl } from "@/domain/studio/api";
+import { loginUrl } from "@/global/auth/nextPath";
 
 const HUD_BUTTON =
   "rounded border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-100";
@@ -31,6 +32,11 @@ export default function PlayPage() {
   const draft = searchParams.get("draft") === "1";
   // 같이 하기: 친구가 있는 방 (친구 화면에서 넘어옴)
   const roomId = searchParams.get("room");
+  // 로그인한 뒤 이 화면으로 돌아오게 지금 주소를 넘긴다. 공유받은 링크로 들어온 사람이 로그인하고 바로 플레이하게 한다.
+  const query = searchParams.toString();
+  const loginHref = loginUrl(
+    `/play/${params.gameId}${query ? `?${query}` : ""}`,
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<PlaySession | null>(null);
@@ -209,7 +215,7 @@ export default function PlayPage() {
           </p>
           {hud.needsLogin && (
             <Link
-              href="/members/login"
+              href={loginHref}
               className={`${HUD_BUTTON} pointer-events-auto text-black`}
             >
               로그인
