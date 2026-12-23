@@ -96,6 +96,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 상품 구매
+         * @description Idempotency-Key 헤더에 구매 시도마다 새로 만든 값(UUID)을 보낸다. 재전송할 때는 같은 값을 보내면 한 번만 처리한다. 잔액이 부족하면 400-8, 없는 상품이거나 공개되지 않은 게임의 상품이면 404-1, 자기 게임의 상품이면 403-6, 다른 상품에 쓴 키면 409-9, 이미 가진 상품이면 409-10
+         */
+        post: operations["purchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members": {
         parameters: {
             query?: never;
@@ -981,6 +1001,23 @@ export interface components {
             meaning: string;
             partOfSpeech: string;
         };
+        PurchaseReqBody: {
+            /** Format: int64 */
+            productId: number;
+        };
+        PurchaseDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            productId: number;
+            /** Format: int64 */
+            price: number;
+        };
+        RsDataPurchaseDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PurchaseDto"];
+        };
         MemberJoinReqBody: {
             username: string;
             password: string;
@@ -1102,7 +1139,7 @@ export interface components {
         };
         WalletDto: {
             /** @enum {string} */
-            ownerType: "MEMBER" | "PLATFORM";
+            ownerType: "MEMBER" | "EARNING" | "PLATFORM";
             /** Format: int64 */
             ownerId: number;
             /** Format: int64 */
@@ -1541,6 +1578,41 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataVocabularyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    purchase: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPurchaseDto"];
                 };
             };
             /** @description Bad Request */
