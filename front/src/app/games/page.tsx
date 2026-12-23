@@ -18,7 +18,7 @@ const DIFFICULTIES: {
   {
     value: "EASY",
     label: "쉬움",
-    description: "봇이 짧고 쉬운 단어를 먼저 골라요.",
+    description: "봇이 쉬운 단어만 내고, 가끔 단어를 못 이어요.",
   },
   {
     value: "HARD",

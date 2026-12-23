@@ -40,7 +40,7 @@ public record DictionaryEntry(
     // 뜻을 풀지 않고 다른 단어를 가리키기만 하는 뜻풀이. 예: "‘가위’의 방언(경상).", "‘설거지’의 잘못.", "→ 설거지."
     private static final Pattern REFERENCE = Pattern.compile("^(?:→|[‘'][^’']+[’']의 (?:방언|북한어|옛말|잘못))");
 
-    // 범주와 전문 분야를 모르는 항목 (가짜 사전, 범주를 저장하기 전의 단어)
+    // 범주와 전문 분야를 모르는 항목 (범주를 저장하기 전의 단어)
     public DictionaryEntry(String dictionaryCode, String name, String meaning, String partOfSpeech) {
         this(dictionaryCode, name, meaning, partOfSpeech, null, null);
     }

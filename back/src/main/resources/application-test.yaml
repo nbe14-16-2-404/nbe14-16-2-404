@@ -5,6 +5,9 @@ spring:
     password:
     driver-class-name: org.h2.Driver
 custom:
+  bot:
+    # 봇이 무작위로 포기하면 테스트가 가끔 실패하므로 끈다. 포기를 검사하는 테스트만 따로 켠다.
+    easyGiveUpProbability: 0
   dictionary:
     # 테스트는 실제 사전 서버를 부르지 않는다. 개발자 PC의 .env에 키가 있어도 가짜 사전을 쓰도록 비운다.
     # (하루 호출 한도를 쓰지 않고, 네트워크가 없어도 테스트가 통과한다)

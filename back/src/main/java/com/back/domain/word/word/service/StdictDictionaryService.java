@@ -186,7 +186,7 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
                 // (범주를 모르면 쉬움 난이도의 봇이 쉬운 단어를 가려낼 수 없다)
                 // 채워지는 것은 이번에 받은 두 쪽에 든 단어뿐이다. 예전에 다른 쪽에서 받은 단어와 사용자가 낸 단어는
                 // 범주가 빈 채로 남고, 한 번 받은 글자는 서버를 다시 띄울 때까지 다시 받지 않는다.
-                // 그래서 쉬움 후보가 DB에 쌓인 단어보다 적을 수 있다. (쉬운 후보가 없으면 봇은 전체 후보에서 고른다)
+                // 그래서 쉬움 후보가 DB에 쌓인 단어보다 적을 수 있다. (쉬운 후보가 없으면 쉬움 봇이 진다)
                 && wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < ENOUGH_CANDIDATES) {
             // LinkedHashMap은 넣은 순서를 지킨다. 요청 주소의 파라미터 순서가 매번 같아야 로그와 테스트에서 알아보기 쉽다.
             Map<String, Object> params = new LinkedHashMap<>();
