@@ -7,6 +7,8 @@ import { useState } from "react";
 
 import SocialLoginLinks from "@/global/auth/components/SocialLoginLinks";
 import withLogout from "@/global/auth/hoc/withLogout";
+import { loginUrl } from "@/global/auth/nextPath";
+import { useNextPath } from "@/global/auth/useNextPath";
 import client from "@/global/backend/client";
 
 // 백엔드(MemberJoinReqBody)와 같은 규칙: 아이디·비밀번호·닉네임 모두 2~30자
@@ -22,6 +24,8 @@ const INPUT_CLASS = "rounded border border-gray-300 p-3";
 // 회원가입 화면. 가입에 성공하면 로그인 화면으로 보낸다. (가입만으로는 로그인되지 않는다)
 export default withLogout(function Page() {
   const router = useRouter();
+  // 로그인 화면에서 넘겨받은 "로그인한 뒤 돌아갈 곳". 가입한 뒤 로그인 화면으로 다시 넘긴다.
+  const next = useNextPath();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
@@ -92,7 +96,7 @@ export default withLogout(function Page() {
         }
 
         alert(`${res.data.msg}\n로그인해 주세요.`);
-        router.replace("/members/login");
+        router.replace(loginUrl(next));
       })
       .catch(() => {
         // 서버가 꺼져 있거나 네트워크 오류일 때 버튼이 계속 잠기지 않게 푼다.
@@ -154,7 +158,7 @@ export default withLogout(function Page() {
 
       <p className="text-center text-sm text-gray-500">
         이미 계정이 있나요?{" "}
-        <Link href="/members/login" className="underline">
+        <Link href={loginUrl(next)} className="underline">
           로그인
         </Link>
       </p>
@@ -165,7 +169,7 @@ export default withLogout(function Page() {
         <span className="h-px flex-1 bg-gray-300" />
       </div>
 
-      <SocialLoginLinks />
+      <SocialLoginLinks next={next} />
 
       <Link
         href="/"

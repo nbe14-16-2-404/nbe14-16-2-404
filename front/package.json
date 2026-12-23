@@ -8,6 +8,7 @@
     "studio-libs": "node scripts/copy-studio-libs.mjs",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test \"tests/**/*.test.mjs\"",
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
     "tsc": "next typegen && tsc --noEmit",

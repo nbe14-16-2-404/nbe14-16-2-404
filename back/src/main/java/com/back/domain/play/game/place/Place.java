@@ -12,13 +12,17 @@ import java.util.UUID;
  */
 public class Place {
     public static final int MAX_PARTS = 2000;
+    /** server.js 와 모듈을 모두 합친 글자 수 */
     public static final int MAX_SCRIPT_CHARS = 100_000;
+    public static final int MAX_MODULES = 50;
 
     /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
     public String dimension = "3d";
     public List<Part> parts = new ArrayList<>();
     /** 서버에서 GraalJS로 실행되는 스크립트(server.js) */
     public String script = "";
+    /** server.js 가 require 로 불러다 쓰는 모듈. 없으면 빈 목록 */
+    public List<ScriptModule> modules = new ArrayList<>();
 
     /** 새 게임의 시작 맵: 바닥판 + 스폰 지점 + 인사하는 스크립트 (로블록스의 Baseplate 템플릿) */
     public static Place template(String dimension) {
@@ -56,6 +60,7 @@ public class Place {
     public void normalize() {
         if (!"2d".equals(dimension)) dimension = "3d";
         if (script == null) script = "";
+        modules = modules == null ? new ArrayList<>() : new ArrayList<>(modules);
         parts = parts == null ? new ArrayList<>() : new ArrayList<>(parts);
         parts.removeIf(part -> part == null);
 

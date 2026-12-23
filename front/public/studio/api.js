@@ -45,3 +45,5 @@ export const putSecret = (name, value) =>
   call("PUT", `/secrets/${encodeURIComponent(name)}`, { value });
 export const deleteSecret = (name) =>
   call("DELETE", `/secrets/${encodeURIComponent(name)}`);
+export const getScriptErrors = () => call("GET", "/script-errors");
+export const clearScriptErrors = () => call("DELETE", "/script-errors");

@@ -1,9 +1,10 @@
 // 회원 스크립트보다 먼저 실행되는 "플랫폼 런타임".
 //
 // 하는 일
-//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, market, broadcast, print)를 전역에 만든다.
+//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, market, require, broadcast, print)를 전역에 만든다.
 //  2. Java 쪽 host(HostApi)는 이 함수의 클로저 안에만 두어서 회원 코드가 직접 못 만지게 한다.
-//  3. 마지막에 dispatch(type, json) 함수를 돌려준다. Java(Room)는 게임 중 일이 생기면 이 함수를 부른다.
+//  3. 마지막에 { dispatch, defineModule, apiNames } 를 돌려준다. Java(Room)는 게임 중 일이 생기면 dispatch(type, json) 를 부르고,
+//     defineModule(이름, 함수) 는 server.js 를 실행하기 전에 모듈을 등록할 때만 쓴다. apiNames 는 회원 코드가 같은 이름을 선언했는지 검사할 때 쓴다.
 //
 // 로블록스와 비교
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
@@ -15,6 +16,7 @@
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
 //  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
+//  - require('shop')              ≈ require(script.Parent.shop) (ModuleScript)
 //  - await http.fetch(url, opts)   ≈ HttpService:RequestAsync (게임 설정에서 허용한 도메인만)
 (function (host, partsJson) {
   'use strict';
@@ -98,8 +100,11 @@
 
   const describe = (e) => {
     if (e instanceof Error) {
-      const m = /server\.js:(\d+)/.exec(String(e.stack || ''));
-      return e.name + ': ' + e.message + (m ? ' (server.js:' + m[1] + ')' : '');
+      // 가장 안쪽부터 보면서, 플랫폼 코드가 아닌 첫 줄을 찾는다
+      const frame = String(e.stack || '').split('\n')
+        .map((line) => /^\s+at .*?([^\s(]+\.js):(\d+)/.exec(line))
+        .find((m) => m && m[1] !== 'runtime.js');
+      return e.name + ': ' + e.message + (frame ? ' (' + frame[1] + ':' + frame[2] + ')' : '');
     }
     return String(e);
   };
@@ -350,6 +355,39 @@
     chosung(word) { return host.chosung(checkWord(word, '단어')); },
   });
 
+  // ---------- 모듈 ----------
+  const modules = new Map(); // 이름 -> { run, state, value }
+  const loading = []; // 지금 불러오는 중인 모듈 이름. 서로 물고 물리는지 알아낸다
+  /** 모듈을 처음 부를 때 한 번만 실행하고, return 한 값을 돌려준다. 'shop', './shop', 'shop.js' 모두 된다 */
+  const require = (name) => {
+    if (typeof name !== 'string') throw new TypeError('require 에는 모듈 이름을 문자열로 넘겨야 합니다');
+    const key = name.replace(/^\.\//, '').replace(/\.js$/, '').normalize('NFC');
+    const module = modules.get(key);
+    if (!module) throw new Error('없는 모듈입니다: ' + name);
+    if (module.state === 'done') return module.value;
+    if (module.state === 'loading')
+      throw new Error('모듈이 서로를 불러오고 있습니다: ' + [...loading.slice(loading.indexOf(key)), key].join(' → '));
+    // 다시 실행하면 이벤트 핸들러가 두 번 등록될 수 있다
+    if (module.state === 'failed') throw new Error('오류가 난 모듈입니다: ' + name);
+    module.state = 'loading';
+    loading.push(key);
+    try {
+      const { run } = module; // module.run() 으로 부르면 모듈 안에서 this 로 이 기록을 고칠 수 있다
+      module.value = run();
+      module.state = 'done';
+    } catch (e) {
+      // Node.js 방식(module.exports = ...)으로 쓴 경우
+      if (e instanceof ReferenceError && /^(module|exports) is not defined$/.test(e.message))
+        e.message += '. 다른 파일에서 쓸 값은 return 으로 돌려주세요';
+      throw e;
+    } finally {
+      loading.pop();
+      if (module.state !== 'done') module.state = 'failed';
+    }
+    return module.value;
+  };
+  const defineModule = (name, run) => { modules.set(name, { run, state: 'new', value: undefined }); };
+
   // ---------- 전역에 공개 ----------
   const api = {
     workspace,
@@ -358,6 +396,7 @@
     http,
     korean,
     market,
+    require,
     after: (sec, fn) => schedule(sec, fn, false),
     every: (sec, fn) => schedule(sec, fn, true),
     broadcast: (text) => host.broadcast(String(text)),
@@ -369,7 +408,7 @@
   globalThis.console = Object.freeze({ log: api.print, warn: api.print, error: api.print });
 
   // ---------- Java(Room) -> 스크립트 이벤트 ----------
-  return function dispatch(type, json) {
+  const dispatch = (type, json) => {
     const e = parse(json);
     switch (type) {
       case 'join': {
@@ -445,4 +484,5 @@
       }
     }
   };
+  return Object.freeze({ dispatch, defineModule, apiNames: Object.keys(api).join() });
 })

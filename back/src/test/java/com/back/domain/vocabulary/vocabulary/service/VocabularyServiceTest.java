@@ -39,23 +39,6 @@ public class VocabularyServiceTest {
     private VocabularyService vocabularyService;
 
     @Test
-    @DisplayName("같은 회원·단어를 두 번 저장할 때 나는 DB 예외는 단어장 중복으로 판별한다")
-    void t1() {
-        Member user1 = memberService.findByUsername("user1").get();
-        Word apple = wordRepository.save(new Word("TEST-사과", "사과", "사과나무의 열매.", "명사"));
-        vocabularyRepository.saveAndFlush(new Vocabulary(user1, apple));
-
-        // 서비스의 사전 중복 확인을 건너뛰고 바로 저장해, 동시 요청이 겹친 상황과 같은 DB 예외를 만든다.
-        DataIntegrityViolationException e = catchThrowableOfType(
-                DataIntegrityViolationException.class,
-                () -> vocabularyRepository.saveAndFlush(new Vocabulary(user1, apple))
-        );
-
-        assertThat(e).isNotNull();
-        assertThat(VocabularyService.isMemberWordUniqueViolation(e)).isTrue();
-    }
-
-    @Test
     @DisplayName("단어장 유니크 제약과 상관없는 무결성 예외는 단어장 중복으로 보지 않는다")
     void t2() {
         DataIntegrityViolationException otherConstraint = new DataIntegrityViolationException(

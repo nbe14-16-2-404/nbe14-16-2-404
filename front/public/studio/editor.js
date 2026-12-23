@@ -10,8 +10,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 import * as api from "./api.js";
-import { focusCode, mountCodeEditor } from "./code-editor.js";
+import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
+import { MapHistory } from "./history.js";
+import { mountScriptErrors } from "./script-errors.js";
+import { getScripts, openScripts } from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,13 +43,14 @@ const { game, place, allowedHosts } = loaded.data;
 dimension = place.dimension;
 $("title").value = game.title;
 $("description").value = game.description || "";
-$("script").value = place.script || "";
+openScripts(place, markDirty);
 mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
 $("dimension").value = dimension;
 document.title = game.title + " - 에디터";
 
 view = new SceneView($("viewport"), { dimension, background: "#cfd8e3" });
 for (const p of place.parts) upsert(p);
+const mapHistory = new MapHistory(dimension, view.parts.values());
 setupControls();
 renderTree();
 setStatus(
@@ -55,6 +59,7 @@ setStatus(
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);
+if (game.publishedVersion > 0) mountScriptErrors(game.publishedVersion);
 
 (function loop() {
   orbit.update();
@@ -110,6 +115,7 @@ function setupControls() {
   gizmo.showZ = !is2d;
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
+    if (!e.value) recordEdit(); // 끄는 동안이 아니라 손을 뗄 때 한 번만 기록한다
   });
   gizmo.addEventListener("objectChange", onGizmoChange);
   view.scene.add(gizmo.getHelper());
@@ -219,6 +225,14 @@ form.addEventListener("input", () => {
   upsert(p);
   renderTree();
   markDirty();
+  $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게
+});
+// 글자를 칠 때마다가 아니라 칸을 벗어나거나 값을 정했을 때 한 번만 기록한다
+form.addEventListener("change", (e) => {
+  // 숫자 칸은 화살표 키 한 번마다 change 가 온다. 이어서 바꾸면 한 단계로 묶는다
+  recordEdit(
+    e.target.type === "number" ? `${selected}.${e.target.name}` : null,
+  );
 });
 form.addEventListener("submit", (e) => e.preventDefault());
 
@@ -241,6 +255,7 @@ function addPart(kind) {
   upsert(part);
   select(part.id);
   markDirty();
+  recordEdit();
 }
 
 function duplicate() {
@@ -252,6 +267,7 @@ function duplicate() {
   upsert(copy);
   select(copy.id);
   markDirty();
+  recordEdit();
 }
 
 function remove() {
@@ -259,6 +275,55 @@ function remove() {
   view.removePart(selected);
   select(null);
   markDirty();
+  recordEdit();
+}
+
+// ---------------------------------------------------------------- 되돌리기 / 다시 실행 (맵만. 스크립트는 코드 편집기가 따로 한다)
+function recordEdit(mergeKey = null) {
+  mapHistory.record(dimension, view.parts.values(), mergeKey);
+  updateHistoryButtons();
+}
+
+function updateHistoryButtons() {
+  $("undo").disabled = !mapHistory.canUndo;
+  $("redo").disabled = !mapHistory.canRedo;
+}
+
+/** 코드를 크게 보는 동안에는 맵이 가려져 있어, 되돌려도 무엇이 바뀌었는지 알 수 없다 */
+function canMoveHistory() {
+  return !gizmo.dragging && !document.body.classList.contains("max-script");
+}
+
+function undo() {
+  if (!canMoveHistory()) return;
+  recordEdit(); // 속성 칸에서 고치던 것이 남아 있으면 그것부터 되돌린다
+  restore(mapHistory.undo());
+}
+
+function redo() {
+  if (!canMoveHistory()) return;
+  recordEdit();
+  restore(mapHistory.redo());
+}
+
+function restore(step) {
+  if (!step) return;
+  for (const id of step.removed) view.removePart(id);
+  for (const part of step.changed) upsert(part);
+  // 지웠다 살아난 블록은 맨 뒤에 붙으므로 원래 순서로 다시 놓는다
+  const parts = step.ids.map((id) => view.parts.get(id));
+  view.parts.clear();
+  for (const part of parts) view.parts.set(part.id, part);
+  if (step.dimension !== dimension) {
+    dimension = $("dimension").value = step.dimension;
+    view.setDimension(dimension);
+    setupControls();
+  }
+  // 무엇이 바뀌었는지 보이게 그 블록을 선택한다
+  if (step.changed.length === 1) select(step.changed[0].id);
+  else select(view.parts.has(selected) ? selected : null);
+  markDirty();
+  updateHistoryButtons();
 }
 
 function setMode(mode) {
@@ -272,9 +337,10 @@ $("add-part").onclick = () => addPart("Part");
 $("add-spawn").onclick = () => addPart("Spawn");
 $("dup").onclick = duplicate;
 $("del").onclick = remove;
+$("undo").onclick = undo;
+$("redo").onclick = redo;
 $("mode-move").onclick = () => setMode("translate");
 $("mode-scale").onclick = () => setMode("scale");
-$("tree-script").onclick = focusCode;
 
 $("dimension").onchange = (e) => {
   const next = e.target.value;
@@ -282,7 +348,7 @@ $("dimension").onchange = (e) => {
     next === "2d" &&
     !confirm(
       "2D 모드로 바꾸면 모든 블록이 z=0 평면으로 옮겨집니다.\n" +
-        "3D로 다시 바꿔도 원래 z 위치는 돌아오지 않습니다. (저장하기 전이면 새로고침해서 마지막 저장 상태로 되돌릴 수 있어요)\n" +
+        "3D로 다시 바꿔도 원래 z 위치는 돌아오지 않습니다. (이 화면을 벗어나기 전에는 되돌리기로 돌아올 수 있어요)\n" +
         "계속할까요?",
     )
   ) {
@@ -299,9 +365,10 @@ $("dimension").onchange = (e) => {
   setupControls();
   if (selected) fillProps(view.parts.get(selected));
   markDirty();
+  recordEdit();
 };
 
-for (const id of ["title", "description", "script", "hosts"])
+for (const id of ["title", "description", "hosts"])
   $(id).addEventListener("input", markDirty);
 
 // ---------------------------------------------------------------- 게임 설정: 허용 도메인 + 비밀키
@@ -357,8 +424,31 @@ $("script").addEventListener("keydown", (e) => {
   const ta = e.target;
   const s = ta.selectionStart;
   ta.setRangeText("  ", s, ta.selectionEnd, "end");
-  markDirty();
+  ta.dispatchEvent(new Event("input"));
 });
+
+/**
+ * 글자를 치는 칸인지. 여기서는 브라우저나 코드 편집기의 글자 되돌리기를 그대로 둔다.
+ * 숫자 칸은 뺀다. 화살표 키로 바꾼 값은 브라우저가 되돌려 주지 않아서 맵 되돌리기를 쓴다
+ */
+function isTextField(el) {
+  return (
+    el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" &&
+      !["checkbox", "color", "number"].includes(el.type)) ||
+    !!el.closest(".script-body")
+  );
+}
+
+/** 맵 되돌리기 단축키면 실행할 함수. 한글 입력 상태에서는 key 가 'ㅋ' 일 수 있어 자판 위치로도 본다 */
+function historyShortcut(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  const key = /^[a-z]$/i.test(e.key)
+    ? e.key.toLowerCase()
+    : { KeyZ: "z", KeyY: "y" }[e.code];
+  if (key === "z") return e.shiftKey ? redo : undo;
+  return key === "y" && e.ctrlKey ? redo : null;
+}
 
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(
@@ -369,12 +459,18 @@ addEventListener("keydown", (e) => {
     save();
     return;
   }
+  const run = historyShortcut(e);
+  if (run && !isTextField(document.activeElement)) {
+    e.preventDefault();
+    run();
+    return;
+  }
   if (typing) return;
   if ((e.ctrlKey || e.metaKey) && e.key === "d") {
     e.preventDefault();
     duplicate();
   } else if (e.key === "Delete" || e.key === "Backspace") {
-    // 되돌리기가 없으니, 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
+    // 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
     if (document.activeElement === document.body) remove();
   } else if (e.key === "1") setMode("translate");
   else if (e.key === "2") setMode("scale");
@@ -416,7 +512,7 @@ async function save() {
     place: {
       dimension,
       parts: [...view.parts.values()],
-      script: $("script").value,
+      ...getScripts(),
     },
     allowedHosts: $("hosts")
       .value.split("\n")
@@ -479,4 +575,5 @@ async function saveAndPublish() {
       (dirty ? " (이후 고친 내용은 저장 안 됨)" : ""),
     "ok",
   );
+  mountScriptErrors(r.data.publishedVersion);
 }

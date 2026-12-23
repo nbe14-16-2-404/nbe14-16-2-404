@@ -13,6 +13,55 @@ import {
 } from "@/domain/gameApp/api";
 import { playUrl } from "@/domain/play/api";
 
+// 플레이 링크 복사. 받은 사람이 링크를 열면 바로 그 게임의 플레이 화면으로 간다.
+function ShareLinkButton({ gameId }: { gameId: number }) {
+  // "copied": 복사함, "manual": 복사하지 못해서 링크를 직접 보여 줌
+  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const [link, setLink] = useState("");
+
+  const copy = async () => {
+    // 지금 보고 있는 사이트 주소로 만든다. 로컬·미리보기·운영 어디서든 그곳의 링크가 된다.
+    const url = window.location.origin + playUrl(gameId);
+    setLink(url);
+
+    try {
+      // 클립보드는 https(또는 localhost)에서만 쓸 수 있고, 브라우저가 막을 수도 있다.
+      await navigator.clipboard.writeText(url);
+      setState("copied");
+    } catch {
+      setState("manual");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={copy}
+        className="rounded border border-gray-700 p-3 text-center hover:bg-gray-100"
+      >
+        링크 복사
+      </button>
+
+      <p role="status" className="text-center text-sm text-gray-500">
+        {state === "copied" && "플레이 링크를 복사했어요."}
+        {state === "manual" &&
+          "복사하지 못했어요. 아래 링크를 직접 복사해 주세요."}
+      </p>
+
+      {state === "manual" && (
+        <input
+          readOnly
+          value={link}
+          aria-label="플레이 링크"
+          onFocus={(e) => e.currentTarget.select()}
+          className="rounded border border-gray-300 p-2 text-sm"
+        />
+      )}
+    </div>
+  );
+}
+
 // 주소의 게임 번호. 숫자가 아니면(예: /game-apps/abc) null
 const toGameId = (raw: string | string[] | undefined) => {
   const id = Number(raw);
@@ -100,6 +149,8 @@ export default function GameAppPage() {
           >
             플레이
           </Link>
+
+          <ShareLinkButton gameId={game.id} />
         </>
       )}
     </div>
