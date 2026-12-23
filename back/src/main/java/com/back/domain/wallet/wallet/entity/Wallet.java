@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import static lombok.AccessLevel.PROTECTED;
 
 /**
- * 어의코인 지갑. 회원 한 명(또는 플랫폼)당 하나다.
+ * 어의코인 지갑. 주인과 종류(WalletOwnerType)마다 하나다. 상품을 판 회원은 회원 지갑과 수익 지갑을 따로 가진다.
  * <p>
  * balance는 원장(LedgerEntry)의 합을 미리 계산해 둔 값이다. 잔액을 볼 때마다 원장 전체를 더하지 않으려고 둔다.
  * 그래서 balance는 원장 한 줄과 함께가 아니면 바꾸면 안 된다. 바꾸는 곳은 WalletService.post 하나뿐이다. (기획서 v2 4-3)
@@ -58,6 +58,11 @@ public class Wallet extends BaseEntity {
     /** 회원 지갑을 만든다. 잔액은 0에서 시작한다. */
     public static Wallet ofMember(long memberId) {
         return new Wallet(WalletOwnerType.MEMBER, memberId);
+    }
+
+    /** 제작자의 수익 지갑을 만든다. 잔액은 0에서 시작한다. */
+    public static Wallet ofEarning(long memberId) {
+        return new Wallet(WalletOwnerType.EARNING, memberId);
     }
 
     /** 플랫폼 지갑을 만든다. 잔액은 0에서 시작한다. */
