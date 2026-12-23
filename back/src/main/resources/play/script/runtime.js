@@ -372,7 +372,8 @@
     module.state = 'loading';
     loading.push(key);
     try {
-      module.value = module.run();
+      const { run } = module; // module.run() 으로 부르면 모듈 안에서 this 로 이 기록을 고칠 수 있다
+      module.value = run();
       module.state = 'done';
     } finally {
       loading.pop();

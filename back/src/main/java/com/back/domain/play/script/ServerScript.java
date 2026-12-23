@@ -6,6 +6,8 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -44,11 +46,14 @@ public final class ServerScript implements AutoCloseable {
 
     static final long STATEMENT_LIMIT = 1_000_000;
 
-    /** 문법 검사에만 쓴다. 코드를 실행하지 않으므로 함께 써도 된다 */
+    /** 문법 검사에만 쓴다. 회원 코드를 실행하지 않으므로 함께 써도 된다 */
     private static final Engine SYNTAX_ENGINE = newEngine();
 
     private static final String RUNTIME_NAME = "runtime.js";
     private static final Source RUNTIME = loadRuntime();
+    private static final String MODULE_HEAD = "(function () {";
+    /** 문법 오류 메시지 앞에 붙는 "shop.js:1:22 " */
+    private static final Pattern SYNTAX_ERROR_POSITION = Pattern.compile("^SyntaxError: \\S+\\.js:\\d+:\\d+ ");
 
     private final Engine engine;
     private final Context context;
@@ -128,7 +133,7 @@ public final class ServerScript implements AutoCloseable {
     }
 
     private static String describe(PolyglotException e) {
-        String msg = e.getMessage();
+        String msg = String.valueOf(e.getMessage());
         SourceSection loc = e.getSourceLocation();
         if (!isUserCode(loc)) {
             // 플랫폼 함수 안에서 난 오류면, 그 함수를 부른 회원 코드의 위치를 알려 준다
@@ -137,7 +142,21 @@ public final class ServerScript implements AutoCloseable {
                     .filter(ServerScript::isUserCode)
                     .findFirst().orElse(null);
         }
-        return loc == null ? msg : msg + " (" + loc.getSource().getName() + ":" + loc.getStartLine() + ")";
+        if (loc == null) return msg;
+
+        int line = loc.getStartLine();
+        Matcher syntaxError = SYNTAX_ERROR_POSITION.matcher(msg);
+        if (syntaxError.find()) {
+            // 뒤따르는 코드 조각에는 모듈을 감싼 코드가 섞여 있어 첫 줄만 쓴다
+            msg = "SyntaxError: " + msg.substring(syntaxError.end()).lines().findFirst().orElse("");
+            Source source = loc.getSource();
+            if (source.getCharacters().toString().startsWith(MODULE_HEAD) && line == source.getLineCount()) {
+                // 모듈을 감싼 마지막 줄까지 가서야 난 오류
+                msg = "SyntaxError: 괄호나 중괄호의 짝이 맞지 않습니다";
+                line--;
+            }
+        }
+        return msg + " (" + loc.getSource().getName() + ":" + line + ")";
     }
 
     private static boolean isUserCode(SourceSection loc) {
@@ -150,7 +169,7 @@ public final class ServerScript implements AutoCloseable {
 
     /** 모듈마다 변수가 따로 놀고 return 으로 값을 돌려줄 수 있게 함수로 감싼다. 줄 번호가 밀리지 않게 첫 줄에 붙인다 */
     private static Source toSource(ScriptModule module) {
-        return Source.newBuilder("js", "(function () {" + module.code() + "\n})", module.name() + ".js").buildLiteral();
+        return Source.newBuilder("js", MODULE_HEAD + module.code() + "\n})", module.name() + ".js").buildLiteral();
     }
 
     /** 저장·발행할 때 실행하지 않고 문법만 검사한다. @return 처음 찾은 오류 메시지, 없으면 null */
@@ -158,9 +177,27 @@ public final class ServerScript implements AutoCloseable {
         try (Context c = Context.newBuilder("js").engine(SYNTAX_ENGINE).sandbox(SandboxPolicy.CONSTRAINED).build()) {
             c.parse(toSource(code));
             for (ScriptModule module : modules) c.parse(toSource(module));
-            return null;
+            return checkNames(c, code);
         } catch (PolyglotException e) {
             return describe(e);
+        }
+    }
+
+    /**
+     * server.js 가 플랫폼 API 와 같은 이름을 맨 바깥에 선언했는지 본다. 문법은 맞지만 게임을 시작할 때 오류가 나서 한 줄도 실행되지 않는다.
+     *
+     * <p>JS 는 선언을 모두 확인한 다음 첫 줄부터 실행한다. 그래서 첫 줄에 throw 를 넣으면 회원 코드는 실행하지 않고 선언만 확인할 수 있다.
+     */
+    private static String checkNames(Context c, String code) {
+        c.eval(RUNTIME).execute(new HostApi(null), "[]");
+        try {
+            c.eval(toSource("throw null;" + code));
+            return null;
+        } catch (PolyglotException e) {
+            Value thrown = e.getGuestObject();
+            if (thrown != null && thrown.isNull()) return null; // 위에서 넣은 throw
+            // 이 오류는 위치가 늘 1줄로 나와서 줄 번호를 적지 않는다
+            return "플랫폼이 쓰는 이름은 변수나 함수 이름으로 쓸 수 없습니다. " + e.getMessage() + " (server.js)";
         }
     }
 

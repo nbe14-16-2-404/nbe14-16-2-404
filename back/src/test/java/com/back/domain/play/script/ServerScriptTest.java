@@ -682,6 +682,30 @@ class ServerScriptTest {
         assertThat(ServerScript.checkSyntax("", List.of(new ScriptModule("shop", "let a = 1;\nlet b = ;")))).contains("(shop.js:2)");
     }
 
+    @Test
+    void 모듈의_문법_오류에_감싼_코드가_보이지_않는다() {
+        assertThat(ServerScript.checkSyntax("", List.of(new ScriptModule("shop", "let a = ;"))))
+                .isEqualTo("SyntaxError: Expected an operand but found ; (shop.js:1)");
+        for (String code : List.of("function a() {\n  print(1);\nreturn { a };", "if (true) {\n}\nprint(1); }"))
+            assertThat(ServerScript.checkSyntax("", List.of(new ScriptModule("shop", code))))
+                    .isEqualTo("SyntaxError: 괄호나 중괄호의 짝이 맞지 않습니다 (shop.js:3)");
+    }
+
+    /** 게임을 시작해야 나는 오류라 미리 알려 주지 않으면 깨진 게임이 발행된다 */
+    @Test
+    void 플랫폼과_같은_이름을_선언했는지_실행하지_않고_검사한다() {
+        for (String code : List.of("const market = 1;", "let players;", "function print() {}", "class require {}"))
+            assertThat(ServerScript.checkSyntax("\n" + code, List.of())).as(code).contains("플랫폼이 쓰는 이름").contains(code.split("\\W")[1]).endsWith("(server.js)");
+
+        String fine = "'use strict'; { const market = 1; } var mine = 1; function hello(players) {} while (true) {}";
+        assertThat(ServerScript.checkSyntax(fine, List.of(new ScriptModule("shop", "const market = 1;")))).isNull();
+    }
+
+    @Test
+    void 모듈의_this로_플랫폼_내부_기록을_볼_수_없다() {
+        assertThat(run("require('shop');", new ScriptModule("shop", "print(this === globalThis);"))).containsExactly("log info true");
+    }
+
     /** server.js 와 모듈을 실행하고 남은 기록 */
     static List<String> run(String code, ScriptModule... modules) {
         Recorder r = new Recorder();

@@ -38,7 +38,8 @@ export function closeFile({ id }) {
 
 function showInEditor() {
   if (!opened.has(file.id)) {
-    const uri = monaco.Uri.parse(`file:///${file.id}.js`);
+    // 파일마다 폴더를 따로 두고 모듈 이름에 못 쓰는 ~ 를 쓴다. require('./이름')이 다른 파일의 이 주소와 맞으면 엉뚱한 밑줄이 쳐진다
+    const uri = monaco.Uri.parse(`file:///${file.id}/~.js`);
     const model = monaco.editor.createModel(file.code, "javascript", uri);
     model.updateOptions({ tabSize: 2 });
     opened.set(file.id, { model, viewState: null });
