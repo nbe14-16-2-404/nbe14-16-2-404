@@ -119,7 +119,7 @@ declare const http: {
   hasSecret(name: string): boolean;
 };
 
-/** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있다 */
+/** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있고, 플레이어는 같은 상품을 한 번만 살 수 있다 */
 declare const market: {
   /**
    * 플레이어에게 구매 확인 창을 띄운다. 사는 것은 플레이어가 직접 누른다.

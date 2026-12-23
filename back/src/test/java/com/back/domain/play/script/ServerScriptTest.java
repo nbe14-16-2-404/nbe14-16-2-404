@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -469,6 +471,31 @@ class ServerScriptTest {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
         }
         assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT");
+    }
+
+    @Test
+    void market_구매_창은_3초가_지나면_다시_띄울_수_있고_거절된_요청은_세지_않는다() {
+        Recorder r = new Recorder();
+        AtomicLong clock = new AtomicLong();
+        AtomicReference<String> rejection = new AtomicReference<>("창이 이미 열려 있습니다");
+        HostApi api = new HostApi(new Recorder() {
+            @Override
+            public String promptPurchase(String playerId, String code) {
+                return rejection.get() != null ? rejection.get() : r.promptPurchase(playerId, code);
+            }
+        }, clock::get);
+
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("창이 이미 열려 있습니다");
+        rejection.set(null);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull(); // 거절된 직후에도 바로 띄울 수 있다
+
+        clock.addAndGet(ofSeconds(3).toNanos() - 1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("구매 창을 너무 자주 띄웠습니다");
+        assertThat(api.promptPurchase("u2", "CHECKPOINT")).isNull(); // 다른 플레이어는 따로 센다
+
+        clock.addAndGet(1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull();
+        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT", "prompt u2 CHECKPOINT", "prompt u1 CHECKPOINT");
     }
 
     @Test

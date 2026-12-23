@@ -14,7 +14,7 @@
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
-//  - market.prompt(player, code)  ≈ MarketplaceService:PromptProductPurchase (사는 것은 사용자가 확인 창에서 직접)
+//  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
 //  - await http.fetch(url, opts)   ≈ HttpService:RequestAsync (게임 설정에서 허용한 도메인만)
 (function (host, partsJson) {
   'use strict';

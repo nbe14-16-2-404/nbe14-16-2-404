@@ -68,6 +68,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 **스크립트는 결제할 수 없다.** `market.prompt(player, 상품코드)`는 플랫폼의 구매 확인 창을 띄워 달라는 요청일 뿐입니다. 스크립트가 사용자 몰래 코인을 쓰지 못하게, 결제하는 API는 만들지 않았습니다.
 한 플레이어에게는 3초에 한 번만 창을 띄웁니다. 스크립트가 시계(`Date.now`)를 바꿔 피할 수 없게 Java(`HostApi`)에서 셉니다.
 흐름은 `market.prompt` → 확인 창 → 사용자가 누름 → 구매 API → 방에 알림 → `players.onPurchase`입니다. 확인 창과 구매 API는 아직 없습니다.
+상품은 한 번 사면 계속 가지는 이용권뿐입니다. 부활권처럼 여러 번 사는 소모성 상품은 팔 수 없습니다.
 구매 직후 나간 플레이어는 `onPurchase`를 못 받습니다. 그래서 효과는 `onPurchase`와 `onJoin`(`player.owns` 확인) 두 곳에서 줘야 합니다.
 
 ## 기획서와 다른 점
@@ -127,8 +128,8 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
 | `secrets.all(id)` | `gameSecretService.decryptAll(id)` (암호화 키가 없고 등록된 비밀키도 없으면 빈 Map) |
 | (없음) | `HostApi.Target.saveToVocabulary`에서 `playVocabularyService.save(게임 id, 회원 id 또는 게스트면 null, 단어, done)`. `done`이 준 값은 방 루프에서 `vocabulary` 이벤트로 전달 |
-| (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 게스트면 이유를 돌려준다 |
-| (없음) | 스크립트의 `join` 이벤트에 `owned`(가진 상품 코드 배열)를 넣고, 구매가 커밋된 뒤 `purchase` 이벤트(`playerId`, `code`)를 보낸다 |
+| (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 방을 열 때 읽어 둔 목록으로 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 게스트이거나 창이 이미 열려 있으면 이유를 돌려준다 |
+| (없음) | 스크립트의 `join` 이벤트에 `owned`(가진 상품 코드 배열)를 넣고, 구매가 커밋된 뒤 회원 번호로 알림을 받아 그 회원의 지금 접속 모두에 `purchase` 이벤트(`playerId`, `code`)를 보낸다. 플레이어 번호는 접속할 때마다 바뀌므로 창을 띄울 때의 번호로 보내지 않는다 |
 
 `loadPlace`는 권한을 확인하지 않습니다. 초안 방에 들어올 때는 방 서버가 주인인지 먼저 확인해야 합니다. 그래서 지금은 발행된 게임의 방만 열고, 초안 방은 로그인 확인이 생기는 웹소켓 입장권(WORD-88)에서 엽니다.
 
