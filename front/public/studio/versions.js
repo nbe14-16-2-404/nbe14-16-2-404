@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 
 /**
  * 발행한 게임일 때만 부른다. 새로 발행하면 다시 부른다.
- * @param current 지금 공개된 버전
+ * @param current 마지막으로 발행한 버전
  * @param load 불러온 버전 번호와 내용을 받아 편집 화면을 바꾸는 함수
  */
 export async function mountVersions(current, load) {
@@ -21,7 +21,7 @@ export async function mountVersions(current, load) {
         dateStyle: "short",
         timeStyle: "short",
       });
-      const label = `v${version}${version === current ? " (공개 중)" : ""} · ${time} · ${title}`;
+      const label = `v${version}${version === current ? " (최신)" : ""} · ${time} · ${title}`;
       return new Option(label, version);
     }),
   );
