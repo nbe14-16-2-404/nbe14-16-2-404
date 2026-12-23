@@ -61,7 +61,11 @@ export function PurchaseDialog({
         // 결과를 보기 전에 Esc로 닫지 못하게 한다.
         if (isBuying) e.preventDefault();
       }}
-      onClose={onClose}
+      onClose={() => {
+        // Esc를 연달아 누르면 브라우저가 위에서 막은 것을 무시하고 닫는다. 구매 중이면 다시 연다.
+        if (isBuying) dialogRef.current?.showModal();
+        else onClose();
+      }}
     >
       <h2 id="purchase-title" className="text-lg font-bold">
         이 상품을 살까요?
