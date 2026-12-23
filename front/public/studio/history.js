@@ -1,9 +1,10 @@
 // 맵 편집의 되돌리기·다시 실행. 화면(DOM)과 Three.js 를 모르는 순수한 기록 부분이라 editor.js 에서 떼어 놓았다.
 //
 // 편집 하나가 끝날 때마다 맵 전체의 모습을 남긴다. 바뀌지 않은 블록은 앞 기록의 문자열을 그대로 함께 쓰므로,
-// 블록이 많아도 기록 하나가 차지하는 메모리는 바뀐 블록만큼이다.
+// 블록이 많아도 기록마다 새로 드는 메모리가 적다.
 
 const MAX_STEPS = 100;
+const MERGE_MS = 1000; // 같은 칸을 이 시간 안에 이어서 바꾸면 한 단계로 묶는다
 
 // 문자열로 비교하므로, 나중에 채워진 속성도 늘 같은 자리에 오게 맨 앞에 둔다
 const DEFAULTS = { kind: "Part", transparency: 0, canCollide: true, text: "" };
@@ -41,6 +42,7 @@ export class MapHistory {
   constructor(dimension, parts) {
     this.steps = [takeSnapshot(dimension, parts)];
     this.index = 0;
+    this.lastMerge = null; // 마지막 기록의 { key, time }
   }
 
   get canUndo() {
@@ -51,11 +53,28 @@ export class MapHistory {
     return this.index < this.steps.length - 1;
   }
 
-  /** 지금 맵을 기록한다. 마지막 기록과 같으면 아무것도 하지 않는다. 새로 기록하면 다시 실행할 것은 사라진다 */
-  record(dimension, parts) {
+  /**
+   * 지금 맵을 기록한다. 마지막 기록과 같으면 아무것도 하지 않는다. 새로 기록하면 다시 실행할 것은 사라진다.
+   * @param {string|null} mergeKey 이어지는 편집을 묶을 이름. 화살표 키를 누르고 있을 때 단계가 가득 차 옛 기록이 밀려나지 않게 한다
+   */
+  record(dimension, parts, mergeKey = null) {
     const current = this.steps[this.index];
     const next = takeSnapshot(dimension, parts, current);
     if (isSame(current, next)) return;
+    const time = Date.now();
+    if (
+      mergeKey &&
+      this.lastMerge?.key === mergeKey &&
+      time - this.lastMerge.time < MERGE_MS
+    ) {
+      this.index--; // 마지막 단계를 새 모습으로 바꿔 넣는다
+      this.steps.length = this.index + 1;
+      if (isSame(this.steps[this.index], next)) {
+        this.lastMerge = null; // 올렸다가 다시 내려 처음 값이 됐다
+        return;
+      }
+    }
+    this.lastMerge = mergeKey && { key: mergeKey, time };
     this.steps.splice(this.index + 1, Infinity, next);
     if (this.steps.length > MAX_STEPS + 1) this.steps.shift();
     this.index = this.steps.length - 1;
@@ -74,6 +93,7 @@ export class MapHistory {
     const from = this.steps[this.index];
     const to = this.steps[index];
     this.index = index;
+    this.lastMerge = null;
     return {
       dimension: to.dimension,
       ids: [...to.parts.keys()],

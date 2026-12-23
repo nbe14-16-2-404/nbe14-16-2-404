@@ -225,7 +225,12 @@ form.addEventListener("input", () => {
   $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게
 });
 // 글자를 칠 때마다가 아니라 칸을 벗어나거나 값을 정했을 때 한 번만 기록한다
-form.addEventListener("change", recordEdit);
+form.addEventListener("change", (e) => {
+  // 숫자 칸은 화살표 키 한 번마다 change 가 온다. 이어서 바꾸면 한 단계로 묶는다
+  recordEdit(
+    e.target.type === "number" ? `${selected}.${e.target.name}` : null,
+  );
+});
 form.addEventListener("submit", (e) => e.preventDefault());
 
 // ---------------------------------------------------------------- 툴바
@@ -271,8 +276,8 @@ function remove() {
 }
 
 // ---------------------------------------------------------------- 되돌리기 / 다시 실행 (맵만. 스크립트는 코드 편집기가 따로 한다)
-function recordEdit() {
-  mapHistory.record(dimension, view.parts.values());
+function recordEdit(mergeKey = null) {
+  mapHistory.record(dimension, view.parts.values(), mergeKey);
   updateHistoryButtons();
 }
 
@@ -415,11 +420,15 @@ $("script").addEventListener("keydown", (e) => {
   markDirty();
 });
 
-/** 글자를 치는 칸인지. 여기서는 브라우저나 코드 편집기의 글자 되돌리기를 그대로 둔다 */
+/**
+ * 글자를 치는 칸인지. 여기서는 브라우저나 코드 편집기의 글자 되돌리기를 그대로 둔다.
+ * 숫자 칸은 뺀다. 화살표 키로 바꾼 값은 브라우저가 되돌려 주지 않아서 맵 되돌리기를 쓴다
+ */
 function isTextField(el) {
   return (
     el.tagName === "TEXTAREA" ||
-    (el.tagName === "INPUT" && !["checkbox", "color"].includes(el.type)) ||
+    (el.tagName === "INPUT" &&
+      !["checkbox", "color", "number"].includes(el.type)) ||
     !!el.closest(".script-body")
   );
 }
@@ -444,7 +453,9 @@ addEventListener("keydown", (e) => {
     return;
   }
   const run = historyShortcut(e);
-  if (run && !isTextField(document.activeElement)) {
+  // 코드를 크게 보는 동안에는 맵이 가려져 있어, 되돌려도 무엇이 바뀌었는지 알 수 없다
+  const mapHidden = document.body.classList.contains("max-script");
+  if (run && !mapHidden && !isTextField(document.activeElement)) {
     e.preventDefault();
     run();
     return;
