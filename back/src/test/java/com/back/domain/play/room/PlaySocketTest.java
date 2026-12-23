@@ -14,6 +14,7 @@ import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
 import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.repository.WordRepository;
+import com.back.global.exception.ServiceException;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -242,9 +243,15 @@ class PlaySocketTest {
         assertThatThrownBy(() -> gameAppDeleteService.delete(owner, id)).hasMessageContaining("409-7");
 
         a.session.close();
-        waitUntil(() -> !dataStoreService.isOpen(id));
-        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).hasSize(1);
-        gameAppDeleteService.delete(owner, id);
+        waitUntil(() -> dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT).size() == 1);
+        waitUntil(() -> { // 값이 저장된 뒤에도 방이 닫히는 중이면 잠깐 거절될 수 있다
+            try {
+                gameAppDeleteService.delete(owner, id);
+                return true;
+            } catch (ServiceException e) {
+                return false;
+            }
+        });
 
         assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).isEmpty();
         assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
@@ -261,7 +268,8 @@ class PlaySocketTest {
 
         assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
         assertThat(roomManager.roomCount()).isZero();
-        assertThat(dataStoreService.isOpen(id)).isFalse();
+        assertThat(calls("open", id)).isEqualTo(1);
+        assertThat(calls("close", id)).isEqualTo(1);
     }
 
     @Test

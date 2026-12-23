@@ -64,15 +64,24 @@ public class DataStoreService {
                 current.rooms() == 0 && current.store().isSaved() ? null : current);
     }
 
-    /** 열린 방이 있거나 아직 DB에 쓰지 못한 값이 남아 있는지. 이때 저장값을 지우면 나중에 다시 저장된다. */
-    public boolean isOpen(long gameAppId) {
-        return opened.keySet().stream().anyMatch(id -> id.gameAppId() == gameAppId);
-    }
-
-    /** 게임을 지울 때 저장값을 모두 지운다. 부르기 전에 {@link #isOpen}으로 열려 있지 않은지 확인한다. */
+    /**
+     * 게임을 지울 때 저장값을 모두 지운다. 마지막 저장에 실패해 메모리에만 남은 값도 버린다.
+     *
+     * @return 열린 방이 있으면 지우지 않고 false
+     */
     @Transactional
-    public void deleteAll(long gameAppId) {
+    public boolean deleteAll(long gameAppId) {
+        for (DataStoreScope scope : DataStoreScope.values()) {
+            StoreId id = new StoreId(gameAppId, scope);
+            Opened current = opened.get(id);
+            if (current == null) continue;
+            // 확인한 뒤 방이 열렸을 수 있어, 내리는 순간에 열린 방이 없는지 다시 본다.
+            if (opened.computeIfPresent(id, (key, latest) -> latest.rooms() == 0 ? null : latest) != null) return false;
+            // 닫으면서 저장하는 중일 수 있다. 끝나길 기다린 뒤 지워야 지운 값이 다시 저장되지 않는다.
+            current.store().discardUnsaved();
+        }
         repository.deleteAllByGameAppId(gameAppId);
+        return true;
     }
 
     /** 재배포로 서버가 내려갈 때 남은 변경을 저장한다. */

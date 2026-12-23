@@ -40,10 +40,9 @@ public class GameAppDeleteService {
         gameApp.checkDeletable();
         if (productRepository.existsByGameAppId(id))
             throw new ServiceException("409-7", "상품이 등록된 게임은 삭제할 수 없습니다.");
-        if (dataStoreService.isOpen(id))
+        if (!dataStoreService.deleteAll(id))
             throw new ServiceException("409-7", "테스트 플레이 중인 게임은 삭제할 수 없습니다. 플레이 창을 닫고 잠시 뒤 다시 시도해 주세요.");
 
-        dataStoreService.deleteAll(id);
         gameSecretRepository.deleteByGameAppId(id);
         gameVersionRepository.delete(gameVersionRepository.findByGameAppIdAndVersion(id, GameVersion.DRAFT).get());
         gameAppRepository.delete(gameApp);
