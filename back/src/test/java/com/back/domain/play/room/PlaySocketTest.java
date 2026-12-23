@@ -8,6 +8,7 @@ import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
@@ -81,6 +82,8 @@ class PlaySocketTest {
 
     @Autowired
     GameAppService gameAppService;
+    @Autowired
+    GameAppDeleteService gameAppDeleteService;
     @Autowired
     MemberService memberService;
     @Autowired
@@ -1016,12 +1019,12 @@ class PlaySocketTest {
         Client a = join(id, true, owner, "하준");
         a.next("init");
 
-        assertThatThrownBy(() -> gameAppService.delete(owner, id)).hasMessageContaining("409-7");
+        assertThatThrownBy(() -> gameAppDeleteService.delete(owner, id)).hasMessageContaining("409-7");
 
         a.session.close();
         waitUntil(() -> !dataStoreService.isOpen(id));
         assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).hasSize(1);
-        gameAppService.delete(owner, id);
+        gameAppDeleteService.delete(owner, id);
 
         assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT)).isEmpty();
         assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
@@ -1032,7 +1035,7 @@ class PlaySocketTest {
     void t43() throws Exception {
         long id = createGame(false);
         doAnswer(invocation -> {
-            gameAppService.delete(owner, id); // 맵까지 읽은 뒤, 저장소를 열기 직전에 지워진다
+            gameAppDeleteService.delete(owner, id); // 맵까지 읽은 뒤, 저장소를 열기 직전에 지워진다
             return invocation.callRealMethod();
         }).when(dataStoreService).open(id, DataStoreScope.DRAFT);
 
@@ -1047,7 +1050,7 @@ class PlaySocketTest {
         long id = createGame(false);
 
         CompletableFuture<Void> publish = new TransactionTemplate(transactionManager).execute(status -> {
-            gameAppService.delete(owner, id); // 아직 커밋되지 않았다
+            gameAppDeleteService.delete(owner, id); // 아직 커밋되지 않았다
             CompletableFuture<Void> request = CompletableFuture.runAsync(() -> gameAppService.publish(owner, id));
             assertThatThrownBy(() -> request.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             return request;
