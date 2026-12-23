@@ -4,6 +4,7 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.repository.MemberRepository;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.entity.GameApp;
+import com.back.domain.play.game.entity.GameAppStatus;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.shop.product.entity.Product;
 import com.back.domain.shop.product.service.ProductService;
@@ -158,6 +159,26 @@ class PurchaseServiceTest {
                 .isInstanceOf(NoSuchElementException.class);
 
         assertThat(balance("MEMBER", buyer.getId())).isEqualTo(90);
+    }
+
+    @Test
+    @DisplayName("지갑 잠금을 기다리는 사이 게임이 비공개로 바뀌면 404로 거절하고, 코인이 빠지지 않는다")
+    void hiddenWhileWaiting() {
+        GameApp staleGame = publishedGame(seller);
+        Product product = product(staleGame, "ITEM", 50);
+        walletService.grant(admin, buyer, 100, "지급");
+        walletService.prepareForPurchase(buyer.getId(), seller.getId());
+
+        // 구매가 게임을 읽은 뒤, 지갑을 잠그기 전에 비공개 처리가 커밋된 상황.
+        // 스레드로 순서를 맞추는 대신, 비공개 전에 읽어 둔 객체를 그대로 넘겨 항상 같은 결과가 나오게 한다.
+        gameAppService.hide(staleGame.getId());
+        assertThat(staleGame.getStatus()).isEqualTo(GameAppStatus.PUBLISHED);
+
+        assertThatThrownBy(() -> purchaseService.purchaseWithWallets(buyer, product, staleGame, "key"))
+                .isInstanceOf(NoSuchElementException.class);
+
+        assertThat(purchaseCount()).isZero();
+        assertThat(balance("MEMBER", buyer.getId())).isEqualTo(100);
     }
 
     @Test
