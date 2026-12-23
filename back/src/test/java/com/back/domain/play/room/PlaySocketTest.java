@@ -41,6 +41,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -575,6 +576,68 @@ class PlaySocketTest {
         } finally {
             good.abort();
             frozen.abort();
+        }
+    }
+
+    @Test
+    @DisplayName("글자가 많은 큰 맵(512KB 이상)을 천천히 받아도 연결이 끊기지 않고, 맵을 다 받은 뒤 틱이 온다")
+    void t40() throws Exception {
+        Place place = Place.template("3d");
+        for (int i = place.parts.size(); i < Place.MAX_PARTS; i++) {
+            Part part = new Part();
+            part.id = "big" + i;
+            part.text = "가".repeat(80);
+            place.parts.add(part);
+        }
+        long id = gameAppService.create(owner, "큰 맵", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        List<String> received = Collections.synchronizedList(new ArrayList<>());
+        CompletableFuture<Integer> closed = new CompletableFuture<>();
+        String url = "ws://localhost:" + port + "/ws/play?ticket=" + playTicketService.issue(owner.getId(), "느린사람", id, false);
+        WebSocket slow = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(URI.create(url), new WebSocket.Listener() {
+            final StringBuilder text = new StringBuilder();
+
+            @Override
+            public void onOpen(WebSocket webSocket) {
+                // 아래에서 request 를 부를 때까지 읽지 않는다
+            }
+
+            @Override
+            public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+                text.append(data);
+                if (last) {
+                    received.add(text.toString());
+                    text.setLength(0);
+                }
+                return null;
+            }
+
+            @Override
+            public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+                closed.complete(statusCode);
+                return null;
+            }
+
+            @Override
+            public void onError(WebSocket webSocket, Throwable error) {
+                closed.completeExceptionally(error);
+            }
+        }).get(5, TimeUnit.SECONDS);
+        try {
+            Thread.sleep(1000);
+            slow.request(Long.MAX_VALUE);
+            waitUntil(() -> received.size() > 5 || closed.isDone());
+
+            assertThat(closed).isNotDone();
+            JsonNode init = mapper.readTree(received.getFirst());
+            assertThat(init.path("t").asString()).isEqualTo("init");
+            assertThat(init.path("parts").size()).isEqualTo(Place.MAX_PARTS);
+            assertThat(received.getFirst().getBytes(StandardCharsets.UTF_8).length).isGreaterThan(Outbox.MAX_PENDING_BYTES);
+            assertThat(List.copyOf(received)).anyMatch(m -> m.startsWith("{\"t\":\"tick\""));
+        } finally {
+            slow.abort();
         }
     }
 
