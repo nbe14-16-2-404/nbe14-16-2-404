@@ -31,6 +31,10 @@ public class PlaySocketHandler extends TextWebSocketHandler {
     /** 들어갈 수 없는 게임일 때 닫는 이유. 화면이 이 값을 보고 안내한다 */
     static final CloseStatus GAME_NOT_FOUND = CloseStatus.BAD_DATA.withReason("게임이 없거나 아직 발행되지 않았습니다");
     /** 게임이 담기지 않은 입장권(DM 등 다른 연결용)으로 게임 방에 들어오려 할 때 닫는 이유 */
+    /** 같이 하기로 들어가려던 방이 입장권을 받은 뒤 닫혔을 때 */
+    static final CloseStatus ROOM_GONE = CloseStatus.BAD_DATA.withReason("친구가 있던 방이 닫혔습니다");
+    /** 같이 하기로 들어가려던 방이 입장권을 받은 뒤 꽉 찼을 때 */
+    static final CloseStatus ROOM_FULL = CloseStatus.BAD_DATA.withReason("방이 꽉 찼습니다");
     static final CloseStatus NOT_GAME_TICKET = CloseStatus.BAD_DATA.withReason("게임 방 입장권이 아닙니다");
 
     private static final String ROOM = "room";
@@ -62,7 +66,17 @@ public class PlaySocketHandler extends TextWebSocketHandler {
 
         Room room;
         try {
-            room = rooms.join(ticket.gameAppId(), ticket.draft(), session, cleanName(ticket.nickname()), ticket.memberId());
+            String name = cleanName(ticket.nickname());
+            // 같이 하기 입장권이면 친구가 있는 그 방으로, 아니면 빈자리가 있는 방으로 들어간다
+            room = ticket.roomId() != null
+                    ? rooms.joinRoom(ticket.gameAppId(), ticket.roomId(), session, name, ticket.memberId())
+                    : rooms.join(ticket.gameAppId(), ticket.draft(), session, name, ticket.memberId());
+        } catch (RoomManager.RoomGoneException e) {
+            session.close(ROOM_GONE);
+            return;
+        } catch (RoomManager.RoomFullException e) {
+            session.close(ROOM_FULL);
+            return;
         } catch (NoSuchElementException e) {
             // 입장권을 받은 뒤 30초 사이에 게임이 비공개 처리됐거나 지워졌다
             session.close(GAME_NOT_FOUND);
