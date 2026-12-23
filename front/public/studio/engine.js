@@ -126,10 +126,15 @@ export class SceneView {
     this.removeText(mesh);
     if (!text) {
       mesh.material = base;
+      mesh.userData.textScale = null;
       return;
     }
-    // 전광판은 글자가 자주 바뀐다. 바뀔 때마다 흐려지지 않게 처음 정한 해상도를 계속 쓴다
-    mesh.userData.textScale ??= textScale(this.textPixels);
+    // 전광판은 글자가 자주 바뀐다. 바뀔 때마다 흐려지지 않게, 블록 크기가 그대로면 처음 정한 해상도를 계속 쓴다
+    const sizeKey = `${part.size[0]}|${part.size[1]}`;
+    if (!mesh.userData.textScale || mesh.userData.textSizeKey !== sizeKey) {
+      mesh.userData.textScale = textScale(this.textPixels);
+      mesh.userData.textSizeKey = sizeKey;
+    }
     const tm = new THREE.MeshStandardMaterial({
       map: makeTextTexture(
         text,
@@ -305,10 +310,10 @@ function makeTextTexture(text, bg, w, h, scale) {
   // 글자 폭은 크기에 비례하므로 한 번만 재서 계산한다. 크기를 바꿔 가며 재면 블록이 많을 때 몇십 초가 걸린다
   ctx.font = font(100);
   const widest = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
-  const size = Math.max(
-    10,
-    Math.floor(Math.min(H / (lines.length * 1.3), (100 * W * 0.92) / widest)),
-  );
+  const byHeight = H / (lines.length * 1.3);
+  // 폭에 맞추느라 10px보다 작아지지는 않게 한다. 줄이 많을 때는 더 작아져도 모두 넣는다
+  const byWidth = Math.max(10, (100 * W * 0.92) / widest);
+  const size = Math.floor(Math.min(byHeight, byWidth));
   ctx.font = font(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
