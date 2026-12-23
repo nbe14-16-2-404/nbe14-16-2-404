@@ -13,12 +13,12 @@ export interface paths {
         };
         /**
          * 초안 조회 (에디터)
-         * @description 맵·스크립트·허용 도메인. 주인이 아니면 403-3
+         * @description 맵·스크립트·허용 도메인. 주인이 아니면 403-3, 없는 게임은 404-1
          */
         get: operations["getDraft"];
         /**
          * 초안 저장
-         * @description 문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3
+         * @description 문법 오류가 있어도 저장하고 scriptError로 알려준다. 블록 2,000개·스크립트 100,000자·허용 도메인 10개를 넘거나 도메인 형식이 틀리면 400-1, 주인이 아니면 403-3, 없는 게임은 404-1
          */
         put: operations["saveDraft"];
         post?: never;
@@ -38,13 +38,13 @@ export interface paths {
         get?: never;
         /**
          * 비밀키 등록·변경
-         * @description 이름은 대문자·숫자·_ (예: STDICT_KEY). 주인이 아니면 403-3
+         * @description 이름은 대문자로 시작하고 대문자·숫자·_만 40자까지 (예: STDICT_KEY). 저장한 뒤의 전체 목록을 준다. 주인이 아니면 403-3, 없는 게임은 404-1, 서버에 암호화 키가 없으면 503-2
          */
         put: operations["put"];
         post?: never;
         /**
          * 비밀키 삭제
-         * @description 주인이 아니면 403-3
+         * @description 삭제한 뒤의 전체 목록을 준다. 주인이 아니면 403-3, 없는 게임이나 없는 비밀키는 404-1
          */
         delete: operations["delete"];
         options?: never;
@@ -222,7 +222,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 만들기
-         * @description template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없으면 400-1
+         * @description template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없거나 없는 템플릿이면 400-1. 템플릿을 쓰면서 description을 비우면 템플릿 설명이 들어간다.
          */
         post: operations["create_1"];
         delete?: never;
@@ -242,7 +242,7 @@ export interface paths {
         put?: never;
         /**
          * 발행
-         * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4
+         * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4, 없는 게임은 404-1
          */
         post: operations["publish"];
         delete?: never;
@@ -322,7 +322,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 비공개 해제
-         * @description 마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다.
+         * @description 마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다. 비공개가 아니면 아무것도 바꾸지 않는다. 없는 게임은 404-1
          */
         post: operations["unhide"];
         delete?: never;
@@ -342,7 +342,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 비공개 처리
-         * @description 목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.
+         * @description 목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다. 발행한 적이 없는 게임은 400-1, 없는 게임은 404-1
          */
         post: operations["hide"];
         delete?: never;
@@ -538,7 +538,7 @@ export interface paths {
         };
         /**
          * 비밀키 이름 목록
-         * @description usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 암호화 키가 바뀌었으면 값을 다시 등록해야 하고, 서버에 키가 없으면 키부터 설정해야 한다. 주인이 아니면 403-3
+         * @description usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 암호화 키가 바뀌었으면 값을 다시 등록해야 하고, 서버에 키가 없으면 키부터 설정해야 한다. 주인이 아니면 403-3, 없는 게임은 404-1
          */
         get: operations["getSecrets"];
         put?: never;
@@ -772,24 +772,43 @@ export interface components {
         GameDraftSaveReqBody: {
             title: string;
             description: string;
+            /**
+             * @description 스크립트의 http.fetch가 부를 수 있는 도메인. 최대 10개. 주소를 넣으면 도메인만 남긴다.
+             * @example [
+             *       "stdict.korean.go.kr"
+             *     ]
+             */
             allowedHosts: string[];
             place: components["schemas"]["Place"];
         };
         Part: {
+            /** @description 맵 안에서 겹치지 않는 값. 비었거나 겹치면 서버가 새로 매긴다. */
             id: string;
             name: string;
+            /** @description Part 일반 블록, Spawn 플레이어가 나타나는 지점 */
             kind: string;
+            /** @description 블록 중심의 [x, y, z] */
             position: number[];
+            /** @description [가로, 높이, 깊이] */
             size: number[];
+            /** @description #rrggbb */
             color: string;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description 0 불투명 ~ 1 안 보임
+             */
             transparency: number;
+            /** @description false면 통과할 수 있다. 닿음 이벤트는 그대로 생긴다. */
             canCollide: boolean;
+            /** @description 블록 앞뒷면에 쓰이는 글자. 최대 80자 */
             text: string;
         };
         Place: {
+            /** @description 3d 또는 2d. 2d면 블록의 z가 모두 0이 된다. */
             dimension: string;
+            /** @description 블록 목록. 최대 2,000개 */
             parts: components["schemas"]["Part"][];
+            /** @description 서버에서 실행되는 스크립트. 최대 100,000자 */
             script: string;
         };
         GameAppDto: {
@@ -797,28 +816,47 @@ export interface components {
             id: number;
             /** Format: date-time */
             createdAt: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 마지막으로 발행한 시각. 발행 전이면 null
+             */
             publishedAt: string;
             /** Format: int64 */
             ownerId: number;
             ownerName: string;
+            /** @description 운영자가 만든 공식 게임인지 */
             official: boolean;
             title: string;
             description: string;
+            /** @description 2d 또는 3d */
             dimension: string;
-            /** @enum {string} */
+            /**
+             * @description DRAFT 발행 전, PUBLISHED 공개, HIDDEN 운영자가 비공개 처리
+             * @enum {string}
+             */
             status: "DRAFT" | "PUBLISHED" | "HIDDEN";
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description 지금 공개된 버전. 발행 전이면 0
+             */
             publishedVersion: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description 한 방에 들어갈 수 있는 사람 수
+             */
             maxPlayers: number;
         };
         GameDraftDto: {
             game: components["schemas"]["GameAppDto"];
             place: components["schemas"]["Place"];
+            /** @description 스크립트의 http.fetch가 부를 수 있는 도메인 */
             allowedHosts: string[];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 초안을 마지막으로 저장한 시각
+             */
             savedAt: string;
+            /** @description 스크립트 문법 오류. 없으면 null */
             scriptError: string;
         };
         RsDataGameDraftDto: {
@@ -964,7 +1002,9 @@ export interface components {
         GameCreateReqBody: {
             title: string;
             description?: string;
+            /** @description 빈 맵의 종류. template을 보내면 무시한다. */
             dimension?: string;
+            /** @description 템플릿 목록의 name */
             template?: string;
         };
         RsDataGameAppDto: {
@@ -1091,9 +1131,11 @@ export interface components {
             data: components["schemas"]["PageDtoGameAppDto"];
         };
         GameTemplateDto: {
+            /** @description 게임을 만들 때 template으로 보내는 값 */
             name: string;
             title: string;
             description: string;
+            /** @description 2d 또는 3d */
             dimension: string;
         };
         RsDataListGameTemplateDto: {

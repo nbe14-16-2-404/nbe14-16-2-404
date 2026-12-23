@@ -1,5 +1,7 @@
 package com.back.domain.play.game.place;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -15,9 +17,12 @@ public class Place {
     public static final int MAX_SCRIPT_CHARS = 100_000;
 
     /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
+    @Schema(description = "3d 또는 2d. 2d면 블록의 z가 모두 0이 된다.")
     public String dimension = "3d";
+    @Schema(description = "블록 목록. 최대 2,000개")
     public List<Part> parts = new ArrayList<>();
     /** 서버에서 GraalJS로 실행되는 스크립트(server.js) */
+    @Schema(description = "서버에서 실행되는 스크립트. 최대 100,000자")
     public String script = "";
 
     /** 새 게임의 시작 맵: 바닥판 + 스폰 지점 + 인사하는 스크립트 (로블록스의 Baseplate 템플릿) */

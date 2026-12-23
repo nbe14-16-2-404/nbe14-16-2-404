@@ -45,14 +45,14 @@ public class ApiV1AdmGameAppController {
 
     @PostMapping("/{id}/hide")
     @Transactional
-    @Operation(summary = "게임 비공개 처리", description = "목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.")
+    @Operation(summary = "게임 비공개 처리", description = "목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다. 발행한 적이 없는 게임은 400-1, 없는 게임은 404-1")
     public RsData<GameAppDto> hide(@PathVariable long id) {
         return new RsData<>("200-1", "게임을 비공개로 바꿨습니다.", new GameAppDto(gameAppService.hide(id)));
     }
 
     @PostMapping("/{id}/unhide")
     @Transactional
-    @Operation(summary = "게임 비공개 해제", description = "마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다.")
+    @Operation(summary = "게임 비공개 해제", description = "마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다. 비공개가 아니면 아무것도 바꾸지 않는다. 없는 게임은 404-1")
     public RsData<GameAppDto> unhide(@PathVariable long id) {
         return new RsData<>("200-1", "게임의 비공개를 풀었습니다.", new GameAppDto(gameAppService.unhide(id)));
     }

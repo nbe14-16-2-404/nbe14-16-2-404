@@ -1,5 +1,7 @@
 package com.back.domain.play.game.place;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.Arrays;
 
 /**
@@ -16,17 +18,25 @@ public class Part {
     public static final String KIND_PART = "Part";
     public static final String KIND_SPAWN = "Spawn";
 
+    @Schema(description = "맵 안에서 겹치지 않는 값. 비었거나 겹치면 서버가 새로 매긴다.")
     public String id;
     public String name = "Part";
+    @Schema(description = "Part 일반 블록, Spawn 플레이어가 나타나는 지점")
     public String kind = KIND_PART;
+    @Schema(description = "블록 중심의 [x, y, z]")
     public double[] position = {0, 0, 0};
+    @Schema(description = "[가로, 높이, 깊이]")
     public double[] size = {4, 1, 4};
+    @Schema(description = "#rrggbb")
     public String color = "#a3a3a3";
     /** 0 = 불투명, 1 = 완전히 투명(안 보임) */
+    @Schema(description = "0 불투명 ~ 1 안 보임")
     public double transparency = 0;
     /** false 면 통과할 수 있다. 닿음(Touched) 이벤트는 그래도 발생한다 */
+    @Schema(description = "false면 통과할 수 있다. 닿음 이벤트는 그대로 생긴다.")
     public boolean canCollide = true;
     /** 블록 앞뒷면에 쓰이는 글자 (전광판, 이름표). 로블록스의 SurfaceGui + TextLabel 을 단순화한 것. \n 으로 줄바꿈 */
+    @Schema(description = "블록 앞뒷면에 쓰이는 글자. 최대 80자")
     public String text = "";
 
     public Part copy() {

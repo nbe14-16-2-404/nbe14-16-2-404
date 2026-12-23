@@ -13,6 +13,7 @@ import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
 import com.back.standard.dto.PageDto;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -82,14 +83,16 @@ public class ApiV1GameAppController {
     public record GameCreateReqBody(
             @NotBlank @Size(max = 40) String title,
             @Size(max = 500) String description,
+            @Schema(description = "빈 맵의 종류. template을 보내면 무시한다.")
             @Pattern(regexp = "2d|3d") String dimension,
+            @Schema(description = "템플릿 목록의 name")
             @Size(max = 40) String template
     ) {
     }
 
     @PostMapping
     @Transactional
-    @Operation(summary = "게임 만들기", description = "template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없으면 400-1")
+    @Operation(summary = "게임 만들기", description = "template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없거나 없는 템플릿이면 400-1. 템플릿을 쓰면서 description을 비우면 템플릿 설명이 들어간다.")
     public RsData<GameAppDto> create(@Valid @RequestBody GameCreateReqBody reqBody) {
         Member actor = rq.getActorFromDb();
         String description = reqBody.description() == null ? "" : reqBody.description();
@@ -105,7 +108,7 @@ public class ApiV1GameAppController {
 
 
     @GetMapping("/{id}/draft")
-    @Operation(summary = "초안 조회 (에디터)", description = "맵·스크립트·허용 도메인. 주인이 아니면 403-3")
+    @Operation(summary = "초안 조회 (에디터)", description = "맵·스크립트·허용 도메인. 주인이 아니면 403-3, 없는 게임은 404-1")
     public RsData<GameDraftDto> getDraft(@PathVariable long id) {
         return new RsData<>("200-1", "초안입니다.", gameAppService.findDraft(rq.getActor(), id));
     }
@@ -113,13 +116,14 @@ public class ApiV1GameAppController {
     public record GameDraftSaveReqBody(
             @NotBlank @Size(max = 40) String title,
             @NotNull @Size(max = 500) String description,
+            @Schema(description = "스크립트의 http.fetch가 부를 수 있는 도메인. 최대 10개. 주소를 넣으면 도메인만 남긴다.", example = "[\"stdict.korean.go.kr\"]")
             @NotNull List<String> allowedHosts,
             @NotNull Place place
     ) {
     }
 
     @PutMapping("/{id}/draft")
-    @Operation(summary = "초안 저장", description = "문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3")
+    @Operation(summary = "초안 저장", description = "문법 오류가 있어도 저장하고 scriptError로 알려준다. 블록 2,000개·스크립트 100,000자·허용 도메인 10개를 넘거나 도메인 형식이 틀리면 400-1, 주인이 아니면 403-3, 없는 게임은 404-1")
     public RsData<GameDraftDto> saveDraft(@PathVariable long id, @Valid @RequestBody GameDraftSaveReqBody reqBody) {
         GameDraftDto draft = gameAppService.saveDraft(
                 rq.getActor(), id, reqBody.title(), reqBody.description(), reqBody.allowedHosts(), reqBody.place());
@@ -133,7 +137,7 @@ public class ApiV1GameAppController {
 
     @PostMapping("/{id}/publish")
     @Transactional
-    @Operation(summary = "발행", description = "초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4")
+    @Operation(summary = "발행", description = "초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4, 없는 게임은 404-1")
     public RsData<GameAppDto> publish(@PathVariable long id) {
         GameApp gameApp = gameAppService.publish(rq.getActor(), id);
 

@@ -28,7 +28,7 @@ public class ApiV1GameSecretController {
     private final Rq rq;
 
     @GetMapping
-    @Operation(summary = "비밀키 이름 목록", description = "usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 암호화 키가 바뀌었으면 값을 다시 등록해야 하고, 서버에 키가 없으면 키부터 설정해야 한다. 주인이 아니면 403-3")
+    @Operation(summary = "비밀키 이름 목록", description = "usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 암호화 키가 바뀌었으면 값을 다시 등록해야 하고, 서버에 키가 없으면 키부터 설정해야 한다. 주인이 아니면 403-3, 없는 게임은 404-1")
     public RsData<List<GameSecretDto>> getSecrets(@PathVariable long gameId) {
         return new RsData<>("200-1", "비밀키 이름 목록입니다.", gameSecretService.findAll(rq.getActor(), gameId));
     }
@@ -42,7 +42,7 @@ public class ApiV1GameSecretController {
     }
 
     @PutMapping("/{name}")
-    @Operation(summary = "비밀키 등록·변경", description = "이름은 대문자·숫자·_ (예: STDICT_KEY). 주인이 아니면 403-3")
+    @Operation(summary = "비밀키 등록·변경", description = "이름은 대문자로 시작하고 대문자·숫자·_만 40자까지 (예: STDICT_KEY). 저장한 뒤의 전체 목록을 준다. 주인이 아니면 403-3, 없는 게임은 404-1, 서버에 암호화 키가 없으면 503-2")
     public RsData<List<GameSecretDto>> put(
             @PathVariable long gameId,
             // message를 직접 쓰면 GlobalExceptionHandler가 메시지 형식을 해석하지 못해 500이 난다. 기본 메시지를 쓴다.
@@ -54,7 +54,7 @@ public class ApiV1GameSecretController {
     }
 
     @DeleteMapping("/{name}")
-    @Operation(summary = "비밀키 삭제", description = "주인이 아니면 403-3")
+    @Operation(summary = "비밀키 삭제", description = "삭제한 뒤의 전체 목록을 준다. 주인이 아니면 403-3, 없는 게임이나 없는 비밀키는 404-1")
     public RsData<List<GameSecretDto>> delete(@PathVariable long gameId, @PathVariable String name) {
         return new RsData<>("200-1", "비밀키를 삭제했습니다.", gameSecretService.delete(rq.getActor(), gameId, name));
     }

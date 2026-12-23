@@ -3,6 +3,7 @@ package com.back.domain.play.game.dto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.entity.GameAppStatus;
 import com.back.domain.play.game.entity.GameVersion;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
 
@@ -10,16 +11,16 @@ import java.time.LocalDateTime;
 public record GameAppDto(
         long id,
         LocalDateTime createdAt,
-        LocalDateTime publishedAt,
+        @Schema(description = "마지막으로 발행한 시각. 발행 전이면 null") LocalDateTime publishedAt,
         long ownerId,
         String ownerName,
-        boolean official,
+        @Schema(description = "운영자가 만든 공식 게임인지") boolean official,
         String title,
         String description,
-        String dimension,
-        GameAppStatus status,
-        int publishedVersion,
-        int maxPlayers
+        @Schema(description = "2d 또는 3d") String dimension,
+        @Schema(description = "DRAFT 발행 전, PUBLISHED 공개, HIDDEN 운영자가 비공개 처리") GameAppStatus status,
+        @Schema(description = "지금 공개된 버전. 발행 전이면 0") int publishedVersion,
+        @Schema(description = "한 방에 들어갈 수 있는 사람 수") int maxPlayers
 ) {
     public GameAppDto(GameApp gameApp) {
         this(gameApp, gameApp.getTitle(), gameApp.getDescription());
