@@ -152,7 +152,7 @@ public final class ServerScript implements AutoCloseable {
             Source source = loc.getSource();
             if (source.getCharacters().toString().startsWith(MODULE_HEAD) && line == source.getLineCount()) {
                 // 모듈을 감싼 마지막 줄까지 가서야 난 오류
-                msg = "SyntaxError: 괄호나 중괄호의 짝이 맞지 않습니다";
+                msg = "SyntaxError: 괄호나 따옴표를 닫지 않았거나 짝이 맞지 않습니다";
                 line--;
             }
         }

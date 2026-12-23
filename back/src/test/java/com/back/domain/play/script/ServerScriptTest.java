@@ -686,9 +686,9 @@ class ServerScriptTest {
     void 모듈의_문법_오류에_감싼_코드가_보이지_않는다() {
         assertThat(ServerScript.checkSyntax("", List.of(new ScriptModule("shop", "let a = ;"))))
                 .isEqualTo("SyntaxError: Expected an operand but found ; (shop.js:1)");
-        for (String code : List.of("function a() {\n  print(1);\nreturn { a };", "if (true) {\n}\nprint(1); }"))
+        for (String code : List.of("function a() {\n  print(1);\nreturn { a };", "if (true) {\n}\nprint(1); }", "\n\nprint(`안녕);"))
             assertThat(ServerScript.checkSyntax("", List.of(new ScriptModule("shop", code))))
-                    .isEqualTo("SyntaxError: 괄호나 중괄호의 짝이 맞지 않습니다 (shop.js:3)");
+                    .isEqualTo("SyntaxError: 괄호나 따옴표를 닫지 않았거나 짝이 맞지 않습니다 (shop.js:3)");
     }
 
     /** 게임을 시작해야 나는 오류라 미리 알려 주지 않으면 깨진 게임이 발행된다 */
@@ -753,6 +753,17 @@ class ServerScriptTest {
                 """, shop)).containsExactly(
                 "log error ReferenceError: nope is not defined (shop.js:2)",
                 "log error TypeError: position 은 [x, y, z] 숫자 배열이어야 합니다 (shop.js:3)");
+    }
+
+    @Test
+    void Node_방식으로_쓴_모듈에는_return을_쓰라고_알려_준다() {
+        for (String code : List.of("module.exports = { a: 1 };", "exports.a = 1;")) {
+            String name = code.split("\\W")[0];
+            String expected = "ReferenceError: " + name + " is not defined. 다른 파일에서 쓸 값은 return 으로 돌려주세요 (shop.js:2)";
+            ScriptModule shop = new ScriptModule("shop", "\n" + code);
+            assertThat(run("require('shop');", shop)).containsExactly("log error 스크립트 시작 중 오류: " + expected);
+            assertThat(run("players.onJoin(() => require('shop'));", shop)).containsExactly("log error " + expected);
+        }
     }
 
     @Test

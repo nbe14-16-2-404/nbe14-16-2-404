@@ -375,6 +375,11 @@
       const { run } = module; // module.run() 으로 부르면 모듈 안에서 this 로 이 기록을 고칠 수 있다
       module.value = run();
       module.state = 'done';
+    } catch (e) {
+      // Node.js 방식(module.exports = ...)으로 쓴 경우
+      if (e instanceof ReferenceError && /^(module|exports) is not defined$/.test(e.message))
+        e.message += '. 다른 파일에서 쓸 값은 return 으로 돌려주세요';
+      throw e;
     } finally {
       loading.pop();
       if (module.state !== 'done') module.state = 'failed';
