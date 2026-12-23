@@ -202,7 +202,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 만들기
-         * @description 바닥판과 스폰 지점이 놓인 초안으로 시작한다.
+         * @description template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없으면 400-1
          */
         post: operations["create_1"];
         delete?: never;
@@ -231,6 +231,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/friends/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 친구 요청
+         * @description 응답 data는 친구 요청 ID. 자기 자신이면 400-1, 없는 회원이면 404-1, 이미 친구면 409-3, 둘 사이에 요청이 이미 있으면 409-4
+         */
+        post: operations["request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/requests/{requestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 친구 요청 거절
+         * @description 요청을 받은 사람이 아니면 403-2, 이미 친구면 409-3. 거절하면 요청이 지워진다.
+         */
+        post: operations["reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/requests/{requestId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 친구 요청 수락
+         * @description 요청을 받은 사람이 아니면 403-2, 이미 친구면 409-3
+         */
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adm/game-apps/{id}/unhide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 게임 비공개 해제
+         * @description 마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다.
+         */
+        post: operations["unhide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adm/game-apps/{id}/hide": {
         parameters: {
             query?: never;
@@ -242,7 +322,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 비공개 처리
-         * @description 목록·상세에서 빠지고 다시 발행할 수 없다.
+         * @description 목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.
          */
         post: operations["hide"];
         delete?: never;
@@ -449,6 +529,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 새 게임 템플릿 목록
+         * @description 게임을 만들 때 name을 template으로 보낸다.
+         */
+        get: operations["getTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/mine": {
         parameters: {
             query?: never;
@@ -461,6 +561,86 @@ export interface paths {
          * @description 발행 전 게임도 포함. 최근에 만든 순
          */
         get: operations["getMyItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 친구 목록
+         * @description 수락된 친구만, 닉네임 순. 방에 들어가 있는 친구는 playingGame에 플레이 중인 게임이 나오고, 아니면 null
+         */
+        get: operations["getFriends"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 친구로 추가할 회원 검색
+         * @description 닉네임에 검색어가 들어간 일반 회원(본인·운영 계정 제외). 검색어는 2~30자. 검색어와 똑같은 닉네임이 먼저 나온다. relation은 나와의 관계(NONE, FRIEND, REQUEST_SENT, REQUEST_RECEIVED), friendshipId는 관계가 없으면 null
+         */
+        get: operations["search_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/requests/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 보낸 친구 요청 목록
+         * @description 상대가 아직 수락하지 않은 요청만, 최근에 보낸 순. memberId·nickname은 요청을 받는 사람
+         */
+        get: operations["getSentRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/requests/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 받은 친구 요청 목록
+         * @description 아직 수락하지 않은 요청만, 최근에 받은 순. memberId·nickname은 요청을 보낸 사람
+         */
+        get: operations["getReceivedRequests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -503,15 +683,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/": {
+    "/api/v1/adm/game-apps": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 메인 페이지 */
-        get: operations["main"];
+        /**
+         * 게임 목록
+         * @description hidden=false면 공개 중인 게임, true면 비공개 처리한 게임. 발행 전 게임은 나오지 않는다.
+         */
+        get: operations["getItems_4"];
         put?: never;
         post?: never;
         delete?: never;
@@ -532,6 +715,26 @@ export interface paths {
         post?: never;
         /** 로그아웃 */
         delete: operations["logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/friends/{friendshipId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 친구 삭제·요청 취소
+         * @description 친구를 끊거나, 수락 전인 요청을 지운다. 그 관계의 두 회원이 아니면 403-2
+         */
+        delete: operations["delete_2"];
         options?: never;
         head?: never;
         patch?: never;
@@ -721,12 +924,23 @@ export interface components {
         GameCreateReqBody: {
             title: string;
             description?: string;
-            dimension: string;
+            dimension?: string;
+            template?: string;
         };
         RsDataGameAppDto: {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameAppDto"];
+        };
+        FriendRequestReqBody: {
+            /** Format: int64 */
+            memberId: number;
+        };
+        RsDataLong: {
+            resultCode: string;
+            msg: string;
+            /** Format: int64 */
+            data: number;
         };
         VocabularyModifyReqBody: {
             isMemorized: boolean;
@@ -835,6 +1049,79 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoGameAppDto"];
+        };
+        GameTemplateDto: {
+            name: string;
+            title: string;
+            description: string;
+            dimension: string;
+        };
+        RsDataListGameTemplateDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameTemplateDto"][];
+        };
+        FriendDto: {
+            /** Format: int64 */
+            friendshipId: number;
+            /** Format: int64 */
+            memberId: number;
+            nickname: string;
+            profileImgUrl: string;
+            playingGame: components["schemas"]["PlayingGameDto"];
+        };
+        PageDtoFriendDto: {
+            content: components["schemas"]["FriendDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        PlayingGameDto: {
+            /** Format: int64 */
+            gameAppId: number;
+            gameTitle: string;
+            roomId: string;
+        };
+        RsDataPageDtoFriendDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoFriendDto"];
+        };
+        FriendCandidateDto: {
+            /** Format: int64 */
+            memberId: number;
+            nickname: string;
+            profileImgUrl: string;
+            /** @enum {string} */
+            relation: "NONE" | "FRIEND" | "REQUEST_SENT" | "REQUEST_RECEIVED";
+            /** Format: int64 */
+            friendshipId: number;
+        };
+        PageDtoFriendCandidateDto: {
+            content: components["schemas"]["FriendCandidateDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoFriendCandidateDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoFriendCandidateDto"];
+        };
+        FriendRequestDto: {
+            /** Format: int64 */
+            requestId: number;
+            /** Format: int64 */
+            memberId: number;
+            nickname: string;
+            profileImgUrl: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PageDtoFriendRequestDto: {
+            content: components["schemas"]["FriendRequestDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoFriendRequestDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoFriendRequestDto"];
         };
     };
     responses: never;
@@ -1338,6 +1625,132 @@ export interface operations {
             };
         };
     };
+    request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FriendRequestReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataLong"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    unhide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     hide: {
         parameters: {
             query?: never;
@@ -1714,6 +2127,35 @@ export interface operations {
             };
         };
     };
+    getTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListGameTemplateDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     getMyItems: {
         parameters: {
             query?: {
@@ -1733,6 +2175,135 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getFriends: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoFriendDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    search_1: {
+        parameters: {
+            query: {
+                nickname: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoFriendCandidateDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getSentRequests: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoFriendRequestDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getReceivedRequests: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoFriendRequestDto"];
                 };
             };
             /** @description Bad Request */
@@ -1806,9 +2377,13 @@ export interface operations {
             };
         };
     };
-    main: {
+    getItems_4: {
         parameters: {
-            query?: never;
+            query?: {
+                hidden?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1821,7 +2396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/html": string;
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
                 };
             };
             /** @description Bad Request */
@@ -1840,6 +2415,37 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    delete_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                friendshipId: number;
+            };
             cookie?: never;
         };
         requestBody?: never;

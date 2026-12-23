@@ -14,15 +14,17 @@ const FEATURES = [
 // 하단 메뉴. memberOnly 메뉴는 게스트에게 자물쇠를 보여 주고, 누르면 로그인 화면으로 안내한다.
 const MENUS = [
   { href: "/games", label: "게임", memberOnly: false },
+  { href: "/game-apps", label: "둘러보기", memberOnly: false },
   { href: "/vocabularies", label: "단어장", memberOnly: true },
   { href: "/rankings", label: "랭킹", memberOnly: true },
+  { href: "/friends", label: "친구", memberOnly: true },
   { href: "/studio", label: "만들기", memberOnly: true },
 ];
 
 // 메인 화면(①)
 export default function Page() {
   const router = useRouter();
-  const { isLogin, loginMember } = useAuthContext();
+  const { isLogin, isAdmin, loginMember } = useAuthContext();
 
   const guideLogin = () => {
     alert("회원만 이용할 수 있어요. 로그인 화면으로 이동할게요.");
@@ -97,6 +99,11 @@ export default function Page() {
               {label}
             </Link>
           ),
+        )}
+        {isAdmin && (
+          <Link href="/adm/games" className="rounded p-2 hover:bg-gray-100">
+            게임 관리
+          </Link>
         )}
       </nav>
     </div>

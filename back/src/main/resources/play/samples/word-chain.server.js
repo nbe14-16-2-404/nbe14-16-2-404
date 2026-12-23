@@ -5,10 +5,12 @@
 //  - part.text        : 전광판(Board)과 발판 이름표에 글자 표시
 //  - player.teleport  : 시작하면 각자 발판 위로 이동
 //  - http.fetch       : 표준국어대사전으로 단어 확인 (게임 설정에 STDICT_KEY 가 있을 때만)
+//  - korean           : 두음법칙 (력 → 력/역)
 //  - every / after    : 차례 시간 재기, 봇 차례
 //  - datastore        : 누적 승수 저장
 //
-// 사전 키가 없으면 단어 검사 없이(한글 2글자 이상이면 통과) 진행하고, 봇은 아래 내장 단어 목록을 쓴다.
+// 표준국어대사전으로 단어를 검사하려면 에디터 오른쪽 "비밀키"에 STDICT_KEY 라는 이름으로 사전 API 키를 저장한다.
+// 키가 없으면 단어 검사 없이(한글 2글자 이상이면 통과) 진행하고, 봇은 아래 내장 단어 목록을 쓴다.
 
 const TURN_SEC = 15;
 const DICT_URL = 'https://kdict.korean.go.kr/standard/api/search.do';
@@ -31,26 +33,6 @@ const WORDS = ('사과 과자 자동차 차표 표범 범인 인형 형제 제�
 let game = null; // 진행 중이면 { order, alive, turn, lastWord, used, timeLeft, busy, padOf }
 let resetting = false; // 게임이 끝나고 발판을 되돌리는 동안은 새 게임을 시작하지 않는다
 const dictOn = http.hasSecret('STDICT_KEY');
-
-// ---------------------------------------------------------------- 두음법칙
-// 끝 글자 → 첫 글자 방향으로 한 번만 적용 (단어장 프로젝트 DueumRule.java 와 같은 규칙)
-const HANGUL_START = 0xAC00, JUNG = 21, JONG = 28;
-const RIEUL_TO_IEUNG = [2, 6, 7, 12, 17, 20]; // ㅑ ㅕ ㅖ ㅛ ㅠ ㅣ
-const RIEUL_TO_NIEUN = [0, 1, 8, 11, 13, 18]; // ㅏ ㅐ ㅗ ㅚ ㅜ ㅡ
-const NIEUN_TO_IEUNG = [6, 12, 17, 20];       // ㅕ ㅛ ㅠ ㅣ
-
-function allowedFirstChars(lastChar) {
-  const code = lastChar.charCodeAt(0);
-  if (code < HANGUL_START || code > 0xD7A3) return [lastChar];
-  const off = code - HANGUL_START;
-  const cho = Math.floor(off / (JUNG * JONG)), jung = Math.floor((off % (JUNG * JONG)) / JONG), jong = off % JONG;
-  let to = null;
-  if (cho === 5 && RIEUL_TO_IEUNG.includes(jung)) to = 11;      // ㄹ → ㅇ
-  else if (cho === 5 && RIEUL_TO_NIEUN.includes(jung)) to = 2;  // ㄹ → ㄴ
-  else if (cho === 2 && NIEUN_TO_IEUNG.includes(jung)) to = 11; // ㄴ → ㅇ
-  if (to === null) return [lastChar];
-  return [lastChar, String.fromCharCode(HANGUL_START + (to * JUNG + jung) * JONG + jong)];
-}
 
 // ---------------------------------------------------------------- 사전 (http.fetch)
 async function searchDictionary(params) {
@@ -77,7 +59,7 @@ async function lookup(word) {
 }
 
 async function botFindWord() {
-  const starts = game.lastWord ? allowedFirstChars(game.lastWord[game.lastWord.length - 1]) : null;
+  const starts = game.lastWord ? korean.allowedFirstChars(game.lastWord) : null;
   const ok = (w) => /^[가-힣]{2,}$/.test(w) && !game.used.has(w) && (!starts || starts.includes(w[0]));
   if (dictOn && starts) {
     for (const ch of starts) {
@@ -99,7 +81,7 @@ function updateBoard(note) {
   if (!game.lastWord) {
     board.text = '아무 단어로 시작!\n' + who + ' 차례 · ' + game.timeLeft + '초';
   } else {
-    const next = allowedFirstChars(game.lastWord[game.lastWord.length - 1]).join('/');
+    const next = korean.allowedFirstChars(game.lastWord).join('/');
     board.text = game.lastWord + '\n' + who + ' 차례 · ' + game.timeLeft + '초 · ' + next + '(으)로' + (note ? '\n' + note : '');
   }
   for (const p of game.order) {
@@ -182,7 +164,7 @@ async function submit(player, word) {
   if (game.busy) return;
   if (word.length < 2) return player.message('두 글자 이상 입력하세요');
   if (game.lastWord) {
-    const allowed = allowedFirstChars(game.lastWord[game.lastWord.length - 1]);
+    const allowed = korean.allowedFirstChars(game.lastWord);
     if (!allowed.includes(word[0])) return player.message(allowed.join(' 또는 ') + '(으)로 시작해야 해요');
   }
   if (game.used.has(word)) return player.message('이미 나온 단어예요');

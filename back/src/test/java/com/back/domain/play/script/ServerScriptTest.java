@@ -1,12 +1,21 @@
 package com.back.domain.play.script;
 
+import static java.time.Duration.ofSeconds;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.back.domain.play.game.sample.GameSample;
+import com.back.domain.play.game.sample.GameSampleService;
+import com.back.standard.util.DueumRule;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 회원 스크립트 샌드박스 검증. 방(Room) 없이 가짜 Target 으로 스크립트만 돌려 본다.
@@ -38,6 +47,15 @@ class ServerScriptTest {
         public void teleportPlayer(String id, String pos) { calls.add("teleport " + id + " " + pos); }
         public boolean hasSecret(String name) { return false; }
         public String fetch(int id, String url, String opts) { calls.add("fetch " + id + " " + url + " " + opts); return null; }
+
+        public String saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); return null; }
+
+        public boolean hasProduct(String code) { return code.equals("CHECKPOINT"); }
+        public String promptPurchase(String playerId, String code) {
+            if (playerId.startsWith("guest")) return "로그인이 필요합니다";
+            calls.add("prompt " + playerId + " " + code);
+            return null;
+        }
 
         List<Integer> timerIds() {
             return calls.stream().filter(c -> c.startsWith("timer ")).map(c -> Integer.parseInt(c.split(" ")[1])).toList();
@@ -90,6 +108,190 @@ class ServerScriptTest {
         }
         assertThat(r.calls).hasSize(1);
         assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 너무 오래");
+    }
+
+    @Test
+    void 메모리를_한_번에_많이_쓰면_스크립트만_멈춘다() {
+        for (String code : List.of(
+                "let s = 'ab'; while (true) { s = s + s; s.charCodeAt(1); }",
+                "const k = []; while (true) k.push(new Array(1e5).fill(7));",
+                "[...new Array(3e7)];")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                assertThat(s.isDead()).as(code).isTrue();
+                s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}"); // 멈춘 뒤에는 무시
+            }
+            assertThat(r.calls).as(code).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 메모리를 너무 많이");
+        }
+    }
+
+    @Test
+    void 내장_함수_하나가_오래_돌아도_시간_제한으로_멈춘다() {
+        for (String code : List.of(
+                "/^(a+)+\\1b$/.test('a'.repeat(40));",
+                "const s = 'x'.repeat(1 << 22); for (let i = 0; i < 300000; i++) s.lastIndexOf('y' + i);")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r)) {
+                assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+                assertThat(s.isDead()).as(code).isTrue();
+            }
+            assertThat(r.calls).as(code).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith("log error 스크립트가 너무 오래");
+        }
+    }
+
+    /** 배열 내장 함수는 도는 동안 밖에서 멈출 수 없어서, 시작하기 전에 길이로 막는다 */
+    @Test
+    void 길이를_속인_배열로_방을_세울_수_없다() {
+        for (String code : List.of(
+                "Array.prototype.indexOf.call({ length: 9e15 }, 1);",
+                "Array.prototype.forEach.call(Object.create({ length: 9e15 }), () => {});",
+                "let n = 0; Array.prototype.indexOf.call({ get length() { return n++ ? 9e15 : 1; } }, 1);",
+                "const f = () => {}; Object.defineProperty(f, 'length', { value: 9e15 }); Array.prototype.indexOf.call(f, 1);",
+                "class X extends Uint8Array { get length() { return 9e15; } } Array.prototype.indexOf.call(new X(1), 1);",
+                "const a = []; a.length = 4294967295; a.indexOf(1);",
+                "Array.from({ length: 9e15 });",
+                "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [a].flat();", // 안쪽 배열
+                "Object.prototype[7] = 1; const a = []; a.length = 4294967295; [1].flatMap(() => a);")) {
+            Recorder r = new Recorder();
+            ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, r);
+            assertTimeoutPreemptively(ofSeconds(20), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+            assertThat(s.isDead()).as(code).isFalse(); // 잡을 수 있는 오류라서 스크립트는 계속 돈다
+            assertThat(r.calls).as(code).singleElement().asString().contains("RangeError: 배열은 1000000칸까지만");
+            s.close();
+        }
+    }
+
+    /** concat 은 큰 길이를 줘도 오래 돌지 않아서 막지 않았다. GraalJS 를 올린 뒤 달라지면 여기서 알 수 있다 */
+    @Test
+    void 길이를_속인_값을_concat_에_넣어도_오래_돌지_않는다() {
+        String spread = "[Symbol.isConcatSpreadable]: true";
+        for (String code : List.of(
+                "[].concat({ length: 9e15, " + spread + " });",
+                "[].concat({ length: 4294967294, " + spread + " });",
+                "Object.prototype[7] = 1; [].concat({ length: 4294967294, get 9() { return 1; }, " + spread + " });",
+                "const a = []; a.length = 4294967295; Object.defineProperty(a, 5, { get() { return 1; } }); [].concat(a);")) {
+            try (ServerScript s = new ServerScript("players.onJoin(() => { " + code + " });", PARTS, new Recorder())) {
+                assertTimeoutPreemptively(ofSeconds(5), () -> s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}"), code);
+                assertThat(s.isDead()).as(code).isFalse();
+            }
+        }
+    }
+
+    @Test
+    void 큰_배열에_flat_을_써도_스크립트가_멈추지_않는다() {
+        for (String code : List.of(
+                "new Array(3e5).fill(1).flat().length",
+                "new Array(3e4).fill([1, 2]).flat().length * 5",
+                "new Array(300).fill(new Array(1000).fill(1)).flat().length",
+                "[new Array(3e5).fill(1)].flat().length", // 원소를 push 의 인자로 넘기므로 인자 수 한도에도 걸리지 않아야 한다
+                "new Array(2e4).fill(1).flatMap((x) => [x, x]).length * 7.5")) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => print(" + code + "));", PARTS, r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                assertThat(r.calls).as(code).containsExactly("log info 300000");
+            }
+        }
+    }
+
+    @Test
+    void 길이를_막아도_보통_배열_코드는_그대로_동작한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                print([3, 1, 2].sort().map((x) => x * 2), [1, [2]].flat(), [1, 2].concat([3]).join('-'), String([1, 2]));
+                print(Array.from('가나'), Array.from({ length: 3 }, (_, i) => i), Array.from(new Uint8Array(2)), Array.from(new Map([[1, 2]])));
+                print([1, , [2, [3, [4]]]].flat(), [1, [2, [3, [4]]]].flat(Infinity), [[1]].flat(0), [1, 2].flatMap((x, i) => [x, [i]]));
+                print([1, undefined, , [undefined, , 2]].flat().length, [[1]].flat(NaN), Array.prototype.flat.call({ length: 2, 0: 1, 1: [2] }));
+                print(typeof Proxy);
+                (function () { print(Array.prototype.slice.call(arguments), Array.prototype.slice.call('abc')); })(1, 2);
+                """, PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        assertThat(r.calls).containsExactly(
+                "log info [2,4,6] [1,2] 1-2-3 1,2",
+                "log info [\"가\",\"나\"] [0,1,2] [0,0] [[1,2]]",
+                "log info [1,2,[3,[4]]] [1,2,3,4] [[1]] [1,[0],2,[1]]",
+                "log info 4 [[1]] [1,2]",
+                "log info undefined",
+                "log info [1,2] [\"a\",\"b\",\"c\"]");
+    }
+
+    @Test
+    void 이벤트마다_조금씩_쓰는_것은_합이_커도_멈추지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 24MB, 모두 700MB
+            assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
+            assertThat(s.isDead()).isFalse();
+        }
+    }
+
+    @Test
+    void 한_스크립트가_기본_객체를_바꿔도_다른_스크립트는_메모리를_더_쓰지_않는다() {
+        new ServerScript("Object.prototype[7] = 1; Array.prototype[7] = 1;", PARTS, new Recorder()).close();
+        Recorder r = new Recorder();
+        // 영향을 받으면 이벤트당 약 180MB를 써서 멈춘다
+        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 10; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            assertThat(r.calls).isEmpty();
+        }
+    }
+
+    @Test
+    void 멈춘_스크립트가_쌓아_둔_메모리는_다음_이벤트를_기다리지_않고_돌려받는다() throws Exception {
+        try (ServerScript s = new ServerScript(
+                "const k = []; players.onChat(() => { k.push(new Array(2e5).fill(1.5)); });", PARTS, new Recorder())) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 60; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 약 90MB
+            long before = usedHeapAfterGc();
+            s.memory.exceed(ScriptMemoryGuard.Reason.MEMORY).join();
+            // GC 는 바로 끝난다는 보장이 없어서, 줄어들 때까지 잠깐 다시 잰다
+            long freed = 0;
+            for (int i = 0; i < 50 && freed < 50L << 20; i++) {
+                if (i > 0) Thread.sleep(100);
+                freed = before - usedHeapAfterGc();
+            }
+            assertThat(freed).isGreaterThan(50L << 20);
+        }
+    }
+
+    static long usedHeapAfterGc() {
+        System.gc();
+        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
+    }
+
+    @Test
+    void 이벤트_사이에_닫혀도_다음_이벤트에서_멈춘_이유를_한_번만_알린다() throws Exception {
+        for (var expected : Map.of(
+                ScriptMemoryGuard.Reason.MEMORY, "log error 스크립트가 메모리를 너무 많이",
+                ScriptMemoryGuard.Reason.TIME, "log error 스크립트가 너무 오래").entrySet()) {
+            Recorder r = new Recorder();
+            try (ServerScript s = new ServerScript("players.onJoin(() => print('입장'));", PARTS, r)) {
+                s.memory.exceed(expected.getKey()).join(); // 감시 스레드가 이벤트 사이에 멈춘 것과 같다
+                assertThat(r.calls).isEmpty();
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+                s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}");
+                assertThat(s.isDead()).isTrue();
+            }
+            assertThat(r.calls).hasSize(1);
+            assertThat(r.calls.getFirst()).startsWith(expected.getValue());
+        }
+    }
+
+    @Test
+    void 한_이벤트에서_쓰고_바로_버리는_정도로는_멈추지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript(
+                "players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", PARTS, r)) { // 약 40MB
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            for (int i = 0; i < 5; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            assertThat(r.calls).isEmpty();
+            assertThat(s.isDead()).isFalse();
+        }
     }
 
     @Test
@@ -167,6 +369,309 @@ class ServerScriptTest {
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"바나나\"}");
             assertThat(r.calls).last().asString().startsWith("message u1 ").contains("(으)로 시작해야 해요");
         }
+    }
+
+    /** 스크립트에서 식 하나를 계산해 JSON 으로 돌려받는다. 오류면 "TypeError: ..." */
+    private static String eval(String expression) {
+        Recorder r = new Recorder();
+        String code = "try { print(JSON.stringify(" + expression + ")); } catch (e) { print(String(e)); }";
+        try (ServerScript s = new ServerScript(code, PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        return r.calls.getLast().replaceFirst("^log info ", "");
+    }
+
+    @Test
+    void korean_두음법칙은_v1과_같다() {
+        assertThat(eval("korean.allowedFirstChars('력')")).isEqualTo("[\"력\",\"역\"]");
+        assertThat(eval("korean.allowedFirstChars('사과')")).isEqualTo("[\"과\"]");
+        assertThat(eval("korean.canFollow('력', '역')")).isEqualTo("true");
+        assertThat(eval("korean.canFollow('노력', '역사')")).isEqualTo("true");
+        assertThat(eval("korean.canFollow('역', '력')")).isEqualTo("false"); // 반대 방향은 안 된다
+        assertThat(eval("korean.canFollow('사과', '바나나')")).isEqualTo("false");
+
+        // 두음법칙이 걸리는 글자는 모두 ㄴ·ㄹ로 시작한다. 받침 없는 글자를 전부 v1 결과와 견준다
+        for (char start : new char[]{'나', '라'}) {
+            for (int jung = 0; jung < 21; jung++) {
+                char last = (char) (start + jung * 28);
+                String expected = DueumRule.allowedFirstChars(last).stream()
+                        .map(c -> "\"" + c + "\"").collect(Collectors.joining(",", "[", "]"));
+                assertThat(eval("korean.allowedFirstChars('" + last + "')")).isEqualTo(expected);
+            }
+        }
+    }
+
+    @Test
+    void korean_초성() {
+        assertThat(eval("korean.chosung('사과')")).isEqualTo("\"ㅅㄱ\"");
+        assertThat(eval("korean.chosung('떡볶이 2인분')")).isEqualTo("\"ㄸㅂㅇ 2ㅇㅂ\"");
+    }
+
+    @Test
+    void korean_잘못된_값은_이유를_알려_준다() {
+        assertThat(eval("korean.chosung(undefined)")).startsWith("TypeError: 단어 은(는) 빈 문자열이 아닌");
+        assertThat(eval("korean.canFollow('사과', '')")).startsWith("TypeError: ");
+        assertThat(eval("korean.chosung('가'.repeat(101))")).isEqualTo("TypeError: 단어 은(는) 100자까지입니다");
+        assertThat(eval("korean.allowedFirstChars('사과🍎')")).isEqualTo("[\"🍎\"]");
+    }
+
+    @Test
+    void 단어장_저장은_결과를_기다렸다가_이어서_실행된다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  const { ok, reason } = await player.saveToVocabulary(text);
+                  player.message(ok ? '저장됨' : reason);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("join", "{\"id\":\"g1\",\"name\":\"게스트\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+            s.dispatch("chat", "{\"playerId\":\"g1\",\"text\":\"과자\"}");
+            assertThat(r.calls).containsExactly("vocabulary 1 u1 사과", "vocabulary 2 g1 과자");
+
+            // 결과가 순서를 바꿔 와도 각자 자기 결과를 받는다
+            s.dispatch("vocabulary", "{\"id\":2,\"error\":\"로그인이 필요합니다\"}");
+            s.dispatch("vocabulary", "{\"id\":1}");
+        }
+        assertThat(r.calls).endsWith("message g1 로그인이 필요합니다", "message u1 저장됨");
+    }
+
+    @Test
+    void market_요청만으로는_사지지_않고_구매_알림이_와야_가진다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat((p) => {
+                  const { ok, reason } = market.prompt(p, 'CHECKPOINT');
+                  p.message((ok ? '창 띄움' : reason) + ' / ' + p.owns('CHECKPOINT'));
+                });
+                players.onPurchase((p, code) => p.message('구매 ' + code + ' ' + p.owns(code)));
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\",\"owned\":[]}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"b\"}"); // 바로 또 띄우면 막는다
+            assertThat(r.calls).containsExactly(
+                    "prompt u1 CHECKPOINT", "message u1 창 띄움 / false", "message u1 잠시 뒤에 다시 시도해 주세요 / false");
+
+            r.calls.clear();
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}"); // 같은 알림이 또 와도 한 번만
+            s.dispatch("purchase", "{\"playerId\":\"none\",\"code\":\"CHECKPOINT\"}"); // 그 사이 나간 플레이어
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"c\"}");
+        }
+        assertThat(r.calls).containsExactly("message u1 구매 CHECKPOINT true", "message u1 이미 가진 상품입니다 / true");
+    }
+
+    @Test
+    void market_스크립트가_시계나_내장_기능을_바꿔도_구매_창을_연달아_띄울_수_없다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                let t = 0;
+                Date.now = () => (t += 1000000);
+                Map.prototype.get = () => undefined;
+                players.onJoin((p) => { for (let i = 0; i < 5; i++) market.prompt(p, 'CHECKPOINT'); });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT");
+    }
+
+    @Test
+    void market_구매_창은_3초가_지나면_다시_띄울_수_있고_거절된_요청은_세지_않는다() {
+        Recorder r = new Recorder();
+        AtomicLong clock = new AtomicLong();
+        AtomicReference<String> rejection = new AtomicReference<>("창이 이미 열려 있습니다");
+        HostApi api = new HostApi(new Recorder() {
+            @Override
+            public String promptPurchase(String playerId, String code) {
+                return rejection.get() != null ? rejection.get() : r.promptPurchase(playerId, code);
+            }
+        }, clock::get);
+
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("창이 이미 열려 있습니다");
+        rejection.set(null);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull(); // 거절된 직후에도 바로 띄울 수 있다
+
+        clock.addAndGet(ofSeconds(3).toNanos() - 1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("잠시 뒤에 다시 시도해 주세요");
+        assertThat(api.promptPurchase("u2", "CHECKPOINT")).isNull(); // 다른 플레이어는 따로 센다
+
+        clock.addAndGet(1);
+        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull();
+        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT", "prompt u2 CHECKPOINT", "prompt u1 CHECKPOINT");
+    }
+
+    @Test
+    void market_예전에_산_상품은_들어올_때부터_가지고_있다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("players.onJoin((p) => p.message(p.owns('CHECKPOINT')));", PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}");
+        }
+        assertThat(r.calls).containsExactly("message u1 true", "message u2 false");
+    }
+
+    @Test
+    void market_게스트와_등록되지_않은_상품() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((p) => p.message(market.prompt(p, 'CHECKPOINT').reason));
+                players.onJoin((p) => market.prompt(p, 'OTHER_GAME_ITEM'));
+                players.onJoin((p) => market.prompt({ id: p.id, online: true, owns: () => false }, 'CHECKPOINT'));
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"guest1\",\"name\":\"a\"}");
+        }
+        assertThat(r.calls).hasSize(3);
+        assertThat(r.calls.get(0)).isEqualTo("message guest1 로그인이 필요합니다");
+        assertThat(r.calls.get(1)).startsWith("log error Error: 이 게임에 등록되지 않은 상품입니다: OTHER_GAME_ITEM");
+        assertThat(r.calls.get(2)).startsWith("log error TypeError: market.prompt");
+    }
+
+    @Test
+    void market_등록된_상품인지_오류_없이_확인할_수_있다() {
+        Recorder r = new Recorder() {
+            @Override
+            public boolean hasProduct(String code) { return code.equals("CHECKPOINT") || code.equals("3"); }
+        };
+        // 숫자 3은 market.prompt가 받지 않으므로 여기서도 false여야 한다
+        try (ServerScript s = new ServerScript("""
+                for (const code of ['CHECKPOINT', '3', 'OTHER_GAME_ITEM', undefined, 3]) broadcast(market.hasProduct(code));
+                """, PARTS, r)) {
+            assertThat(r.calls).containsExactly(
+                    "broadcast true", "broadcast true", "broadcast false", "broadcast false", "broadcast false");
+        }
+    }
+
+    private static void touch(ServerScript s, String playerId, String partId) {
+        s.dispatch("touch", "{\"playerId\":\"" + playerId + "\",\"partId\":\"" + partId + "\"}");
+    }
+
+    private static ServerScript fadeObby(Recorder r) {
+        JsonMapper json = JsonMapper.builder().build();
+        GameSample sample = new GameSampleService(json).load("fade-obby");
+        return new ServerScript(sample.place().script, json.writeValueAsString(sample.place().parts), r);
+    }
+
+    @Test
+    void 체크포인트_샘플_이용권을_사면_체크포인트로_돌아간다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+
+            // 사기 전: 체크포인트를 밟아도 처음으로
+            touch(s, "u1", "checkpoint");
+            touch(s, "u1", "lava-floor");
+            assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
+
+            touch(s, "u1", "shop");
+            assertThat(r.calls).contains("prompt u1 CHECKPOINT");
+            r.calls.clear();
+            touch(s, "u1", "lava-bar");
+            assertThat(r.calls).contains("respawn u1"); // 창만 띄우고 사지 않았으면 그대로
+
+            // 산 뒤: 이미 밟아 둔 체크포인트로. 또 밟으라고 안내하지 않는다
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            assertThat(r.calls).contains("message u1 체크포인트 이용권을 샀어요! 이제 떨어져도 체크포인트에서 다시 시작해요");
+            r.calls.clear();
+            touch(s, "u1", "lava-bar");
+            assertThat(r.calls).contains("teleport u1 [0,7.6,-59]").doesNotContain("respawn u1");
+
+            // 골인하면 새 판은 처음부터
+            touch(s, "u1", "goal");
+            r.calls.clear();
+            touch(s, "u1", "lava-floor");
+            assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 체크포인트_샘플_예전에_산_사람도_적용되고_남에게는_적용되지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"b\"}");
+            touch(s, "u1", "lava-floor"); // 아직 체크포인트를 안 밟았으면 처음으로
+            assertThat(r.calls).contains("respawn u1");
+            r.calls.clear();
+            for (String id : List.of("u1", "u2")) {
+                touch(s, id, "checkpoint");
+                touch(s, id, "lava-floor");
+            }
+        }
+        assertThat(r.calls).contains("teleport u1 [0,7.6,-59]", "respawn u2").doesNotContain("respawn u1");
+    }
+
+    @Test
+    void 체크포인트_샘플_밟기_전에_사면_밟으라고_알리고_다시_들어오면_새_판이다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
+            assertThat(r.calls).contains("message u1 체크포인트 이용권을 샀어요! 다리 앞 파란 발판을 밟으면 거기서 다시 시작해요");
+            touch(s, "u1", "checkpoint");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+
+            // 다시 들어오면 이용권은 남아 있지만 체크포인트는 다시 밟아야 한다
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"a\",\"owned\":[\"CHECKPOINT\"]}");
+            touch(s, "u2", "lava-floor");
+            assertThat(r.calls).contains("respawn u2").noneMatch(c -> c.startsWith("teleport"));
+            touch(s, "u2", "checkpoint");
+            touch(s, "u2", "lava-floor");
+            assertThat(r.calls).contains("teleport u2 [0,7.6,-59]");
+        }
+    }
+
+    @Test
+    void 체크포인트_샘플_구매_창을_못_띄우면_이유를_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"guest1\",\"name\":\"a\"}");
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"b\",\"owned\":[\"CHECKPOINT\"]}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"c\"}");
+            r.calls.clear();
+            for (String id : List.of("guest1", "u1", "u2", "u2")) touch(s, id, "shop");
+        }
+        assertThat(r.calls).containsExactly(
+                "message guest1 로그인이 필요합니다",
+                "message u1 이미 가진 상품입니다",
+                "prompt u2 CHECKPOINT",
+                "message u2 잠시 뒤에 다시 시도해 주세요");
+    }
+
+    @Test
+    void 체크포인트_샘플_상품을_등록하지_않아도_게임은_돌아간다() {
+        Recorder r = new Recorder() {
+            @Override
+            public boolean hasProduct(String code) { return false; }
+        };
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
+            touch(s, "u1", "shop");
+            touch(s, "u1", "goal");
+        }
+        assertThat(r.calls)
+                .contains("setPart shop-sign text \"체크포인트 이용권\\n준비 중\"", "message u1 아직 판매를 준비하고 있어요", "stat u1 클리어 1")
+                .noneMatch(c -> c.startsWith("prompt") || c.startsWith("log error"));
+    }
+
+    @Test
+    void 단어장에_잘못된_단어를_저장해도_예외가_아니라_결과로_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  for (const word of [text.split(' ')[1], '', 3, '가'.repeat(101)]) {
+                    const { ok, reason } = await player.saveToVocabulary(word);
+                    player.message(ok + ' ' + reason);
+                  }
+                  player.setStat('점수', 1);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+        }
+        String empty = "message u1 false 단어 은(는) 빈 문자열이 아닌 문자열이어야 합니다";
+        assertThat(r.calls).containsExactly(empty, empty, empty, "message u1 false 단어 은(는) 100자까지입니다", "stat u1 점수 1");
     }
 
     @Test

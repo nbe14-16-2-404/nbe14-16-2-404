@@ -1,5 +1,10 @@
 package com.back.domain.play.script;
 
+import com.back.standard.util.Chosung;
+import com.back.standard.util.DueumRule;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.LongSupplier;
 import org.graalvm.polyglot.HostAccess;
 
 /**
@@ -48,12 +53,48 @@ public final class HostApi {
 
         /** 외부 요청 시작. 결과는 나중에 "fetch" 이벤트로 온다. @return 바로 거절하면 이유, 아니면 null */
         String fetch(int requestId, String url, String optionsJson);
+
+        /** 단어장 저장 시작. 결과는 나중에 "vocabulary" 이벤트({id, error})로 온다. 성공이면 error가 없다. @return 바로 거절하면 이유, 아니면 null */
+        String saveToVocabulary(int requestId, String playerId, String word);
+
+        /** 이 게임의 주인이 등록한 상품인지. 스크립트가 방 루프에서 제한 없이 부를 수 있으므로 DB를 읽지 말고, 방을 열 때 읽어 둔 목록으로 답한다 */
+        boolean hasProduct(String code);
+
+        /**
+         * 플레이어 화면에 플랫폼의 구매 확인 창을 띄운다. 여기서 코인을 빼면 안 된다. 결제는 사용자가 창에서 직접 눌러야 한다.
+         * 이미 가진 상품은 "join" 이벤트의 owned(코드 배열)로 알려준다. 상품은 한 번만 살 수 있다. (여러 번 사는 소모성 상품은 없다)
+         *
+         * 구매가 끝나면 방은 회원 번호로 알림을 받아, 그 회원의 지금 접속 모두에 "purchase" 이벤트({playerId, code})를 하나씩 보낸다.
+         * 플레이어 번호는 접속할 때마다 바뀌므로, 창을 띄울 때의 번호로 보내면 그 사이 다시 들어온 사람이 알림을 놓친다.
+         * owned 를 읽은 뒤 방에 들어오기 전에 끝난 구매도 빠지지 않아야 한다. 같은 상품의 알림은 여러 번 보내도 된다.
+         *
+         * 창이 열려 있는 동안에는 새 창으로 바꾸지 말고 이유를 돌려준다. 고민하는 사이 다른 상품으로 바뀌면 잘못 살 수 있다.
+         * 창이 닫히는 것을 알 수 있게 되면 아래 3초도 닫힌 때부터 세도록 바꾼다.
+         *
+         * runtime.js 의 검사는 스크립트가 내장 기능을 바꿔 피할 수 있다. 방에 있는 플레이어인지, 등록된 상품인지,
+         * 이미 가졌는지를 구현하는 쪽에서도 확인해야 한다.
+         *
+         * @return 창을 띄웠으면 null, 아니면 이유 (예: 게스트)
+         */
+        String promptPurchase(String playerId, String code);
     }
 
+    /** 닿을 때마다 부르는 스크립트가 구매 창으로 화면을 도배하지 못하게 한다 */
+    private static final long PROMPT_GAP_NANOS = 3_000_000_000L;
+
     private final Target target;
+    private final LongSupplier nanoTime;
+    /** 플레이어 번호 → 마지막으로 구매 창을 띄운 시각 */
+    private final Map<String, Long> lastPromptAt = new HashMap<>();
 
     public HostApi(Target target) {
+        this(target, System::nanoTime);
+    }
+
+    /** 테스트에서 실제로 기다리지 않고 시간을 넘길 수 있게 시계를 받는다 */
+    HostApi(Target target, LongSupplier nanoTime) {
         this.target = target;
+        this.nanoTime = nanoTime;
     }
 
     @HostAccess.Export
@@ -134,5 +175,41 @@ public final class HostApi {
     @HostAccess.Export
     public String fetch(int requestId, String url, String optionsJson) {
         return target.fetch(requestId, url, optionsJson);
+    }
+
+    @HostAccess.Export
+    public String saveToVocabulary(int requestId, String playerId, String word) {
+        return target.saveToVocabulary(requestId, playerId, word);
+    }
+
+    @HostAccess.Export
+    public boolean hasProduct(String code) {
+        return target.hasProduct(code);
+    }
+
+    @HostAccess.Export
+    public String promptPurchase(String playerId, String code) {
+        long now = nanoTime.getAsLong();
+        Long last = lastPromptAt.get(playerId);
+        if (last != null && now - last < PROMPT_GAP_NANOS) return "잠시 뒤에 다시 시도해 주세요"; // 스크립트가 플레이어에게 그대로 보여 주는 문구다
+        String error = target.promptPurchase(playerId, code);
+        if (error == null) lastPromptAt.put(playerId, now);
+        return error;
+    }
+
+    // ---------- 한국어 ----------
+    // 방과 상관없는 계산이라 Target 을 거치지 않는다. v1 끝말잇기와 같은 코드를 불러서 규칙이 서로 달라지지 않게 한다.
+
+    /** @param lastChar 한 글자. @return 이을 수 있는 첫 글자들을 붙인 문자열 (력 → "력역") */
+    @HostAccess.Export
+    public String allowedFirstChars(String lastChar) {
+        StringBuilder result = new StringBuilder();
+        DueumRule.allowedFirstChars(lastChar.charAt(0)).forEach(result::append);
+        return result.toString();
+    }
+
+    @HostAccess.Export
+    public String chosung(String word) {
+        return Chosung.extract(word);
     }
 }

@@ -3,6 +3,11 @@
 // 회원 스크립트는 타입이 없는 JS라, 아무 값이나 받는 곳은 일부러 any로 적는다.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+// 서버를 지키려고 막아 둔 것 (넘으면 오류가 나거나 스크립트가 멈춘다)
+//  - 배열 함수(fill, map, sort 등)는 100만 칸까지만 다룬다
+//  - Proxy 는 쓸 수 없다
+//  - 이벤트 하나에서 CPU 2초, 메모리 64MB까지만 쓸 수 있다
+
 /** [x, y, z] */
 type Vec3 = number[];
 
@@ -50,6 +55,11 @@ interface Player {
   /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */
   setStat(name: string, value: number | string): void;
   getStat(name: string): any;
+  /** 이 게임의 상품을 가지고 있는지. 예전에 산 것도 true */
+  owns(code: string): boolean;
+  /** 플레이어의 단어장에 저장한다. 게스트이거나, 잘못된 단어이거나, 사전에 없는 단어면 ok 가 false 이고 reason 에 이유가 있다.
+   * onLeave 에서는 await 뒤의 코드가 실행되지 않을 수 있으니, 여러 단어는 await 없이 한 번에 부른다 */
+  saveToVocabulary(word: string): Promise<{ ok: boolean; reason?: string }>;
 }
 
 interface HttpOptions {
@@ -87,6 +97,8 @@ declare const players: {
   onJoin(fn: (player: Player) => any): void;
   onLeave(fn: (player: Player) => any): void;
   onChat(fn: (player: Player, text: string) => any): void;
+  /** 플레이어가 상품을 샀을 때 */
+  onPurchase(fn: (player: Player, code: string) => any): void;
   /** 지금 게임에 있는 모든 플레이어 */
   all(): Player[];
 };
@@ -105,6 +117,27 @@ declare const http: {
   /** 비밀키 자리표시자. 실제 값은 플랫폼이 요청 직전에 채운다 */
   secret(name: string): string;
   hasSecret(name: string): boolean;
+};
+
+/** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있고, 플레이어는 같은 상품을 한 번만 살 수 있다 */
+declare const market: {
+  /** 게임 주인이 등록한 상품인지 */
+  hasProduct(code: string): boolean;
+  /**
+   * 플레이어에게 구매 확인 창을 띄운다. 사는 것은 플레이어가 직접 누른다.
+   * ok 는 창을 띄웠다는 뜻이다. 샀는지는 players.onPurchase 로 안다.
+   */
+  prompt(player: Player, code: string): { ok: boolean; reason?: string };
+};
+
+/** 한국어 단어 게임용 기능 */
+declare const korean: {
+  /** 두음법칙까지 따져서 이을 수 있는지. 예: korean.canFollow('노력', '역사') 는 true */
+  canFollow(last: string, first: string): boolean;
+  /** 이을 수 있는 첫 글자들. 예: korean.allowedFirstChars('력') 는 ['력', '역'] */
+  allowedFirstChars(last: string): string[];
+  /** 초성만 뽑는다. 예: korean.chosung('사과') 는 'ㅅㄱ' */
+  chosung(word: string): string;
 };
 
 /** 몇 초 뒤에 한 번 실행. 돌려받은 함수를 부르면 취소된다 */

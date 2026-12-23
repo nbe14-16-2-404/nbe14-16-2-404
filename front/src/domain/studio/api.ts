@@ -15,17 +15,29 @@ export type GameAppPage = {
   pageable: Schemas["PageableDto"];
 };
 
-export type Dimension = "2d" | "3d";
+export type GameTemplateDto = Schemas["GameTemplateDto"];
 
-export type Result<T> = { ok: true; data: T } | { ok: false; msg: string };
+/** 새 게임의 시작 맵. 빈 맵이거나 템플릿이다. */
+export type StartFrom = { dimension: "2d" | "3d" } | { template: string };
 
-async function call<T>(
-  request: () => Promise<{ data?: { data: unknown }; error?: { msg: string } }>,
+// 실패했을 때 resultCode는 서버가 답한 경우에만 있다(예: "404-1"). 연결 자체가 안 되면 없다.
+export type Result<T> =
+  { ok: true; data: T } | { ok: false; msg: string; resultCode?: string };
+
+export async function call<T>(
+  request: () => Promise<{
+    data?: { data: unknown };
+    error?: { msg: string; resultCode?: string };
+  }>,
 ): Promise<Result<T>> {
   try {
     const res = await request();
     if (res.error || !res.data)
-      return { ok: false, msg: res.error?.msg ?? "요청을 처리하지 못했어요." };
+      return {
+        ok: false,
+        msg: res.error?.msg ?? "요청을 처리하지 못했어요.",
+        resultCode: res.error?.resultCode,
+      };
 
     return { ok: true, data: res.data.data as T };
   } catch {
@@ -42,11 +54,18 @@ export function getMyGames(page: number, pageSize: number) {
   );
 }
 
+// GET /api/v1/game-apps/templates
+export function getGameTemplates() {
+  return call<GameTemplateDto[]>(() =>
+    client.GET("/api/v1/game-apps/templates"),
+  );
+}
+
 // POST /api/v1/game-apps
-export function createGame(title: string, dimension: Dimension) {
+export function createGame(title: string, startFrom: StartFrom) {
   return call<GameAppDto>(() =>
     client.POST("/api/v1/game-apps", {
-      body: { title, description: "", dimension },
+      body: { title, ...startFrom },
     }),
   );
 }

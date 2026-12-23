@@ -1,0 +1,148 @@
+package com.back.domain.play.vocabulary;
+
+import com.back.domain.member.member.entity.Member;
+import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.common.MinuteLimiter;
+import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
+import com.back.domain.word.word.entity.Word;
+import com.back.domain.word.word.service.WordService;
+import com.back.global.exception.ServiceException;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/**
+ * 스크립트의 player.saveToVocabulary를 v1 단어장에 저장한다.
+ * <p>
+ * 게임마다 줄을 따로 세워 한 번에 하나씩 저장한다. 사전이 느려도 한 게임이 다른 게임의 저장을 막지 못하고, 부른 순서도 지켜진다.
+ */
+@Service
+@Slf4j
+public class PlayVocabularyService {
+    static final int MAX_SAVES_PER_MINUTE = 60;
+    /** 운영 DB 연결이 5개뿐이라, 저장이 몰려도 다른 API가 쓸 연결을 남긴다. 사전 응답을 기다리는 동안은 자리를 잡지 않는다. */
+    private static final int DB_PERMITS = 2;
+    /** 서버를 내릴 때 밀린 저장을 기다리는 시간. 배포 환경이 강제로 끄기 전에 끝나야 한다. */
+    private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
+    private static final String FAILED = "단어장에 저장하지 못했습니다";
+
+    private final MemberService memberService;
+    private final WordService wordService;
+    private final VocabularyService vocabularyService;
+    private final DictionaryBudget budget;
+    private final MinuteLimiter limiter = new MinuteLimiter(MAX_SAVES_PER_MINUTE);
+    private final Semaphore db = new Semaphore(DB_PERMITS);
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** 게임 번호 → 그 게임의 줄 맨 끝 작업. 줄이 비면 지운다 */
+    private final Map<Long, CompletableFuture<String>> lastByGame = new ConcurrentHashMap<>();
+    private volatile boolean closing;
+
+    public PlayVocabularyService(MemberService memberService, WordService wordService, VocabularyService vocabularyService,
+                                 @Value("${custom.dictionary.playCallsPerDay}") int dictionaryCallsPerDay) {
+        this.memberService = memberService;
+        this.wordService = wordService;
+        this.vocabularyService = vocabularyService;
+        this.budget = new DictionaryBudget(dictionaryCallsPerDay);
+    }
+
+    /**
+     * 다른 스레드에서 저장하고 결과를 done으로 넘긴다. 바로 거절할 때는 이 스레드에서 done을 부른다.
+     * done은 방 루프로 다시 넘겨야 한다. 예외는 던지지 않는다.
+     *
+     * @param memberId 플레이어의 회원 번호. 게스트면 null
+     * @param done     저장했거나 이미 단어장에 있으면 null, 아니면 실패 이유
+     */
+    public void save(long gameId, Long memberId, String word, Consumer<String> done) {
+        // 기다릴 필요가 없는 거절은 줄을 세우지 않는다.
+        String rejected = reject(gameId, memberId);
+        if (rejected != null) {
+            done.accept(rejected);
+            return;
+        }
+
+        CompletableFuture<String> saving = lastByGame.compute(gameId, (id, last) ->
+                (last == null ? CompletableFuture.<String>completedFuture(null) : last)
+                        .handleAsync((ignoredResult, ignoredError) -> trySave(gameId, memberId, word), executor)
+                        // 서버를 내리는 중이라 실행하지 못한 작업은 error로 온다. 결과를 알린 뒤에 다음 저장을 시작한다.
+                        .whenComplete((reason, error) -> done.accept(error == null ? reason : FAILED)));
+        saving.whenComplete((reason, error) -> lastByGame.remove(gameId, saving));
+    }
+
+    private String reject(long gameId, Long memberId) {
+        if (memberId == null) return "로그인한 플레이어만 단어장에 저장할 수 있습니다";
+        if (closing) return FAILED;
+        if (!limiter.tryAcquire(gameId)) return "단어장 저장 한도 초과 (게임당 분당 " + MAX_SAVES_PER_MINUTE + "회)";
+        return null;
+    }
+
+    private String trySave(long gameId, long memberId, String rawName) {
+        String name = rawName.strip();
+        try {
+            // 트랜잭션으로 묶지 않는다. 사전 조회는 외부 HTTP라 기다리는 동안 DB 연결을 붙잡게 된다.
+            Member member = withDb(() -> memberService.findById(memberId).orElse(null));
+            if (member == null) return "회원을 찾을 수 없습니다";
+
+            Word word = null;
+            if (WordService.canBeNoun(name)) {
+                word = withDb(() -> wordService.findSaved(name).orElse(null));
+                if (word == null && !budget.isUnknown(name)) {
+                    if (!budget.tryCall()) return "오늘은 처음 나온 단어를 더 저장할 수 없습니다";
+                    word = wordService.findNoun(name).orElse(null);
+                    if (word == null) budget.rememberUnknown(name);
+                }
+            }
+            if (word == null) return "사전에 없는 단어이거나 명사가 아닙니다";
+
+            long wordId = word.getId();
+            withDb(() -> vocabularyService.add(member, wordId));
+            return null;
+        } catch (ServiceException e) {
+            // 이미 있는 단어는 실패가 아니다. 같은 단어를 또 맞혀도 단어장에 있으면 된다.
+            if ("409-2".equals(e.getRsData().resultCode())) return null;
+            return e.getRsData().msg();
+        } catch (RuntimeException e) {
+            log.warn("게임 {}의 단어장 저장 실패", gameId, e);
+            return FAILED;
+        }
+    }
+
+    private <T> T withDb(Supplier<T> work) {
+        db.acquireUninterruptibly();
+        try {
+            return work.get();
+        } finally {
+            db.release();
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        shutdown(SHUTDOWN_WAIT);
+    }
+
+    /** 이미 받은 저장은 wait까지만 기다리고, 남은 것은 실패로 알린다. */
+    void shutdown(Duration wait) {
+        closing = true;
+        try {
+            CompletableFuture.allOf(lastByGame.values().toArray(CompletableFuture[]::new))
+                    .get(wait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.warn("서버를 내리면서 끝나지 않은 단어장 저장을 멈춥니다 (게임 {}개)", lastByGame.size());
+        }
+        executor.shutdownNow();
+    }
+}

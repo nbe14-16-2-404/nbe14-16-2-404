@@ -1,7 +1,7 @@
 // 회원 스크립트보다 먼저 실행되는 "플랫폼 런타임".
 //
 // 하는 일
-//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, broadcast, print)를 전역에 만든다.
+//  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, market, broadcast, print)를 전역에 만든다.
 //  2. Java 쪽 host(HostApi)는 이 함수의 클로저 안에만 두어서 회원 코드가 직접 못 만지게 한다.
 //  3. 마지막에 dispatch(type, json) 함수를 돌려준다. Java(Room)는 게임 중 일이 생기면 이 함수를 부른다.
 //
@@ -14,6 +14,7 @@
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
+//  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
 //  - await http.fetch(url, opts)   ≈ HttpService:RequestAsync (게임 설정에서 허용한 도메인만)
 (function (host, partsJson) {
   'use strict';
@@ -22,6 +23,78 @@
   // GraalJS 전용 내장 함수 중 필요 없는 것 제거 (파일 IO 는 샌드박스 정책으로 이미 막혀 있음)
   delete globalThis.load;
   delete globalThis.loadWithNewGlobal;
+
+  // 배열 내장 함수는 길이만큼 돌고, 도는 동안 밖에서 멈출 수 없다. { length: 9e15 } 같은 가짜 배열로 방을 세우지 못하게 길이를 막는다.
+  // Proxy 는 검사할 때와 실제로 돌 때 길이를 다르게 답할 수 있어서 없앤다.
+  delete globalThis.Proxy;
+  const MAX_ARRAY = 1000000;
+  const { apply, getOwnPropertyDescriptor, getPrototypeOf } = Reflect;
+  const isArray = Array.isArray;
+  // Uint8Array 같은 타입 배열의 길이는 실제 메모리만큼이라 메모리 제한이 막는다. 바꿔치기만 못 하게 고정한다
+  const typedArray = getPrototypeOf(Uint8Array.prototype);
+  Object.defineProperty(typedArray, 'length', { configurable: false });
+  const checkTotal = (length) => {
+    if (typeof length !== 'number' || length > MAX_ARRAY) throw new RangeError('배열은 ' + MAX_ARRAY + '칸까지만 다룰 수 있습니다');
+  };
+  const checkLength = (target) => {
+    if (target === null || (typeof target !== 'object' && typeof target !== 'function')) return;
+    let owner = target;
+    let d;
+    while (owner && !(d = getOwnPropertyDescriptor(owner, 'length'))) owner = getPrototypeOf(owner);
+    if (!d || owner === typedArray) return;
+    // getter 는 읽을 때마다 다른 길이를 줄 수 있어서 거절한다
+    checkTotal(d.value);
+  };
+  const replace = (owner, name, value) =>
+    Object.defineProperty(owner, name, { value, writable: true, configurable: true, enumerable: false });
+  const { flat, map, push } = Array.prototype;
+  const native = { flat, map, push };
+  for (const name of Object.getOwnPropertyNames(Array.prototype)) {
+    // push, pop, at 등은 길이만큼 돌지 않는다
+    if (['constructor', 'length', 'push', 'pop', 'at', 'keys', 'values', 'entries'].includes(name)) continue;
+    const original = Array.prototype[name];
+    // 자주 불리므로 보통 배열은 여기서 바로 통과시킨다
+    replace(Array.prototype, name, { [name]() {
+      if (!isArray(this) || this.length > MAX_ARRAY) checkLength(this);
+      return apply(original, this, arguments);
+    } }[name]);
+  }
+  // flat, flatMap 은 안쪽 배열의 길이만큼도 돈다. 안쪽 배열이 있을 때만 여기서 직접 돌아 도는 중에 멈출 수 있게 한다.
+  // 원소마다 도는 코드는 실행 문장 수와 메모리를 쓰므로, 안쪽 배열이 없거나 크면 내장 함수에 맡긴다.
+  const flatten = (source, depth) => {
+    checkLength(source);
+    const compact = apply(native.flat, source, [0]); // 빈칸만 빼고, 안쪽 배열은 풀지 않는다
+    checkLength(compact);
+    if (!(depth >= 1)) return compact;
+    // 첫 안쪽 배열을 찾는다. some(isArray) 은 원소마다 메모리를 200바이트쯤 써서, 몸통 없는 반복문으로 문장 수도 아낀다
+    const length = compact.length;
+    let i = 0;
+    for (let v; i < length && (typeof (v = compact[i]) !== 'object' || !isArray(v)); i++);
+    if (i >= length) return compact;
+    const out = [];
+    append(out, compact, depth);
+    return out;
+  };
+  const append = (out, items, depth) => {
+    const length = items.length; // 도는 중에 길이가 바뀌어도 처음 길이까지만 돈다
+    for (let i = 0; i < length; i++) {
+      const v = items[i];
+      if (depth >= 1 && isArray(v)) {
+        if (v.length > 8) {
+          const flat = flatten(v, depth - 1);
+          checkTotal(out.length + flat.length);
+          apply(native.push, out, flat);
+        } else append(out, v, depth - 1);
+      } else if (v !== undefined || i in items) out[out.length] = v;
+    }
+  };
+  replace(Array.prototype, 'flat', { flat(depth = 1) { return flatten(this, Number(depth)); } }.flat);
+  replace(Array.prototype, 'flatMap', { flatMap(fn, thisArg) {
+    checkLength(this);
+    return flatten(apply(native.map, this, [fn, thisArg]), 1);
+  } }.flatMap);
+  const arrayFrom = Array.from;
+  replace(Array, 'from', { from(source) { checkLength(source); return apply(arrayFrom, this, arguments); } }.from);
 
   const describe = (e) => {
     if (e instanceof Error) {
@@ -124,7 +197,10 @@
   // ---------- 플레이어 ----------
   const playerObjs = new Map(); // id -> Player
   const playerStats = new Map(); // id -> { 이름: 값 }
-  const joinHandlers = [], leaveHandlers = [], chatHandlers = [];
+  const pendingSaves = new Map(); // 단어장 저장 id -> resolve
+  let nextSave = 1;
+  const playerOwned = new Map(); // id -> 가진 상품 코드 Set
+  const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
   class Player {
     constructor(id, name) { this.id = id; this.name = name; Object.freeze(this); }
@@ -146,6 +222,27 @@
       playerStats.get(this.id)[name] = value;
       host.setStat(this.id, String(name), toJson(value));
     }
+    /** 이 게임의 상품을 가지고 있는지. 예전에 산 것도 true */
+    owns(code) { return (playerOwned.get(this.id) || new Set()).has(code); }
+    /**
+     * v1 단어장에 저장한다. { ok, reason } 을 돌려준다. 게스트이거나 사전에 없는 단어면 ok 가 false.
+     * 예외로 알리지 않는 이유: 게스트는 흔한데, 예외면 await 뒤의 점수 올리기 같은 코드까지 멈춘다.
+     * 채팅에서 잘라 낸 단어는 비어 있거나 없을 수도 있어서(undefined), 잘못된 단어도 똑같이 결과로 알린다.
+     */
+    saveToVocabulary(word) {
+      let clean;
+      try {
+        clean = checkWord(word, '단어');
+      } catch (e) {
+        return Promise.resolve(Object.freeze({ ok: false, reason: e.message }));
+      }
+      return new Promise((resolve) => {
+        const id = nextSave++;
+        const err = host.saveToVocabulary(id, this.id, clean);
+        if (err) { resolve(Object.freeze({ ok: false, reason: err })); return; }
+        pendingSaves.set(id, resolve);
+      });
+    }
     getStat(name) { return (playerStats.get(this.id) || {})[name]; }
     toString() { return 'Player(' + this.name + ')'; }
   }
@@ -155,7 +252,28 @@
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
     /** 플레이어가 채팅을 치면 (player, text) */
     onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
+    /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
+    onPurchase(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); purchaseHandlers.push(fn); },
     all() { return [...playerObjs.values()]; },
+  });
+
+  // ---------- 상품 판매 ----------
+  // 스크립트는 "확인 창을 띄워 달라"고만 할 수 있다. 사용자 몰래 코인을 쓰지 못하게, 결제하는 API 는 아예 만들지 않는다.
+  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 HostApi 에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
+  const market = Object.freeze({
+    /** 게임 주인이 등록한 상품인지. 상품을 등록하기 전에도 게임이 돌아가게 할 때 쓴다 */
+    hasProduct(code) { return typeof code === 'string' && host.hasProduct(code); },
+    /** 구매 확인 창을 띄운다. { ok, reason } 을 돌려준다. ok 는 "창을 띄웠다"는 뜻이지 "샀다"가 아니다 */
+    prompt(player, code) {
+      if (!(player instanceof Player)) throw new TypeError('market.prompt 의 첫 번째 값은 플레이어여야 합니다');
+      if (typeof code !== 'string' || !host.hasProduct(code)) throw new Error('이 게임에 등록되지 않은 상품입니다: ' + code);
+      const fail = (reason) => Object.freeze({ ok: false, reason });
+      if (!player.online) return fail('이미 나간 플레이어입니다');
+      if (player.owns(code)) return fail('이미 가진 상품입니다');
+      const err = host.promptPurchase(player.id, code);
+      if (err) return fail(err);
+      return Object.freeze({ ok: true });
+    },
   });
 
   // ---------- 타이머 ----------
@@ -207,12 +325,39 @@
     hasSecret(name) { return host.hasSecret(String(name)); },
   });
 
+  // ---------- 한국어 ----------
+  // 계산은 Java 의 DueumRule(v1 끝말잇기와 같은 코드)과 Chosung 이 한다.
+  // 글자 수를 막는 이유: Java 쪽 계산은 실행 문장 수 제한에 안 걸려서, 아주 긴 문자열을 넘기면 방이 멈출 수 있다.
+  const MAX_WORD = 100;
+  const checkWord = (v, what) => {
+    if (typeof v !== 'string' || !v) throw new TypeError(what + ' 은(는) 빈 문자열이 아닌 문자열이어야 합니다');
+    if (v.length > MAX_WORD) throw new TypeError(what + ' 은(는) ' + MAX_WORD + '자까지입니다');
+    return v;
+  };
+  const korean = Object.freeze({
+    /** 앞 단어(또는 끝 글자) 뒤에 이을 수 있는 첫 글자들. '력' → ['력', '역'] */
+    allowedFirstChars(last) {
+      const chars = [...checkWord(last, '글자')]; // 이모지처럼 두 칸을 쓰는 글자를 쪼개지 않는다
+      const ch = chars[chars.length - 1];
+      return ch.length === 1 ? [...host.allowedFirstChars(ch)] : [ch];
+    },
+    /** 두음법칙까지 따져서 이을 수 있는지. 글자끼리도('력', '역'), 단어끼리도('노력', '역사') 된다 */
+    canFollow(last, first) {
+      const [ch] = checkWord(first, '글자');
+      return korean.allowedFirstChars(last).includes(ch);
+    },
+    /** 초성만 뽑는다. '사과' → 'ㅅㄱ' */
+    chosung(word) { return host.chosung(checkWord(word, '단어')); },
+  });
+
   // ---------- 전역에 공개 ----------
   const api = {
     workspace,
     players,
     datastore,
     http,
+    korean,
+    market,
     after: (sec, fn) => schedule(sec, fn, false),
     every: (sec, fn) => schedule(sec, fn, true),
     broadcast: (text) => host.broadcast(String(text)),
@@ -231,6 +376,7 @@
         const p = new Player(e.id, e.name);
         playerObjs.set(e.id, p);
         playerStats.set(e.id, {});
+        playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
       }
@@ -240,6 +386,7 @@
         for (const fn of leaveHandlers.slice()) safeCall(fn, p);
         playerObjs.delete(e.id);
         playerStats.delete(e.id);
+        playerOwned.delete(e.id);
         break;
       }
       case 'touch': {
@@ -272,6 +419,21 @@
           text: r.text,
           json() { return parse(r.text); },
         }));
+        break;
+      }
+      case 'purchase': {
+        const p = playerObjs.get(e.playerId);
+        // 그 사이 나갔으면 다음에 들어올 때 owned 로 받는다. 같은 알림이 두 번 와도 효과는 한 번만 준다
+        if (!p || p.owns(e.code)) break;
+        playerOwned.get(p.id).add(e.code);
+        for (const fn of purchaseHandlers.slice()) safeCall(fn, p, e.code);
+        break;
+      }
+      case 'vocabulary': {
+        const resolve = pendingSaves.get(e.id);
+        if (!resolve) break;
+        pendingSaves.delete(e.id);
+        resolve(Object.freeze(e.error ? { ok: false, reason: e.error } : { ok: true }));
         break;
       }
       case 'timer': {

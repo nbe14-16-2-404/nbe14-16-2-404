@@ -19,7 +19,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -33,7 +38,7 @@ import java.util.stream.Collectors;
  * API 명세: https://kdict.korean.go.kr/standard/openapi/openApiInfo.do
  */
 @Slf4j // log 필드를 만들어 준다
-public class StdictDictionaryService implements DictionaryService {
+public class StdictDictionaryService implements DictionaryService, AutoCloseable {
     // 사전 API가 품사 이름으로 돌려주는 값. 끝말잇기는 명사만 쓴다.
     private static final String NOUN = "명사";
     // 검색 API의 pos 값 중 명사
@@ -54,6 +59,9 @@ public class StdictDictionaryService implements DictionaryService {
     private final String apiKey;
     private final WordRepository wordRepository;
     private final ObjectMapper objectMapper;
+    // 사전 호출을 다른 스레드에서 할 때 쓴다: 무작위 쪽을 응답과 상관없이 뒤에서 받을 때, 두음법칙 글자별 첫 쪽을 동시에 받을 때.
+    // 운영은 가상 스레드, 테스트는 같은 스레드에서 바로 실행하는 것을 넣는다.
+    private final Executor executor;
 
     // 이미 사전 API에서 후보를 받아 온 첫 글자. 같은 글자를 다시 물으면 API를 부르지 않고 DB에서만 찾는다.
     // 사전에 단어가 몇 개 없는 글자(DB에 쌓여도 ENOUGH_CANDIDATES에 못 미치는 글자)를 매번 다시 묻지 않으려는 것이다.
@@ -61,6 +69,9 @@ public class StdictDictionaryService implements DictionaryService {
     private final Set<Character> fetchedFirstChars = ConcurrentHashMap.newKeySet();
 
     /**
+     * 모든 사전 호출을 같은 스레드에서 하는 사전을 만든다. 테스트에서 결과를 바로 확인하려고 둔다.
+     * 운영은 DictionaryConfig가 아래 생성자로 뒤에서 도는 실행기를 넣는다.
+     *
      * @param restClient     사전 검색 주소(search.do)를 기본 주소로 가진 HTTP 클라이언트
      * @param apiKey         사전 Open API 인증 키
      * @param wordRepository 찾은 단어를 저장하고 다시 찾는 데 쓴다
@@ -72,10 +83,45 @@ public class StdictDictionaryService implements DictionaryService {
             WordRepository wordRepository,
             ObjectMapper objectMapper
     ) {
+        // Runnable::run은 넘겨받은 작업을 부른 스레드에서 바로 실행한다. (기다리지 않는 효과가 없다)
+        this(restClient, apiKey, wordRepository, objectMapper, Runnable::run);
+    }
+
+    /**
+     * @param restClient         사전 검색 주소(search.do)를 기본 주소로 가진 HTTP 클라이언트
+     * @param apiKey             사전 Open API 인증 키
+     * @param wordRepository     찾은 단어를 저장하고 다시 찾는 데 쓴다
+     * @param objectMapper       응답 JSON을 읽는 데 쓴다
+     * @param executor       사전 호출을 다른 스레드에서 할 때 쓴다. 무작위 쪽 받기와 두음법칙 글자별 동시 조회 (WORD-72).
+     *                       ExecutorService면 이 사전이 닫을 때 함께 닫는다(close 참고).
+     */
+    public StdictDictionaryService(
+            RestClient restClient,
+            String apiKey,
+            WordRepository wordRepository,
+            ObjectMapper objectMapper,
+            Executor executor
+    ) {
         this.restClient = restClient;
         this.apiKey = apiKey;
         this.wordRepository = wordRepository;
         this.objectMapper = objectMapper;
+        this.executor = executor;
+    }
+
+    /**
+     * 서버가 내려갈 때 스프링이 부른다. (@Bean의 destroyMethod 기본값이 빈의 close 메서드를 찾아 부른다)
+     * 실행기가 ExecutorService면 닫는다. close는 이미 시작한 받기가 끝날 때까지(최대 사전 타임아웃만큼) 기다린다.
+     * <p>
+     * 실행기를 설정 클래스가 아니라 여기서 닫는 이유: 이 빈은 WordRepository를 받아 만들어져서, 스프링은 JPA를 닫기 전에
+     * 이 빈을 먼저 정리한다. 그래서 닫히기를 기다리는 동안 뒤에서 하는 저장이 닫힌 DB 연결 때문에 실패하지 않는다.
+     */
+    @Override
+    public void close() {
+        if (executor instanceof ExecutorService executorService) {
+            log.info("사전 실행기를 닫습니다.");
+            executorService.close();
+        }
     }
 
     /**
@@ -119,12 +165,14 @@ public class StdictDictionaryService implements DictionaryService {
     /**
      * 그 글자로 시작하는 명사를 돌려준다.
      * DB에 그 글자로 시작하는 단어가 충분히 있으면 DB에서만 찾는다.
-     * 모자라면 사전 API에서 최대 20개(첫 쪽 10개와 무작위로 고른 한 쪽 10개)를 받아 저장한 뒤 DB에서 찾는다.
+     * 모자라면 사전 API에서 첫 쪽 10개를 받아 저장한 뒤 DB에서 찾는다.
      * DB에는 사용자가 낸 단어도 쌓이므로 후보는 시간이 지날수록 늘어난다.
      * <p>
      * 사전의 모든 단어를 돌려주지는 못한다. 시작 검색이 느려서(10개에 약 1초) 조금씩만 받는다.
      * 첫 쪽만 받으면 가나다순으로 앞쪽 단어만 모여서(예: "무"는 "무가", "무가내"…) 봇이 늘 비슷한 단어를 낸다.
      * 그래서 한 쪽을 더 무작위로 받아 후보를 섞는다.
+     * 이 무작위 쪽은 응답을 기다리지 않고 뒤에서 받는다(WORD-72). 그래서 그 글자로 처음 이을 때는 첫 쪽 단어만 후보이고,
+     * 무작위 쪽 단어는 저장된 뒤의 요청부터 섞인다. 응답 시간에서 시작 검색 한 번(약 1초)을 빼려고 이 차이를 받아들인다.
      *
      * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없으면 503-1
      */
@@ -153,24 +201,120 @@ public class StdictDictionaryService implements DictionaryService {
             params.put("num", BOT_PAGE_SIZE);
 
             SearchResult firstPage = search(params);
-            List<DictionaryEntry> candidates = new ArrayList<>(firstPage.entries());
+            saveIfAbsent(distinctByName(firstPage.entries()));
+            // 첫 쪽을 저장한 지금 표시한다. 무작위 쪽을 받는 동안 같은 글자 요청이 와도 사전을 다시 부르지 않게 하려는 것이다.
+            // 무작위 쪽이 실패해도 다시 받지 않는다. 첫 쪽으로 후보는 이미 있고, 서버를 다시 띄우면 다시 받는다.
+            fetchedFirstChars.add(firstChar);
 
             // 전체 쪽 수. 나머지가 있으면 한 쪽이 더 있으므로 올림한다.
             int pageCount = Math.min(MAX_PAGE, (firstPage.total() + BOT_PAGE_SIZE - 1) / BOT_PAGE_SIZE);
 
             if (pageCount > 1) {
+                // 뒤에서 도는 작업은 이 메서드가 끝난 뒤에도 조건을 읽으므로, 같은 Map을 같이 쓰지 않게 복사한다.
+                Map<String, Object> randomPageParams = new LinkedHashMap<>(params);
                 // start는 "몇 번째 단어부터"가 아니라 "몇 번째 쪽"이다. 2쪽부터 마지막 쪽 사이에서 하나를 고른다.
-                params.put("start", ThreadLocalRandom.current().nextInt(2, pageCount + 1));
-                candidates.addAll(search(params).entries());
+                randomPageParams.put("start", ThreadLocalRandom.current().nextInt(2, pageCount + 1));
+                try {
+                    executor.execute(() -> fetchRandomPage(firstCharText, randomPageParams));
+                } catch (RejectedExecutionException e) {
+                    // 서버가 내려가는 중이라 실행기가 닫혔다. 무작위 쪽은 없어도 되는 작업이라 요청을 실패시키지 않고 넘어간다.
+                    // (실제로는 톰캣이 처리 중인 요청을 끝낸 뒤에 실행기를 닫아서 드물다. PR #84 리뷰)
+                    log.warn("실행기가 닫혀 봇 후보의 무작위 쪽을 받지 않습니다. ({})", describe(randomPageParams));
+                }
             }
-
-            saveIfAbsent(distinctByName(candidates));
-            fetchedFirstChars.add(firstChar);
         }
 
         return wordRepository.findByFirstChar(firstCharText).stream()
                 .map(DictionaryEntry::from)
                 .toList();
+    }
+
+    /**
+     * 여러 글자로 시작하는 명사를 한꺼번에 찾는다. 글자가 둘 이상이면 글자마다 다른 스레드에서 동시에 찾는다.
+     * 두음법칙으로 시작 글자가 둘이 되는 경우(예: "력"·"역") 첫 쪽 검색 두 번(각 약 1초)을 차례로 기다리지 않으려는 것이다. (WORD-72)
+     * <p>
+     * 트랜잭션 안에서 불리면 동시에 하지 않고 차례로 찾는다. 다른 스레드는 부른 쪽의 트랜잭션에 참여하지 않아,
+     * 아직 커밋하지 않은 데이터를 보지 못하고 부른 쪽이 롤백돼도 다른 스레드가 저장한 단어는 남기 때문이다.
+     * (단어 제출은 사전 조회를 트랜잭션 밖에서 하므로 동시에 찾는다. WORD-59)
+     *
+     * @throws ServiceException 어느 한 글자라도 사전 API에 연결할 수 없으면 503-1
+     */
+    @Override
+    public List<DictionaryEntry> findNounsStartingWithAny(List<Character> firstChars) {
+        // 한 글자면 스레드를 옮길 이유가 없다. 대부분의 글자가 여기에 해당한다.
+        // 트랜잭션 안이면 차례로 찾는다. "트랜잭션 밖에서 불러야 한다"를 주석이 아니라 코드로 지키려는 것이다. (PR #90 리뷰)
+        if (firstChars.size() <= 1 || TransactionSynchronizationManager.isActualTransactionActive()) {
+            return DictionaryService.super.findNounsStartingWithAny(firstChars);
+        }
+
+        // 모두 먼저 출발시킨 뒤에 기다린다. 출발과 기다림을 한 스트림에서 섞으면 하나씩 차례로 기다리게 된다.
+        List<CompletableFuture<List<DictionaryEntry>>> futures = firstChars.stream()
+                .map(firstChar -> supplyInBackground(firstChar))
+                .toList();
+
+        // 한 글자가 실패해도 다른 글자의 작업은 멈추지 않고 끝까지 돌아 저장까지 한다. 일부러 그대로 둔다.
+        // 사전 장애 때 하루 한도를 한 번 더 쓸 수 있지만(차례로 부를 때는 앞 글자가 실패하면 뒤 글자를 부르지 않았다),
+        // 이미 출발한 HTTP 요청은 취소해도 멈추지 않고, 성공한 글자의 단어는 다음 요청의 후보로 쓰인다.
+        try {
+            // join은 그 글자의 결과가 올 때까지 기다린다. 둘 다 이미 달리고 있어서 걸리는 시간은 더 느린 하나만큼이다.
+            return futures.stream()
+                    .flatMap(future -> future.join().stream())
+                    .toList();
+        } catch (CompletionException e) {
+            // join은 작업에서 난 예외를 CompletionException으로 감싸서 던진다.
+            // 그대로 두면 503-1(사전 장애)이 아니라 500으로 나가므로, 원래 예외(ServiceException)를 꺼내 다시 던진다.
+            if (e.getCause() instanceof RuntimeException cause) {
+                throw cause;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * 한 글자의 명사 찾기를 실행기에서 시작한다.
+     * 실행기가 닫혀 있으면(서버가 내려가는 중) 부른 스레드에서 바로 찾는다. 결과가 꼭 필요한 작업이라 건너뛸 수 없다.
+     */
+    private CompletableFuture<List<DictionaryEntry>> supplyInBackground(char firstChar) {
+        try {
+            return CompletableFuture.supplyAsync(() -> findNounsStartingWith(firstChar), executor);
+        } catch (RejectedExecutionException e) {
+            return CompletableFuture.completedFuture(findNounsStartingWith(firstChar));
+        }
+    }
+
+    /**
+     * 봇 후보의 무작위 쪽을 받아 저장한다. 응답과 상관없이 뒤에서 실행된다.
+     * <p>
+     * 예외를 밖으로 던지지 않는다. 이 작업의 결과를 기다리는 쪽이 없어서, 던지면 아무도 받지 못하고 사라진다.
+     * 실패해도 사용자 응답은 이미 나갔고 첫 쪽 후보가 있으므로 로그만 남긴다.
+     *
+     * @param firstCharText 후보의 첫 글자
+     * @param params        무작위 쪽 번호(start)까지 넣은 검색 조건
+     */
+    private void fetchRandomPage(String firstCharText, Map<String, Object> params) {
+        try {
+            // 사전을 먼저 부른다. 실패하거나 결과가 없으면 DB를 조회할 필요가 없고(운영 DB 연결은 5개뿐),
+            // 아래 동음이의어 비교도 사전 응답을 기다린 뒤의 DB 상태로 해야 그사이 저장된 단어까지 본다. (PR #84 리뷰)
+            List<DictionaryEntry> entries = distinctByName(search(params).entries());
+
+            if (entries.isEmpty()) {
+                return;
+            }
+
+            // 첫 쪽과 따로 저장하므로, 이미 DB에 있는 단어와 글자는 같고 번호가 다른 항목(동음이의어)은 뺀다.
+            // 모두 저장하면 봇이 무작위로 고를 때 그 단어가 더 자주 뽑힌다.
+            // 번호까지 같은 항목은 같은 단어라 남긴다. saveIfAbsent가 범주 없이 저장돼 있던 단어의 범주를 채운다.
+            List<Word> saved = wordRepository.findByFirstChar(firstCharText);
+            Set<String> savedNames = saved.stream().map(Word::getName).collect(Collectors.toSet());
+            Set<String> savedCodes = saved.stream().map(Word::getDictionaryCode).collect(Collectors.toSet());
+
+            saveIfAbsent(entries.stream()
+                    .filter(entry -> savedCodes.contains(entry.dictionaryCode()) || !savedNames.contains(entry.name()))
+                    .toList());
+        } catch (RuntimeException e) {
+            // 사전 호출 실패(503-1)는 search가 원인을 이미 남겼다. 여기서는 무작위 쪽을 못 받았다는 것만 남긴다.
+            log.warn("봇 후보의 무작위 쪽을 받지 못했습니다: {} ({})", e.getClass().getSimpleName(), describe(params));
+        }
     }
 
     /**

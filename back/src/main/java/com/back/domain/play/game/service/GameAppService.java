@@ -6,13 +6,17 @@ import com.back.domain.play.game.dto.GameDraftDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.entity.GameAppStatus;
 import com.back.domain.play.game.entity.GameVersion;
+import com.back.domain.play.game.event.GameHiddenEvent;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.repository.GameVersionRepository;
+import com.back.domain.play.game.sample.GameSample;
+import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.script.ServerScript;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -35,7 +39,9 @@ public class GameAppService {
 
     private final GameAppRepository gameAppRepository;
     private final GameVersionRepository gameVersionRepository;
+    private final GameSampleService gameSampleService;
     private final ObjectMapper objectMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public Page<GameApp> findPublishedPage(int page, int pageSize) {
@@ -61,12 +67,26 @@ public class GameAppService {
 
     @Transactional
     public GameApp create(Member owner, String title, String description, Place place) {
+        return create(owner, title, description, List.of(), place);
+    }
+
+    @Transactional
+    public GameApp create(Member owner, String title, String description, List<String> allowedHosts, Place place) {
+        checkLimits(place);
         place.normalize();
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
-                gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), List.of(),
+                gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
                 place.dimension, objectMapper.writeValueAsString(place.parts), place.script));
         return gameApp;
+    }
+
+    /** 템플릿의 맵·스크립트·허용 도메인을 복사해 시작한다. 설명을 비우면 템플릿 설명을 쓴다. 비밀키는 복사하지 않는다. */
+    @Transactional
+    public GameApp createFromTemplate(Member owner, String title, String description, String template) {
+        GameSample sample = gameSampleService.findTemplate(template);
+        return create(owner, title, description.isBlank() ? sample.description() : description,
+                sample.allowedHosts(), sample.place());
     }
 
     @Transactional(readOnly = true)
@@ -82,11 +102,7 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.checkOwner(actor);
 
-        if (place.parts != null && place.parts.size() > Place.MAX_PARTS)
-            throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
-        if (place.script != null && place.script.length() > Place.MAX_SCRIPT_CHARS)
-            throw new ServiceException("400-1", "스크립트는 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
-
+        checkLimits(place);
         place.normalize();
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
@@ -111,12 +127,30 @@ public class GameAppService {
         return gameApp;
     }
 
-    /** 운영자 비공개 처리. 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
+    /** 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
     @Transactional
     public GameApp hide(long id) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.hide();
+        eventPublisher.publishEvent(new GameHiddenEvent(id));
         return gameApp;
+    }
+
+    /** 운영자가 비공개를 푼다. */
+    @Transactional
+    public GameApp unhide(long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.unhide();
+        return gameApp;
+    }
+
+    /** 운영자가 비공개로 바꾼 게임. 최근에 바뀐 순 */
+    @Transactional(readOnly = true)
+    public Page<GameApp> findHiddenPage(int page, int pageSize) {
+        return gameAppRepository.findByStatus(
+                GameAppStatus.HIDDEN,
+                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "modifiedAt", "id"))
+        );
     }
 
     /** 방 서버가 방을 열 때 쓰는 맵 + 스크립트. version 0은 초안(테스트 플레이)이다. */
@@ -152,6 +186,13 @@ public class GameAppService {
         place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
         });
         return place;
+    }
+
+    private static void checkLimits(Place place) {
+        if (place.parts != null && place.parts.size() > Place.MAX_PARTS)
+            throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
+        if (place.script != null && place.script.length() > Place.MAX_SCRIPT_CHARS)
+            throw new ServiceException("400-1", "스크립트는 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
     }
 
     /** 주소를 붙여 넣어도 도메인만 남긴다. 도메인이 아니면 조용히 버리지 않고 400-1로 알린다. */

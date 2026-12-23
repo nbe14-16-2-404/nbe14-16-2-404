@@ -6,6 +6,8 @@ import com.back.domain.play.game.place.Place;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.script.HostApi;
 import com.back.domain.play.script.ServerScript;
+import java.io.IOException;
+import com.back.domain.play.vocabulary.PlayVocabularyService;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,16 +16,18 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -55,9 +59,17 @@ public class Room implements HostApi.Target {
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
     static final int MAX_PARTS = 3000;
+    /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
+    static final int MAX_STAT_CHARS = 50;
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_PENDING_FETCHES = 10;
+    /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
+    static final int MAX_PENDING_SAVES = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
+    /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
+    static final int SHUTDOWN_GRACE_SECONDS = 3;
+    /** 짝이 없는 서로게이트. 짝이 맞는 이모지는 한 글자로 읽혀 걸리지 않는다 */
+    private static final Pattern LONE_SURROGATE = Pattern.compile("\\p{Cs}");
 
     final String key;
     private final String title;
@@ -71,7 +83,14 @@ public class Room implements HostApi.Target {
     private final ScheduledExecutorService loop;
     private final HttpGateway gateway;
     private final HttpGateway.Grant grant;
+    private final PlayVocabularyService vocabularyService;
     private int pendingFetches;
+    private int pendingSaves;
+    /**
+     * 플레이어 번호 → 회원 번호. 게스트는 넣지 않는다. 나간 뒤에도 지우지 않아야 onLeave 에서 단어장에 저장할 수 있다.
+     * 지금은 누구인지 몰라 비어 있고, 입장권(WORD-88)이 생기면 들어올 때 채운다
+     */
+    private final Map<String, Long> memberIds = new HashMap<>();
 
     private final Map<String, Part> parts = new LinkedHashMap<>();
     private final Map<String, PlayerState> players = new LinkedHashMap<>();
@@ -80,8 +99,10 @@ public class Room implements HostApi.Target {
     private final Set<String> dirtyParts = new LinkedHashSet<>();
     private final Set<String> removedParts = new LinkedHashSet<>();
     private final String scriptCode;
+    /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
+    private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
-    private ServerScript script;
+    private volatile ServerScript script; // shutdown 이 다른 스레드에서 읽는다
     private boolean statsDirty;
     private int playerSeq;
     private int partSeq;
@@ -91,9 +112,12 @@ public class Room implements HostApi.Target {
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
     int pendingJoins;
     boolean closed;
+    /** 이 방의 자리 수. 들어오는 중인 사람(pendingJoins)과 들어온 사람을 함께 센다. RoomManager 의 락 안에서만 읽고 쓴다 */
+    int seats;
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
-         ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant) {
+         ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
+         PlayVocabularyService vocabularyService) {
         this.key = key;
         this.title = title;
         this.draft = draft;
@@ -105,6 +129,7 @@ public class Room implements HostApi.Target {
         this.scriptCode = place.script;
         this.gateway = gateway;
         this.grant = grant;
+        this.vocabularyService = vocabularyService;
         for (Part p : place.parts) parts.put(p.id, p.copy());
         this.loop = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "room-" + key);
@@ -115,13 +140,10 @@ public class Room implements HostApi.Target {
         loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
     }
 
-    int playerCount() {
-        return players.size(); // 대략적인 값이면 충분 (목록 화면 표시용)
-    }
-
     // ------------------------------------------------------------------ 입장 / 퇴장 / 메시지 (웹소켓 스레드 → loop)
 
     void enqueueJoin(WebSocketSession session, String name) {
+        sessions.put(session.getId(), session);
         loop.execute(() -> {
             synchronized (managerLock) {
                 pendingJoins--;
@@ -131,15 +153,24 @@ public class Room implements HostApi.Target {
     }
 
     void enqueueLeave(String sessionId) {
+        sessions.remove(sessionId);
         loop.execute(() -> leave(sessionId));
     }
 
     void enqueueMessage(String sessionId, String payload) {
-        loop.execute(() -> onMessage(sessionId, payload));
+        try {
+            loop.execute(() -> onMessage(sessionId, payload));
+        } catch (RejectedExecutionException e) {
+            // 방이 닫힌 뒤 연결이 끊기기 전에 온 메시지. 버린다
+        }
     }
 
     private void join(WebSocketSession raw, String name) {
         if (!raw.isOpen()) {
+            // 들어오기 전에 연결이 끊겼으면 잡아 둔 자리를 돌려준다
+            synchronized (managerLock) {
+                seats--;
+            }
             closeIfEmpty();
             return;
         }
@@ -147,7 +178,7 @@ public class Room implements HostApi.Target {
         p.id = "u" + (++playerSeq);
         p.name = name;
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
-        p.session = new ConcurrentWebSocketSessionDecorator(raw, 2000, 512 * 1024);
+        p.outbox = new Outbox(raw);
         p.pos = spawnPosition();
         p.move.reset(now());
         players.put(p.id, p);
@@ -178,6 +209,9 @@ public class Room implements HostApi.Target {
         String id = playerBySession.remove(sessionId);
         PlayerState p = id == null ? null : players.remove(id);
         if (p != null) {
+            synchronized (managerLock) {
+                seats--;
+            }
             broadcast(mapper.createObjectNode().put("t", "leave").put("id", p.id));
             statsDirty = true;
             dispatch("leave", mapper.createObjectNode().put("id", p.id));
@@ -204,9 +238,9 @@ public class Room implements HostApi.Target {
 
     /** 채팅: 모두에게 보여주고, 스크립트의 players.onChat 에도 알린다 (끝말잇기는 이걸로 단어를 받는다) */
     private void onChat(PlayerState p, String raw) {
-        String text = raw.replaceAll("\\p{Cntrl}", " ").strip();
+        String text = raw.replaceAll("[\\p{Cntrl}\\p{Cs}]", " ").strip();
         if (text.isEmpty()) return;
-        if (text.length() > 100) text = text.substring(0, 100);
+        text = clip(text, 100);
         long t = now();
         if (t - p.lastChatAt < CHAT_MIN_INTERVAL_MS) return; // 도배 방지
         p.lastChatAt = t;
@@ -414,7 +448,9 @@ public class Room implements HostApi.Target {
         PlayerState p = players.get(playerId);
         if (p == null) return;
         if (!p.stats.containsKey(key) && p.stats.size() >= 5) throw new IllegalStateException("stat 은 5개까지입니다");
-        p.stats.put(clip(key, 20), mapper.readTree(valueJson));
+        JsonNode value = mapper.readTree(valueJson);
+        if (value.isString()) value = mapper.getNodeFactory().stringNode(clip(value.asString(), MAX_STAT_CHARS));
+        p.stats.put(clip(key, 20), value);
         statsDirty = true;
     }
 
@@ -492,6 +528,38 @@ public class Room implements HostApi.Target {
         return null;
     }
 
+    /** 사전 조회와 DB 저장은 다른 스레드에서 하고, 결과만 방 루프에 넣는다. (fetch 와 같은 방식) */
+    @Override
+    public String saveToVocabulary(int requestId, String playerId, String word) {
+        if (pendingSaves >= MAX_PENDING_SAVES) return "동시에 저장할 수 있는 단어 수(" + MAX_PENDING_SAVES + ")를 넘었습니다";
+        pendingSaves++;
+        vocabularyService.save(grant.gameId(), memberIds.get(playerId), word, error -> {
+            try {
+                loop.execute(() -> {
+                    pendingSaves--;
+                    ObjectNode e = mapper.createObjectNode().put("id", requestId);
+                    if (error != null) e.put("error", error);
+                    dispatch("vocabulary", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+        return null;
+    }
+
+    /** 상품(WORD-113)이 아직 없어 모두 false 다. 그래서 market.prompt 는 "등록되지 않은 상품"이라고 알린다. */
+    @Override
+    public boolean hasProduct(String code) {
+        return false;
+    }
+
+    /** 구매 확인 창(WORD-92)이 아직 없다. */
+    @Override
+    public String promptPurchase(String playerId, String code) {
+        return "아직 구매할 수 없습니다";
+    }
+
     // ------------------------------------------------------------------ 도우미
 
     private void dispatch(String type, ObjectNode payload) {
@@ -530,19 +598,21 @@ public class Room implements HostApi.Target {
     }
 
     private void send(PlayerState p, ObjectNode msg) {
-        try {
-            if (p.session.isOpen()) p.session.sendMessage(new TextMessage(msg.toString()));
-        } catch (Exception e) {
-            // 느리거나 끊긴 연결. 퇴장 처리는 웹소켓 close 이벤트가 한다
-        }
+        p.outbox.send(toText(msg));
     }
 
     private void broadcast(ObjectNode msg) {
-        for (PlayerState p : players.values()) send(p, msg);
+        broadcastExcept(null, msg);
     }
 
     private void broadcastExcept(String exceptId, ObjectNode msg) {
-        for (PlayerState p : players.values()) if (!p.id.equals(exceptId)) send(p, msg);
+        TextMessage text = toText(msg); // 사람마다 다시 만들지 않고 하나를 함께 쓴다
+        for (PlayerState p : players.values()) if (!p.id.equals(exceptId)) p.outbox.send(text);
+    }
+
+    /** 반쪽짜리 이모지 글자가 있으면 전송이 실패해 받는 사람이 모두 끊기므로 다른 글자로 바꾼다. */
+    private static TextMessage toText(ObjectNode msg) {
+        return new TextMessage(LONE_SURROGATE.matcher(msg.toString()).replaceAll("\uFFFD"));
     }
 
     private void closeIfEmpty() {
@@ -550,6 +620,49 @@ public class Room implements HostApi.Target {
             if (!players.isEmpty() || pendingJoins > 0 || closed) return;
             closed = true;
         }
+        dispose();
+    }
+
+    /**
+     * 사람이 있어도 방을 닫는다. RoomManager 가 closed 를 true 로 바꾼 뒤에 부른다.
+     * 스크립트가 loop 를 붙잡고 있을 수 있으므로, 연결은 loop 를 기다리지 않고 바로 끊는다.
+     */
+    void shutdown(CloseStatus reason) {
+        loop.execute(() -> {
+            try {
+                for (String sessionId : List.copyOf(playerBySession.keySet())) leave(sessionId); // 스크립트가 onLeave 에서 저장할 기회를 준다
+            } finally {
+                dispose(); // 예외가 나도 저장소와 스레드를 돌려준다
+            }
+        });
+        for (WebSocketSession session : sessions.values()) {
+            // 받는 쪽이 느리면 오래 걸릴 수 있어서 하나씩 따로 끊는다
+            Thread.startVirtualThread(() -> {
+                try {
+                    session.close(reason);
+                } catch (IOException | RuntimeException e) {
+                    log.debug("연결을 끊지 못했습니다: room={}", key, e);
+                }
+            });
+        }
+        Thread.ofPlatform().daemon().name("room-shutdown-" + key).start(() -> {
+            try {
+                if (loop.awaitTermination(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS)) return;
+                log.warn("방을 닫는데 {}초 안에 끝나지 않아 스크립트를 멈춥니다. 나가면서 저장할 값이 빠질 수 있습니다: room={}",
+                        SHUTDOWN_GRACE_SECONDS, key);
+                // 스크립트가 붙잡고 있으면 밖에서 멈춘다. 멈출 수 없는 계산이면 close 도 끝나지 않으므로 따로 부른다
+                ServerScript s = script;
+                if (s != null) Thread.ofPlatform().daemon().name("script-stop").start(s::close);
+                if (!loop.awaitTermination(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS)) {
+                    log.error("방을 닫았지만 스크립트가 멈추지 않습니다. 서버를 다시 시작해야 합니다: room={}", key);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private void dispose() {
         onClosed.run();
         if (script != null) script.close();
         loop.shutdown();
@@ -560,8 +673,11 @@ public class Room implements HostApi.Target {
         return new double[] {v.get(0).asDouble(), v.get(1).asDouble(), v.get(2).asDouble()};
     }
 
-    private static String clip(String s, int max) {
-        return s == null ? "" : s.length() > max ? s.substring(0, max) : s;
+    /** 앞에서부터 max자만 남긴다. 이모지처럼 두 칸을 쓰는 글자가 끝에 걸리면 반쪽만 남기지 않고 뺀다 */
+    static String clip(String s, int max) {
+        if (s == null) return "";
+        if (s.length() <= max) return s;
+        return s.substring(0, Character.isHighSurrogate(s.charAt(max - 1)) ? max - 1 : max);
     }
 
     private static double sq(double x) {
@@ -576,7 +692,7 @@ public class Room implements HostApi.Target {
         String id;
         String name;
         String color;
-        WebSocketSession session;
+        Outbox outbox;
         double[] pos;
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
