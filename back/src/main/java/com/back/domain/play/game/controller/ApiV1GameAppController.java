@@ -5,11 +5,13 @@ import com.back.domain.play.game.dto.GameAppDto;
 import com.back.domain.play.game.dto.GameDraftDto;
 import com.back.domain.play.game.dto.GameTemplateDto;
 import com.back.domain.play.game.dto.GameVersionDto;
+import com.back.domain.play.game.dto.PublicGameAppDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.game.service.PlayingCounter;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
@@ -20,11 +22,13 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 // v1 끝말잇기 대전이 /api/v1/games를 쓰고 있어, 회원이 만든 게임은 /api/v1/game-apps로 나눴다.
 @RestController
@@ -37,20 +41,23 @@ public class ApiV1GameAppController {
     private final GameAppService gameAppService;
     private final GameAppDeleteService gameAppDeleteService;
     private final GameSampleService gameSampleService;
+    private final PlayingCounter playingCounter;
     private final Rq rq;
 
 
     @GetMapping
     @Transactional(readOnly = true)
-    @Operation(summary = "공개 게임 목록", description = "최근 발행 순. 로그인 없이 볼 수 있다.")
-    public RsData<PageDto<GameAppDto>> getItems(
+    @Operation(summary = "공개 게임 목록", description = "최근 발행 순. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원")
+    public RsData<PageDto<PublicGameAppDto>> getItems(
             @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
     ) {
+        Page<GameApp> games = gameAppService.findPublishedPage(page, pageSize);
+        Map<Long, Integer> playing = playingCounter.countPlaying(games.map(GameApp::getId).getContent());
         return new RsData<>(
                 "200-1",
                 "공개 게임 목록입니다.",
-                new PageDto<>(gameAppService.findPublishedPage(page, pageSize).map(GameAppDto::new))
+                new PageDto<>(games.map(game -> new PublicGameAppDto(new GameAppDto(game), playing.getOrDefault(game.getId(), 0))))
         );
     }
 
@@ -70,9 +77,11 @@ public class ApiV1GameAppController {
 
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
-    @Operation(summary = "공개 게임 상세", description = "발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다.")
-    public RsData<GameAppDto> getItem(@PathVariable long id) {
-        return new RsData<>("200-1", "게임 정보입니다.", new GameAppDto(gameAppService.findPublished(id)));
+    @Operation(summary = "공개 게임 상세", description = "발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원")
+    public RsData<PublicGameAppDto> getItem(@PathVariable long id) {
+        GameAppDto game = new GameAppDto(gameAppService.findPublished(id));
+        int playingCount = playingCounter.countPlaying(List.of(id)).getOrDefault(id, 0);
+        return new RsData<>("200-1", "게임 정보입니다.", new PublicGameAppDto(game, playingCount));
     }
 
 

@@ -4,11 +4,20 @@
 import { type GameAppDto, type GameAppPage, call } from "@/domain/studio/api";
 import client from "@/global/backend/client";
 
-export type { GameAppDto, GameAppPage };
+export type { GameAppDto };
+
+export type PublicGameAppDto = GameAppDto & {
+  // 지금 공개 방에서 플레이 중인 인원
+  playingCount: number;
+};
+
+export type PublicGameAppPage = Omit<GameAppPage, "content"> & {
+  content: PublicGameAppDto[];
+};
 
 // GET /api/v1/game-apps. 발행된 게임만, 최근 발행 순.
 export function getPublicGames(page: number, pageSize: number) {
-  return call<GameAppPage>(() =>
+  return call<PublicGameAppPage>(() =>
     client.GET("/api/v1/game-apps", {
       params: { query: { page, pageSize } },
     }),
@@ -17,7 +26,7 @@ export function getPublicGames(page: number, pageSize: number) {
 
 // GET /api/v1/game-apps/{id}. 발행 전이거나 비공개인 게임은 404-1.
 export function getPublicGame(id: number) {
-  return call<GameAppDto>(() =>
+  return call<PublicGameAppDto>(() =>
     client.GET("/api/v1/game-apps/{id}", { params: { path: { id } } }),
   );
 }

@@ -49,8 +49,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -1468,6 +1471,30 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("공개 목록·상세의 플레이 인원은 공개 방(옛 버전 포함)만 세고, 테스트 플레이 방과 비공개 방은 세지 않는다. 나가면 줄어든다")
+    void playingCount() throws Exception {
+        privateRoomGrace(3000);
+        long emptyGameId = createGame(true);
+        Client a = join(gameId, "하준");
+        a.next("init");
+        gameAppService.publish(owner, gameId);
+        join(gameId, "민재").next("init"); // 새 버전 방
+        join(gameId, true, owner, "주인").next("init");
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true)).next("init");
+        assertThat(roomManager.roomCount()).isEqualTo(4);
+
+        Map<Long, Integer> counts = new HashMap<>();
+        for (JsonNode game : getData("/api/v1/game-apps").path("content"))
+            counts.put(game.path("id").asLong(), game.path("playingCount").asInt(-1));
+        assertThat(counts).containsEntry(gameId, 2).containsEntry(emptyGameId, 0);
+        assertThat(getData("/api/v1/game-apps/" + gameId).path("playingCount").asInt(-1)).isEqualTo(2);
+
+        a.session.close();
+        waitUntil(() -> roomManager.playerCount(gameId) == 1);
+    }
+
+    @Test
     @DisplayName("같은 회원이 비공개 방 만들기를 동시에 두 번 눌러도 방은 하나만 열리고, 남는 저장소는 돌려준다")
     void t54() throws Exception {
         privateRoomGrace(3000);
@@ -1550,6 +1577,14 @@ class PlaySocketTest {
     /** 로그인한 회원이 받은 것처럼 입장권을 발급하고, 그 입장권으로 접속한다. 권한 확인은 발급 API 테스트에서 본다 */
     Client join(long gameId, boolean draft, Member member, String nickname) throws Exception {
         return connect("/ws/play?ticket=" + playTicketService.issue(member.getId(), nickname, gameId, draft));
+    }
+
+    /** 로그인하지 않고 API를 불러 응답의 data를 받는다 */
+    JsonNode getData(String path) throws Exception {
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build();
+            return mapper.readTree(http.send(request, HttpResponse.BodyHandlers.ofString()).body()).path("data");
+        }
     }
 
     long createGame(boolean publish) {

@@ -386,14 +386,23 @@ public class RoomManager {
         return room;
     }
 
-    /** 목록 화면의 "플레이 중인 인원"용. 들어오는 중인 사람도 센다. 그 게임의 모든 버전, 모든 방을 더한다. */
-    public synchronized int playerCount(long gameAppId) {
-        String prefix = gameAppId + ":v";
-        int count = 0;
-        for (Map.Entry<String, Room> e : rooms.entrySet()) {
-            if (e.getKey().startsWith(prefix)) count += e.getValue().seats;
+    /**
+     * 넘긴 게임마다 지금 플레이 중인 인원. 공개 목록·상세에서 쓴다. ({@link RoomPlayingCounter})
+     * 들어오는 중인 사람도 세고, 다시 발행하기 전의 옛 버전 방도 더한다. 아무도 없는 게임은 키가 없다.
+     * 테스트 플레이(초안) 방과 비공개 방은 목록을 보고 들어가도 만날 수 없으므로 세지 않는다.
+     */
+    synchronized Map<Long, Integer> countPlaying(Collection<Long> gameAppIds) {
+        Map<Long, Integer> result = new HashMap<>();
+        for (Room room : rooms.values()) {
+            if (room.closed || room.isDraft() || room.isPrivate() || room.seats == 0) continue;
+            if (gameAppIds.contains(room.gameAppId())) result.merge(room.gameAppId(), room.seats, Integer::sum);
         }
-        return count;
+        return result;
+    }
+
+    /** 그 게임을 지금 플레이 중인 인원. 테스트에서 쓴다. */
+    public int playerCount(long gameAppId) {
+        return countPlaying(List.of(gameAppId)).getOrDefault(gameAppId, 0);
     }
 
     /** 그 게임의 방 수. 테스트에서 방이 몇 개 열렸는지 본다. */
