@@ -3,8 +3,14 @@ import * as api from "./api.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** 발행한 게임일 때만 부른다. 발행 전에는 공개 방이 없어 오류가 날 수 없다 */
-export function mountScriptErrors() {
+let publishedVersion = 0;
+
+/**
+ * 발행한 게임일 때만 부른다. 발행 전에는 공개 방이 없어 오류가 날 수 없다. 새로 발행하면 다시 부른다.
+ * @param version 지금 공개된 버전. 이전 버전의 오류는 이미 고쳤을 수 있어 흐리게 보여 주고 세지 않는다
+ */
+export function mountScriptErrors(version) {
+  publishedVersion = version;
   $("script-errors").hidden = false;
   $("script-errors-refresh").onclick = refresh;
   $("script-errors-clear").onclick = clear;
@@ -26,9 +32,10 @@ async function clear() {
 }
 
 function render(errors) {
+  const current = errors.filter((e) => e.version === publishedVersion).length;
   $("script-errors-title").textContent =
-    "공개 게임 오류" + (errors.length ? ` (${errors.length})` : "");
-  $("script-errors-title").classList.toggle("error", errors.length > 0);
+    "공개 게임 오류" + (current ? ` (${current})` : "");
+  $("script-errors-title").classList.toggle("error", current > 0);
   $("script-errors-clear").hidden = !errors.length;
 
   if (!errors.length) {
@@ -38,7 +45,9 @@ function render(errors) {
   }
   $("script-error-list").replaceChildren(
     ...errors.map(({ version, message, count, lastAt }) => {
+      const old = version !== publishedVersion;
       const li = document.createElement("li");
+      li.classList.toggle("old", old);
       const text = document.createElement("code");
       text.textContent = message;
       const info = document.createElement("div");
@@ -47,7 +56,7 @@ function render(errors) {
         dateStyle: "short",
         timeStyle: "short",
       });
-      info.textContent = `v${version} · ${count.toLocaleString("ko-KR")}번 · ${time}`;
+      info.textContent = `v${version}${old ? " (이전 버전)" : ""} · ${count.toLocaleString("ko-KR")}번 · ${time}`;
       li.append(text, info);
       return li;
     }),

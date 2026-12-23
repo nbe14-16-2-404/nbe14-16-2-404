@@ -58,7 +58,7 @@ setStatus(
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);
-if (game.publishedVersion > 0) mountScriptErrors();
+if (game.publishedVersion > 0) mountScriptErrors(game.publishedVersion);
 
 (function loop() {
   orbit.update();
@@ -575,5 +575,5 @@ async function saveAndPublish() {
       (dirty ? " (이후 고친 내용은 저장 안 됨)" : ""),
     "ok",
   );
-  mountScriptErrors();
+  mountScriptErrors(r.data.publishedVersion);
 }

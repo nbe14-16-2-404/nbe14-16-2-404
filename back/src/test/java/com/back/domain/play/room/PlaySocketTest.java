@@ -75,7 +75,8 @@ import static org.mockito.Mockito.mockingDetails;
 
 // 실제 서버를 띄우고 웹소켓으로 접속한다. 방은 다른 스레드에서 돌고 DB도 커밋돼야 하므로
 // @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// 스크립트 오류를 모아 저장하는 간격을 줄인다. 기본값 5초면 waitUntil 의 제한 시간과 같다
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "custom.play.scriptErrorFlushMillis=100")
 @ActiveProfiles("test")
 @ExtendWith(OutputCaptureExtension.class)
 class PlaySocketTest {

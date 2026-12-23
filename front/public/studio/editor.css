@@ -370,6 +370,9 @@ textarea#script {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.script-error-list .old code {
+  color: #777;
+}
 .secret-form {
   display: flex;
   gap: 4px;

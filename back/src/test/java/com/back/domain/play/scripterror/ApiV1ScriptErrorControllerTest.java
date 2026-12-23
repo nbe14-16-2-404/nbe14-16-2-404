@@ -1,5 +1,6 @@
 package com.back.domain.play.scripterror;
 
+import com.jayway.jsonpath.JsonPath;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
@@ -14,6 +15,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -77,17 +81,36 @@ class ApiV1ScriptErrorControllerTest {
     @WithUserDetails("user1")
     void limit() throws Exception {
         for (int i = 0; i < ScriptErrorService.MAX_PER_GAME + 5; i++) {
-            scriptErrorService.record(gameId, 1, "오류" + i);
+            scriptErrorService.record(gameId, 1, "오류 (server.js:" + i + ")");
             scriptErrorService.flush();
         }
-        scriptErrorService.record(gameId, 1, "\0\uD83D" + "가".repeat(1000));
+        scriptErrorService.record(gameId, 1, "\0\uD83D" + "가".repeat(1000) + " (server.js:99)");
         scriptErrorService.flush();
 
         mvc.perform(get(url))
                 .andExpect(jsonPath("$.data", hasSize(ScriptErrorService.MAX_PER_GAME)))
-                .andExpect(jsonPath("$.data[0].message").value("??" + "가".repeat(498)))
-                .andExpect(jsonPath("$.data[1].message").value("오류24"))
-                .andExpect(jsonPath("$.data[19].message").value("오류6"));
+                .andExpect(jsonPath("$.data[0].message").value("??" + "가".repeat(482) + "… (server.js:99)"))
+                .andExpect(jsonPath("$.data[1].message").value("오류 (server.js:24)"))
+                .andExpect(jsonPath("$.data[19].message").value("오류 (server.js:6)"));
+    }
+
+    @Test
+    @DisplayName("같은 위치에서 내용이 매번 다른 오류가 쏟아져도 3종류로 묶어, 다른 오류를 밀어내지 않는다")
+    @WithUserDetails("user1")
+    void floodFromOneLocation() throws Exception {
+        scriptErrorService.record(gameId, 1, "드문 오류 (server.js:3)");
+        scriptErrorService.flush();
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 40; i++) scriptErrorService.record(gameId, 1, "점수 " + round + "-" + i + " (server.js:9)");
+            scriptErrorService.flush();
+        }
+
+        mvc.perform(get(url))
+                .andExpect(jsonPath("$.data", hasSize(1 + ScriptErrorService.MAX_PER_LOCATION)))
+                .andExpect(jsonPath("$.data[3].message").value("드문 오류 (server.js:3)"))
+                // 묶어도 횟수는 빠지지 않는다
+                .andExpect(result -> assertThat(JsonPath.<List<Integer>>read(result.getResponse().getContentAsString(), "$.data[*].count")
+                        .stream().mapToInt(Integer::intValue).sum()).isEqualTo(81));
     }
 
     @Test
