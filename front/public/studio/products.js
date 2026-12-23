@@ -1,0 +1,61 @@
+// 게임에서 파는 상품. 맵과 달리 "저장"을 기다리지 않고, 등록을 누르면 바로 서버에 저장된다.
+import * as api from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+const formatPrice = (price) => price.toLocaleString("ko-KR") + "코인";
+
+export function mountProducts() {
+  $("product-form").onsubmit = add;
+  refresh();
+}
+
+async function refresh() {
+  const r = await api.getProducts();
+  if (r.error) $("product-list").textContent = r.error.msg;
+  else render(r.data);
+}
+
+async function add(e) {
+  e.preventDefault();
+  const form = e.target;
+  const product = {
+    code: form.productCode.value,
+    name: form.productName.value.trim(),
+    price: form.productPrice.valueAsNumber,
+  };
+  if (
+    !confirm(
+      `${product.name} (${product.code})을(를) ${formatPrice(product.price)}에 등록할까요?\n` +
+        "등록한 상품은 고치거나 지울 수 없고, 상품이 있는 게임은 삭제할 수 없습니다.",
+    )
+  )
+    return;
+
+  const button = form.querySelector("button");
+  button.disabled = true; // 두 번 눌러 "이미 등록한 코드" 오류가 나지 않게
+  const r = await api.addProduct(product);
+  button.disabled = false;
+  if (r.error) {
+    alert("등록 실패: " + r.error.msg);
+    return;
+  }
+  form.reset();
+  await refresh();
+}
+
+function render(products) {
+  if (!products.length) {
+    $("product-list").innerHTML = '<li class="muted">등록된 상품 없음</li>';
+    return;
+  }
+  $("product-list").replaceChildren(
+    ...products.map(({ code, name, price }) => {
+      const li = document.createElement("li");
+      const codeEl = document.createElement("code");
+      codeEl.textContent = code;
+      li.append(codeEl, ` ${name} · ${formatPrice(price)}`);
+      return li;
+    }),
+  );
+}

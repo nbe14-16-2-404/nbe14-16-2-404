@@ -13,6 +13,7 @@ import * as api from "./api.js";
 import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
+import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
 import { getScripts, openScripts } from "./script-files.js";
 
@@ -59,6 +60,7 @@ setStatus(
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);
+mountProducts();
 if (game.publishedVersion > 0) mountScriptErrors(game.publishedVersion);
 
 (function loop() {

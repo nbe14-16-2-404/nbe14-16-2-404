@@ -123,8 +123,9 @@ players.onJoin((player) => shop.open(player));
 | 4 | `engine.js` | 블록을 그리고 충돌을 계산하는 부분. 플레이 화면도 이 파일을 쓴다 |
 | 5 | `history.js` | 맵 편집 되돌리기·다시 실행의 기록 |
 | 6 | `script-files.js` | `server.js`와 모듈 목록. 추가·이름 바꾸기·삭제·파일 바꾸기 |
-| 7 | `script-errors.js` | 공개 게임에서 난 스크립트 오류 목록 |
-| 8 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
+| 7 | `products.js` | 게임에서 파는 상품 등록과 목록 |
+| 8 | `script-errors.js` | 공개 게임에서 난 스크립트 오류 목록 |
+| 9 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 

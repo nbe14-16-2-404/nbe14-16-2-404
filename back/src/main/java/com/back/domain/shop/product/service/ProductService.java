@@ -12,6 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -33,6 +34,19 @@ public class ProductService {
         gameApp.checkOwner(actor);
 
         return save(Product.ofGame(gameApp, code, name, price));
+    }
+
+    /**
+     * 주인이 자기 게임에 등록한 상품을 먼저 등록한 순서로 본다.
+     *
+     * @throws java.util.NoSuchElementException 없는 게임이면 (404-1로 응답)
+     * @throws ServiceException                 게임 주인이 아니면 403-3
+     */
+    @Transactional(readOnly = true)
+    public List<Product> findMyGameProducts(Member actor, long gameAppId) {
+        gameAppRepository.findById(gameAppId).get().checkOwner(actor);
+
+        return productRepository.findByGameAppIdOrderById(gameAppId);
     }
 
     /**
