@@ -3,8 +3,8 @@
 // 하는 일
 //  1. 회원이 쓰는 API(workspace, players, after, every, datastore, http, korean, market, require, broadcast, print)를 전역에 만든다.
 //  2. Java 쪽 host(HostApi)는 이 함수의 클로저 안에만 두어서 회원 코드가 직접 못 만지게 한다.
-//  3. 마지막에 { dispatch, defineModule } 을 돌려준다. Java(Room)는 게임 중 일이 생기면 dispatch(type, json) 를 부르고,
-//     defineModule(이름, 함수) 는 server.js 를 실행하기 전에 모듈을 등록할 때만 쓴다.
+//  3. 마지막에 { dispatch, defineModule, apiNames } 를 돌려준다. Java(Room)는 게임 중 일이 생기면 dispatch(type, json) 를 부르고,
+//     defineModule(이름, 함수) 는 server.js 를 실행하기 전에 모듈을 등록할 때만 쓴다. apiNames 는 회원 코드가 같은 이름을 선언했는지 검사할 때 쓴다.
 //
 // 로블록스와 비교
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
@@ -484,5 +484,5 @@
       }
     }
   };
-  return Object.freeze({ dispatch, defineModule });
+  return Object.freeze({ dispatch, defineModule, apiNames: Object.keys(api).join() });
 })

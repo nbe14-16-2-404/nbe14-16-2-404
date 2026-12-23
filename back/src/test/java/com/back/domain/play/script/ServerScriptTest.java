@@ -691,13 +691,20 @@ class ServerScriptTest {
                     .isEqualTo("SyntaxError: 괄호나 따옴표를 닫지 않았거나 짝이 맞지 않습니다 (shop.js:3)");
     }
 
+    /** 즉시 실행 함수로 감싼 server.js 를 모듈로 착각하면 엉뚱한 안내와 줄 번호가 나온다 */
+    @Test
+    void 함수로_감싼_server_js의_문법_오류도_그대로_알려_준다() {
+        assertThat(ServerScript.checkSyntax("(function () {\nlet a = ; })();", List.of()))
+                .isEqualTo("SyntaxError: Expected an operand but found ; (server.js:2)");
+    }
+
     /** 게임을 시작해야 나는 오류라 미리 알려 주지 않으면 깨진 게임이 발행된다 */
     @Test
     void 플랫폼과_같은_이름을_선언했는지_실행하지_않고_검사한다() {
-        for (String code : List.of("const market = 1;", "let players;", "function print() {}", "class require {}"))
-            assertThat(ServerScript.checkSyntax("\n" + code, List.of())).as(code).contains("플랫폼이 쓰는 이름").contains(code.split("\\W")[1]).endsWith("(server.js)");
+        for (String code : List.of("const market = 1;", "let players;", "function print() {}", "class require {}", "var market = 1;"))
+            assertThat(ServerScript.checkSyntax("\n" + code, List.of())).as(code).contains("플랫폼이 쓰는 이름").contains("\"" + code.split("\\W")[1] + "\"").endsWith("(server.js)");
 
-        String fine = "'use strict'; { const market = 1; } var mine = 1; function hello(players) {} while (true) {}";
+        String fine = "'use strict'; { const market = 1; } var mine = 1; function hello(players) { var market = 1; } while (true) {}";
         assertThat(ServerScript.checkSyntax(fine, List.of(new ScriptModule("shop", "const market = 1;")))).isNull();
     }
 
