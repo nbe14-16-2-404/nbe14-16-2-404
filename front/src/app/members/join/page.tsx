@@ -7,7 +7,8 @@ import { useState } from "react";
 
 import SocialLoginLinks from "@/global/auth/components/SocialLoginLinks";
 import withLogout from "@/global/auth/hoc/withLogout";
-import { loginUrl, useNextPath } from "@/global/auth/nextPath";
+import { loginUrl } from "@/global/auth/nextPath";
+import { useNextPath } from "@/global/auth/useNextPath";
 import client from "@/global/backend/client";
 
 // 백엔드(MemberJoinReqBody)와 같은 규칙: 아이디·비밀번호·닉네임 모두 2~30자

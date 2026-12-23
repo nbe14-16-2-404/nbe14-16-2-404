@@ -8,7 +8,8 @@ import { useState } from "react";
 import SocialLoginLinks from "@/global/auth/components/SocialLoginLinks";
 import withLogout from "@/global/auth/hoc/withLogout";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
-import { joinUrl, useNextPath } from "@/global/auth/nextPath";
+import { joinUrl } from "@/global/auth/nextPath";
+import { useNextPath } from "@/global/auth/useNextPath";
 import client from "@/global/backend/client";
 
 export default withLogout(function Page() {
