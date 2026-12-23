@@ -42,6 +42,8 @@ export const saveDraft = (draft) => call("PUT", "/draft", draft);
 export const publish = () => call("POST", "/publish");
 export const getTestData = () => call("GET", "/draft/datastore");
 export const clearTestData = () => call("DELETE", "/draft/datastore");
+export const getVersions = () => call("GET", "/versions");
+export const getVersion = (version) => call("GET", `/versions/${version}`);
 export const getSecrets = () => call("GET", "/secrets");
 export const putSecret = (name, value) =>
   call("PUT", `/secrets/${encodeURIComponent(name)}`, { value });

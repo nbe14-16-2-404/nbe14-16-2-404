@@ -6,12 +6,15 @@ name: CI Back
 on:
   pull_request:
     branches: [dev, main]
+  push:
+    branches: [dev] # 병합되면 캐시를 저장한다. PR에서는 저장하지 않고 이 캐시를 읽기만 한다
   workflow_dispatch: # Actions 탭에서 수동 실행
 
 # 같은 PR에 커밋을 연달아 올리면 이전 실행은 취소하고 최신 커밋만 검사한다.
 concurrency:
   group: ci-back-${{ github.ref }}
-  cancel-in-progress: true
+  # dev에서는 끝까지 돌린다. 취소하면 캐시가 저장되지 않는다.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -30,7 +33,7 @@ jobs:
           distribution: temurin
           java-version: "25"
 
-      # Gradle 의존성을 캐시해서 두 번째 실행부터 빨라진다.
+      # Gradle과 의존성을 캐시한다. 기본 브랜치(dev)에서 돌 때만 저장되고, PR은 그것을 읽는다.
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Test

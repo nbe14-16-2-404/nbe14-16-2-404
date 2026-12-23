@@ -290,6 +290,8 @@ textarea#script {
   min-height: 0;
 }
 .script-name {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -306,13 +308,16 @@ textarea#script {
   flex: 1;
   min-width: 0;
 }
+/* 버튼들과 한 줄에 두면 좁은 창에서 가려져 누를 수 없다 */
 #script-error {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 0 10px 6px;
+  background: #2d3436;
   color: #ff7675;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#script-error:empty {
+  display: none;
 }
 #script {
   flex: 1;
@@ -359,6 +364,17 @@ textarea#script {
   width: 100%;
   margin: 0;
 }
+.version-row {
+  display: flex;
+  gap: 4px;
+}
+#version-list {
+  flex: 1;
+  width: 0;
+}
+.version-row .btn {
+  flex-shrink: 0;
+}
 .secret-list {
   list-style: none;
   margin: 0;
@@ -397,6 +413,16 @@ textarea#script {
   color: #d63031;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.error-location {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .script-error-list .old code {
   color: #777;

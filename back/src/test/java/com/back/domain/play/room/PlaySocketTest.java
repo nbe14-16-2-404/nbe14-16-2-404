@@ -11,6 +11,10 @@ import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.shop.product.entity.Product;
+import com.back.domain.shop.product.service.ProductService;
+import com.back.domain.shop.purchase.service.PurchaseService;
+import com.back.domain.wallet.wallet.service.WalletService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
 import com.back.domain.word.word.entity.Word;
@@ -107,18 +111,30 @@ class PlaySocketTest {
     @Autowired
     WordRepository wordRepository;
     @Autowired
+    ProductService productService;
+    @Autowired
     ObjectMapper mapper;
     @Autowired
     EntityManager entityManager;
     @Autowired
     PlatformTransactionManager transactionManager;
 
+    /** 입장하는 사이에 구매가 끝나는 때를 만들려고 감싼다 (동작은 그대로) */
+    @MockitoSpyBean
+    PurchaseService purchaseService;
+    @Autowired
+    WalletService walletService;
+
     Member owner;
+    /** 구매 테스트에서만 만드는 회원 */
+    Member buyer;
     /** 테스트마다 새로 만드는, 발행까지 끝난 게임 */
     long gameId;
     final List<Long> createdGameIds = new ArrayList<>();
     // t9에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
     final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
+    /** 테스트가 바꾼 설정을 되돌리는 일. tearDown 에서 부른다 */
+    final List<Runnable> restoreAfterTest = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -128,6 +144,7 @@ class PlaySocketTest {
 
     @AfterEach
     void tearDown() {
+        restoreAfterTest.forEach(Runnable::run);
         for (WebSocketSession s : sessions) {
             try {
                 s.close();
@@ -137,13 +154,26 @@ class PlaySocketTest {
         // 방이 모두 닫히고 저장소를 돌려준 뒤에 지워야 남은 저장이 지운 게임에 다시 쓰이지 않는다
         waitUntil(() -> roomManager.roomCount() == 0);
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            if (buyer != null) deleteBuyer();
             for (Long id : createdGameIds) {
                 entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from Product p where p.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from ScriptError e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
         });
+    }
+
+    /** 구매 기록과 이 구매로 돈이 오간 지갑, 구매자를 지운다. */
+    void deleteBuyer() {
+        String wallets = "(owner_type = 'PLATFORM' or owner_id in (" + buyer.getId() + ", " + owner.getId() + "))";
+        for (String sql : List.of(
+                "delete from purchase where buyer_id = " + buyer.getId(),
+                "delete from ledger_entry where wallet_id in (select id from wallet where " + wallets + ")",
+                "delete from wallet where " + wallets,
+                "delete from member where id = " + buyer.getId()
+        )) entityManager.createNativeQuery(sql).executeUpdate();
     }
 
     @Test
@@ -384,19 +414,135 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("상품 기능이 생기기 전(WORD-113)까지, 스크립트의 market.prompt는 등록되지 않은 상품이라고 알린다")
+    @DisplayName("스크립트의 market은 그 게임에 등록된 상품만 안다")
     void t30() throws Exception {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin((p) => {
-                  try { market.prompt(p, 'CHECKPOINT'); } catch (e) { p.message(e.message); }
+                  p.message([market.hasProduct('CHECKPOINT'), market.hasProduct('OTHER')].join());
+                  try { market.prompt(p, 'OTHER'); } catch (e) { p.message(e.message); }
                 });
                 """;
         long id = gameAppService.create(owner, "상품 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
+        productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+        productService.registerGameProduct(owner, gameId, "OTHER", "다른 게임의 상품", 50);
 
-        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: CHECKPOINT");
+        Client a = join(id, "하준");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("true,false");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: OTHER");
+    }
+
+    @Test
+    @DisplayName("구매 창은 요청한 플레이어 화면에만 하나씩 뜨고, 사면 그 회원의 모든 접속에 알리며, 다시 들어와도 가지고 있다")
+    void purchase() throws Exception {
+        Product product = createProductRoom("""
+                players.onJoin((p) => p.message('보유 ' + p.owns('CHECKPOINT')));
+                players.onChat((p) => p.message(market.prompt(p, 'CHECKPOINT').reason || '창 띄움'));
+                players.onPurchase((p, code) => p.message('구매 ' + code + ' ' + p.owns(code)));
+                """);
+        long id = product.getGameAppId();
+        Client a = join(id, false, buyer, "하준");
+        Client b = join(id, false, buyer, "하준 탭2");
+        Client other = join(id, "민재");
+        for (Client client : List.of(a, b, other)) assertThat(client.nextText()).isEqualTo("보유 false");
+
+        a.chat("살래");
+        JsonNode offer = a.next("purchase");
+        assertThat(offer.path("buyerId").asLong()).isEqualTo(buyer.getId());
+        assertThat(offer.path("productId").asLong()).isEqualTo(product.getId());
+        assertThat(offer.path("name").asString()).isEqualTo("체크포인트 이용권");
+        assertThat(offer.path("price").asLong()).isEqualTo(50);
+        assertThat(a.nextText()).isEqualTo("창 띄움");
+        assertThat(b.messages).noneMatch(m -> m.path("t").asString().equals("purchase"));
+
+        a.chat("또");
+        assertThat(a.nextText()).isEqualTo("구매 창이 이미 열려 있습니다");
+        a.send(Map.of("t", "purchaseClosed"));
+        a.chat("바로 또");
+        assertThat(a.nextText()).isEqualTo("잠시 뒤에 다시 시도해 주세요");
+        Thread.sleep(Room.PURCHASE_GAP_MS);
+        a.chat("다시");
+        a.next("purchase");
+        assertThat(a.nextText()).isEqualTo("창 띄움");
+
+        purchaseService.purchase(buyer, product.getId(), "key");
+        purchaseService.purchase(buyer, product.getId(), "key"); // 재전송은 다시 알리지 않는다
+        assertThat(a.nextText()).isEqualTo("구매 CHECKPOINT true");
+        assertThat(b.nextText()).isEqualTo("구매 CHECKPOINT true");
+        a.chat("산 뒤");
+        assertThat(a.nextText()).isEqualTo("이미 가진 상품입니다");
+        assertThat(other.messages).noneMatch(m -> m.path("text").asString().startsWith("구매"));
+
+        assertThat(join(id, false, buyer, "하준").nextText()).isEqualTo("보유 true");
+    }
+
+    @Test
+    @DisplayName("가진 상품을 읽은 뒤 방에 들어가기 전에 끝난 구매도 들어가자마자 알린다")
+    void purchaseWhileJoining() throws Exception {
+        Product product = createProductRoom("""
+                players.onJoin((p) => p.message('보유 ' + p.owns('CHECKPOINT')));
+                players.onPurchase((p, code) => p.message('구매 ' + code));
+                """);
+        doAnswer(invocation -> {
+            Object owned = invocation.callRealMethod();
+            // 조회의 읽기 전용 트랜잭션에 끼지 않고 따로 커밋되게 다른 스레드에서 산다
+            if (((Set<?>) owned).isEmpty())
+                CompletableFuture.runAsync(() -> purchaseService.purchase(buyer, product.getId(), "key")).join();
+            return owned;
+        }).when(purchaseService).findOwnedProductCodes(buyer.getId(), product.getGameAppId());
+
+        Client client = join(product.getGameAppId(), false, buyer, "하준");
+
+        assertThat(client.nextText()).isEqualTo("보유 false");
+        assertThat(client.nextText()).isEqualTo("구매 CHECKPOINT");
+    }
+
+    @Test
+    @DisplayName("비공개 방에서도 상품이 보이고, 사면 알린다")
+    void purchaseInPrivateRoom() throws Exception {
+        Product product = createProductRoom("""
+                players.onJoin((p) => p.message('상품 ' + market.hasProduct('CHECKPOINT')));
+                players.onPurchase((p, code) => p.message('구매 ' + code));
+                """);
+        long id = product.getGameAppId();
+        privateRoomGrace(300);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
+        Client client = connect("/ws/play?ticket=" + playTicketService.issue(buyer.getId(), "하준", id, false, room.roomId(), true));
+        assertThat(client.nextText()).isEqualTo("상품 true");
+
+        purchaseService.purchase(buyer, product.getId(), "key");
+        assertThat(client.nextText()).isEqualTo("구매 CHECKPOINT");
+    }
+
+    /** 50코인 이용권을 파는 게임을 발행하고, 100코인을 가진 구매자(buyer)를 만든다 */
+    Product createProductRoom(String script) {
+        Place place = Place.template("3d");
+        place.script = script;
+        long id = gameAppService.create(owner, "상품 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        buyer = memberService.join("buyer" + System.nanoTime(), "1234", "구매자");
+        walletService.grant(memberService.findByUsername("admin").get(), buyer, 100, "지급");
+        return productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+    }
+
+    @Test
+    @DisplayName("방이 열린 뒤에 등록한 상품은 그 방에서는 보이지 않고, 다시 발행하면 다음 입장부터 보인다")
+    void productRegisteredAfterRoomOpened() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "players.onJoin((p) => p.message(String(market.hasProduct('CHECKPOINT'))));";
+        long id = gameAppService.create(owner, "상품 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("false");
+        productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+        assertThat(join(id, "민재").next("msg").path("text").asString()).isEqualTo("false"); // 하준이 있는 방에 들어간다
+
+        gameAppService.publish(owner, id);
+        assertThat(join(id, "서연").next("msg").path("text").asString()).isEqualTo("true");
     }
 
     @Test
@@ -1183,6 +1329,205 @@ class PlaySocketTest {
         assertThat(roomManager.roomCount()).isZero(); // 새 방을 열지도 않는다
     }
 
+    @Test
+    @DisplayName("비공개 방 만들기: 6자리 코드를 주고, 같은 회원이 같은 게임에 다시 만들면 같은 방을, 다른 회원에게는 새 방을 준다")
+    void t48() {
+        Member other = memberService.findByUsername("user2").get();
+        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        assertThat(room.code()).hasSize(RoomManager.ROOM_CODE_LENGTH);
+        assertThat(room.code().chars().allMatch(c -> RoomManager.ROOM_CODE_CHARS.indexOf(c) >= 0)).isTrue();
+        assertThat(room.roomId()).startsWith(gameId + ":v1:p");
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(room);
+        RoomManager.PrivateRoom otherRoom = roomManager.createPrivateRoom(gameId, other.getId());
+        assertThat(otherRoom.code()).isNotEqualTo(room.code());
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+
+        // 코드는 대소문자를 가리지 않는다. 다른 게임의 코드나 없는 코드는 찾지 못한다
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code().toLowerCase(), 12))
+                .isEqualTo(new RoomManager.PrivateRoomCheck(RoomManager.PrivateRoomCheck.Result.OK, room.roomId()));
+        assertThat(roomManager.checkPrivateRoom(createGame(true), room.code(), 12).result())
+                .isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
+        assertThat(roomManager.checkPrivateRoom(gameId, "ZZZZZZ", 12).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
+        // 발행 전 게임에는 만들 수 없다
+        assertThatThrownBy(() -> roomManager.createPrivateRoom(createGame(false), owner.getId())).isInstanceOf(NoSuchElementException.class);
+    }
+
+    @Test
+    @DisplayName("비공개 방에는 방 코드 입장권으로만 들어간다. 빈자리 자동 배정, 같이 하기, 친구 목록의 플레이 중인 게임에는 나오지 않는다")
+    void t49() throws Exception {
+        Member student = memberService.findByUsername("user2").get();
+        Member friend = memberService.findByUsername("user3").get();
+        privateRoomGrace(3000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true));
+        a.next("init");
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactly(1);
+
+        // 그냥 들어오면 비공개 방에 빈자리가 있어도 새 공개 방이 열린다
+        Client b = join(gameId, false, friend, "서연");
+        assertThat(b.next("init").path("players").size()).isEqualTo(1);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+
+        // 비공개 방에 있는 회원은 플레이 중인 게임으로 나오지 않고, 같이 하기로 그 방에 들어갈 수 없다
+        assertThat(roomManager.findPlayingGames(List.of(student.getId()))).isEmpty();
+        assertThat(roomManager.checkFriendRoom(gameId, room.roomId(), List.of(student.getId()), 12))
+                .isEqualTo(RoomManager.FriendRoomCheck.NO_FRIEND);
+        String friendTicket = playTicketService.issue(friend.getId(), "서연2", gameId, false, room.roomId());
+        assertThat(connect("/ws/play?ticket=" + friendTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_GONE);
+
+        // 자리가 다 차면 FULL
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code(), 1).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.FULL);
+    }
+
+    @Test
+    @DisplayName("비공개 방은 만든 사람이 나가도, 모두 나가도 바로 닫히지 않고, 아무도 없는 채로 정해진 시간이 지나야 닫힌다")
+    void t50() throws Exception {
+        Member student = memberService.findByUsername("user2").get();
+        privateRoomGrace(1500);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        Client teacher = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        teacher.next("init");
+        teacher.session.close();
+        Thread.sleep(500);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1); // 아직 열려 있다
+
+        // 잠깐 비었다가 같은 코드로 다시 들어오면 같은 방이다
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code(), 12).roomId()).isEqualTo(room.roomId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true));
+        a.next("init");
+        Thread.sleep(1700); // 사람이 있으면 시간이 지나도 닫히지 않는다
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+
+        String lateTicket = playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true);
+        a.session.close();
+        waitUntil(() -> roomManager.roomCount() == 0);
+        assertThat(roomManager.checkPrivateRoom(gameId, room.code(), 12).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
+        // 닫힌 뒤에 온 입장권은 새 방을 열지 않고 이유를 알리며 닫는다
+        assertThat(connect("/ws/play?ticket=" + lateTicket).closed()).isEqualTo(PlaySocketHandler.PRIVATE_ROOM_GONE);
+        assertThat(roomManager.roomCount()).isZero();
+        // 닫히면 같은 회원이 새 방을 만들 수 있다
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId()).code()).isNotEqualTo(room.code());
+    }
+
+    @Test
+    @DisplayName("아무도 들어오지 않은 비공개 방도 정해진 시간이 지나면 닫히고 저장소를 돌려준다")
+    void t51() {
+        privateRoomGrace(300);
+
+        roomManager.createPrivateRoom(gameId, owner.getId());
+
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> calls("close", gameId) == calls("open", gameId));
+    }
+
+    @Test
+    @DisplayName("운영자가 게임을 비공개로 바꾸면 비공개 방도 사람이 있든 없든 바로 닫힌다")
+    void t52() throws Exception {
+        privateRoomGrace(60_000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        a.next("init");
+        Member other = memberService.findByUsername("user2").get();
+        roomManager.createPrivateRoom(gameId, other.getId()); // 아무도 없는 비공개 방
+
+        gameAppService.hide(gameId);
+
+        assertThat(a.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        // 비어 있던 방도 닫기 예약을 기다리지 않고 닫힌다
+        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> calls("close", gameId) == calls("open", gameId));
+    }
+
+    @Test
+    @DisplayName("방 코드 입장권을 받은 뒤 방이 꽉 차면 이유를 알리며 닫고, 방 코드 입장권으로는 공개 방에 들어갈 수 없다")
+    void t53() throws Exception {
+        Member student = memberService.findByUsername("user2").get();
+        Member other = memberService.findByUsername("user3").get();
+        privateRoomGrace(3000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        a.next("init");
+        String lateTicket = playTicketService.issue(student.getId(), "민재", gameId, false, room.roomId(), true);
+
+        setMaxPlayers(1); // 입장권을 받은 뒤 방이 꽉 찬 것과 같다
+        assertThat(connect("/ws/play?ticket=" + lateTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_FULL);
+
+        setMaxPlayers(12);
+        Client b = join(gameId, false, other, "서연"); // 공개 방
+        b.next("init");
+        String publicRoomId = roomManager.findPlayingGames(List.of(other.getId())).get(other.getId()).roomId();
+        String wrongKind = playTicketService.issue(student.getId(), "민재", gameId, false, publicRoomId, true);
+        assertThat(connect("/ws/play?ticket=" + wrongKind).closed()).isEqualTo(PlaySocketHandler.PRIVATE_ROOM_GONE);
+        assertThat(roomManager.seatsByRoom(gameId)).containsExactlyInAnyOrder(1, 1);
+    }
+
+    @Test
+    @DisplayName("같은 회원이 비공개 방 만들기를 동시에 두 번 눌러도 방은 하나만 열리고, 남는 저장소는 돌려준다")
+    void t54() throws Exception {
+        privateRoomGrace(3000);
+        // 두 요청이 모두 락 밖에서 저장소를 받아 온 뒤에 방을 열게 한다
+        CountDownLatch bothPrepared = new CountDownLatch(2);
+        doAnswer(open -> {
+            bothPrepared.countDown();
+            bothPrepared.await(5, TimeUnit.SECONDS);
+            return open.callRealMethod();
+        }).when(dataStoreService).open(eq(gameId), any());
+
+        CompletableFuture<RoomManager.PrivateRoom> first = CompletableFuture.supplyAsync(() -> roomManager.createPrivateRoom(gameId, owner.getId()));
+        CompletableFuture<RoomManager.PrivateRoom> second = CompletableFuture.supplyAsync(() -> roomManager.createPrivateRoom(gameId, owner.getId()));
+
+        assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(second.get(5, TimeUnit.SECONDS));
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+        assertThat(calls("open")).isEqualTo(2);
+        assertThat(calls("close")).isEqualTo(1); // 늦게 온 요청이 받아 온 저장소
+    }
+
+    @Test
+    @DisplayName("게임을 다시 발행한 뒤 비공개 방을 만들면, 옛 방이 비어 있으면 새 버전의 방을 연다. 옛 버전 방은 그대로 두었다가 닫힌다")
+    void t55() throws Exception {
+        privateRoomGrace(1500);
+        RoomManager.PrivateRoom oldRoom = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.publish(owner, gameId);
+        RoomManager.PrivateRoom newRoom = roomManager.createPrivateRoom(gameId, owner.getId());
+
+        assertThat(oldRoom.roomId()).startsWith(gameId + ":v1:p");
+        assertThat(newRoom.roomId()).startsWith(gameId + ":v2:p");
+        assertThat(newRoom.code()).isNotEqualTo(oldRoom.code());
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(newRoom);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(2);
+        waitUntil(() -> roomManager.roomCount() == 0); // 아무도 없으므로 둘 다 닫힌다
+    }
+
+    @Test
+    @DisplayName("수업 중(사람이 있는 비공개 방)에 게임을 다시 발행해도, 다시 만들면 같은 방과 코드를 준다")
+    void t56() throws Exception {
+        privateRoomGrace(3000);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
+        a.next("init");
+
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.publish(owner, gameId);
+
+        assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(room);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+    }
+
+    /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */
+    void privateRoomGrace(long millis) {
+        long before = roomManager.privateRoomEmptyGraceMs;
+        roomManager.privateRoomEmptyGraceMs = millis;
+        restoreAfterTest.add(() -> roomManager.privateRoomEmptyGraceMs = before);
+    }
+
     /** 그 게임의 테스트 플레이 방 키. 테스트에서 같이 하기로 들어갈 수 없는지 볼 때 쓴다 */
     String draftRoomKey(long gameAppId) {
         return roomManager.draftRoomKeys(gameAppId).getFirst();
@@ -1265,7 +1610,16 @@ class PlaySocketTest {
         /** 채팅을 보낸다. 방의 도배 방지(최소 간격)에 걸리지 않게 조금 쉬었다 보낸다. */
         void chat(String text) throws Exception {
             Thread.sleep(400);
-            session.sendMessage(new TextMessage(mapper.writeValueAsString(Map.of("t", "chat", "text", text))));
+            send(Map.of("t", "chat", "text", text));
+        }
+
+        void send(Map<String, String> message) throws Exception {
+            session.sendMessage(new TextMessage(mapper.writeValueAsString(message)));
+        }
+
+        /** 다음 알림의 글자 */
+        String nextText() throws InterruptedException {
+            return next("msg").path("text").asString();
         }
 
         CloseStatus closed() throws Exception {

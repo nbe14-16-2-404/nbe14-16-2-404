@@ -17,7 +17,7 @@ import java.util.NoSuchElementException;
  * 플레이 화면의 웹소켓. 주소: /ws/play?ticket={입장권}
  * <p>
  * 입장권은 로그인된 REST 요청(POST /api/v1/ws-tickets)으로 받는다. 30초 동안 1번만 쓸 수 있다.
- * 누가(회원·닉네임) 어느 게임의 어떤 방(공개·테스트 플레이)에 들어가는지는 입장권에서만 꺼낸다.
+ * 누가(회원·닉네임) 어느 게임의 어떤 방(공개·테스트 플레이·비공개)에 들어가는지는 입장권에서만 꺼낸다.
  * 주소에 game·draft·name 을 붙여 와도 무시한다.
  * <p>
  * 여기서는 연결을 방에 넘기기만 하고, 실제 처리는 방의 루프 스레드가 한다.
@@ -34,7 +34,9 @@ public class PlaySocketHandler extends TextWebSocketHandler {
     static final CloseStatus NOT_GAME_TICKET = CloseStatus.BAD_DATA.withReason("게임 방 입장권이 아닙니다");
     /** 같이 하기로 들어가려던 방이 입장권을 받은 뒤 닫혔을 때 */
     static final CloseStatus ROOM_GONE = CloseStatus.BAD_DATA.withReason("친구가 있던 방이 닫혔습니다");
-    /** 같이 하기로 들어가려던 방이 입장권을 받은 뒤 꽉 찼을 때 */
+    /** 방 코드로 들어가려던 비공개 방이 입장권을 받은 뒤 닫혔을 때 */
+    static final CloseStatus PRIVATE_ROOM_GONE = CloseStatus.BAD_DATA.withReason("비공개 방이 닫혔습니다");
+    /** 같이 하기·방 코드로 들어가려던 방이 입장권을 받은 뒤 꽉 찼을 때 */
     static final CloseStatus ROOM_FULL = CloseStatus.BAD_DATA.withReason("방이 꽉 찼습니다");
 
     private static final String ROOM = "room";
@@ -67,12 +69,12 @@ public class PlaySocketHandler extends TextWebSocketHandler {
         Room room;
         try {
             String name = cleanName(ticket.nickname());
-            // 같이 하기 입장권이면 친구가 있는 그 방으로, 아니면 빈자리가 있는 방으로 들어간다
+            // 같이 하기·방 코드 입장권이면 그 방으로, 아니면 빈자리가 있는 방으로 들어간다
             room = ticket.roomId() != null
-                    ? rooms.joinRoom(ticket.gameAppId(), ticket.roomId(), session, name, ticket.memberId())
+                    ? rooms.joinRoom(ticket.gameAppId(), ticket.roomId(), ticket.privateRoom(), session, name, ticket.memberId())
                     : rooms.join(ticket.gameAppId(), ticket.draft(), session, name, ticket.memberId());
         } catch (RoomManager.RoomGoneException e) {
-            session.close(ROOM_GONE);
+            session.close(ticket.privateRoom() ? PRIVATE_ROOM_GONE : ROOM_GONE);
             return;
         } catch (RoomManager.RoomFullException e) {
             session.close(ROOM_FULL);

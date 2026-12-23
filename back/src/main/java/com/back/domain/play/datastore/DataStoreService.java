@@ -7,6 +7,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -136,11 +138,18 @@ public class DataStoreService {
             Map<String, DataStoreEntry> existing = repository
                     .findByGameAppIdAndScopeAndKeyIn(id.gameAppId(), id.scope(), batch.keySet()).stream()
                     .collect(Collectors.toMap(DataStoreEntry::getKey, Function.identity()));
+            List<DataStoreEntry> removed = new ArrayList<>();
             batch.forEach((key, json) -> {
                 DataStoreEntry entry = existing.get(key);
-                if (entry != null) entry.modifyValueJson(json);
-                else repository.save(new DataStoreEntry(id.gameAppId(), id.scope(), key, json));
+                if (json == null) {
+                    if (entry != null) removed.add(entry);
+                } else if (entry != null) {
+                    entry.modifyValueJson(json);
+                } else {
+                    repository.save(new DataStoreEntry(id.gameAppId(), id.scope(), key, json));
+                }
             });
+            repository.deleteAllByIdInBatch(removed.stream().map(DataStoreEntry::getId).toList());
         });
     }
 
