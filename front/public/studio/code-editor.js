@@ -16,6 +16,48 @@ export function focusCode() {
   (editor || textarea || document.getElementById("script")).focus();
 }
 
+/**
+ * 줄 번호를 코드에서 몇 번째 글자인지로 바꾼다. 들여쓰기 다음 글자를 가리키고, 줄이 모자라면 마지막 줄로 한다.
+ * @returns { offset, found } found 는 그 줄이 있었는지
+ */
+export function lineToOffset(code, line) {
+  const lines = code.split("\n");
+  const target = Math.min(line, lines.length);
+  const before = lines
+    .slice(0, target - 1)
+    .reduce((n, l) => n + l.length + 1, 0);
+  const indent = Math.max(lines[target - 1].search(/\S/), 0);
+  return { offset: before + indent, found: target === line };
+}
+
+/** 몇 번째 글자인지를 Monaco 의 줄과 칸(1부터)으로 바꾼다 */
+export function offsetToPosition(code, offset) {
+  const lines = code.slice(0, offset).split("\n");
+  return { lineNumber: lines.length, column: lines.at(-1).length + 1 };
+}
+
+/**
+ * 지금 열린 파일의 그 줄로 커서를 옮긴다. 줄이 모자라면 마지막 줄로 간다.
+ * @returns 그 줄이 있었는지
+ */
+export function goToLine(line) {
+  const input = textarea || document.getElementById("script");
+  const { offset, found } = lineToOffset(input.value, line);
+  const position = offsetToPosition(input.value, offset);
+  if (editor) {
+    editor.setPosition(position);
+    editor.revealLineInCenter(position.lineNumber);
+  } else {
+    input.setSelectionRange(offset, offset);
+    // 입력칸은 커서가 있는 곳으로 저절로 스크롤되지 않는다
+    const lineHeight = input.scrollHeight / input.value.split("\n").length;
+    input.scrollTop =
+      lineHeight * (position.lineNumber - 1) - input.clientHeight / 2;
+    input.scrollLeft = 0;
+  }
+  return found;
+}
+
 export function setCodeFontSize(px) {
   fontSize = px;
   editor?.updateOptions({ fontSize: px });
@@ -26,7 +68,9 @@ export function showFile(next) {
   const before = opened.get(file?.id);
   if (before) before.viewState = editor.saveViewState();
   file = next;
-  (textarea || document.getElementById("script")).value = next.code;
+  const input = textarea || document.getElementById("script");
+  input.value = next.code;
+  input.setSelectionRange(0, 0); // 값을 넣으면 커서가 맨 끝으로 간다
   if (editor) showInEditor();
 }
 
@@ -139,6 +183,10 @@ function create() {
   const host = document.createElement("div");
   host.id = "code-editor";
   textarea.before(host);
+  // 편집기가 뜨기 전에 입력칸에서 치고 있었으면 같은 자리에서 이어서 칠 수 있게 한다. 숨기면 포커스가 사라지므로 먼저 읽는다
+  const wasTyping = document.activeElement === textarea;
+  const start = offsetToPosition(textarea.value, textarea.selectionStart);
+  const end = offsetToPosition(textarea.value, textarea.selectionEnd);
   textarea.hidden = true;
 
   editor = monaco.editor.create(host, {
@@ -151,6 +199,14 @@ function create() {
     fixedOverflowWidgets: true, // 칸이 낮아도 자동완성 목록이 잘리지 않게
   });
   showInEditor();
+  editor.setSelection({
+    startLineNumber: start.lineNumber,
+    startColumn: start.column,
+    endLineNumber: end.lineNumber,
+    endColumn: end.column,
+  });
+  editor.revealLineInCenterIfOutsideViewport(end.lineNumber);
+  if (wasTyping) focusCode();
   editor.onDidChangeModelContent(() => {
     textarea.value = editor.getValue();
     textarea.dispatchEvent(new Event("input")); // "저장 안 됨" 표시

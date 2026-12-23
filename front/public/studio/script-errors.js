@@ -1,5 +1,6 @@
 // 공개 게임에서 난 스크립트 오류 목록. 테스트 플레이의 오류는 플레이 화면의 콘솔에 나오므로 여기에는 없다.
 import * as api from "./api.js";
+import { renderScriptError } from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +50,7 @@ function render(errors) {
       const li = document.createElement("li");
       li.classList.toggle("old", old);
       const text = document.createElement("code");
-      text.textContent = message;
+      renderScriptError(text, message);
       const info = document.createElement("div");
       info.className = "muted";
       const time = new Date(lastAt).toLocaleString("ko-KR", {
