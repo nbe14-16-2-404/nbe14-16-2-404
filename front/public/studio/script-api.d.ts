@@ -108,6 +108,8 @@ declare const datastore: {
   /** 저장한 값. 없으면 undefined */
   get(key: string): any;
   set(key: string, value: any): void;
+  /** 저장한 값을 지운다. 없는 키여도 괜찮다 */
+  remove(key: string): void;
 };
 
 /** 외부 API 호출. 게임 설정의 허용 도메인만 부를 수 있다 */
@@ -121,7 +123,7 @@ declare const http: {
 
 /** 상품 판매. 게임 주인이 등록한 상품만 팔 수 있고, 플레이어는 같은 상품을 한 번만 살 수 있다 */
 declare const market: {
-  /** 게임 주인이 등록한 상품인지 */
+  /** 게임 주인이 등록한 상품인지. 이미 열린 방에는 새로 등록한 상품이 보이지 않는다. 다시 발행하면 다음 입장부터 보인다 */
   hasProduct(code: string): boolean;
   /**
    * 플레이어에게 구매 확인 창을 띄운다. 사는 것은 플레이어가 직접 누른다.

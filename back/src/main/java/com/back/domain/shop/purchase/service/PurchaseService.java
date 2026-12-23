@@ -8,17 +8,20 @@ import com.back.domain.shop.product.entity.Product;
 import com.back.domain.shop.product.repository.ProductRepository;
 import com.back.domain.shop.purchase.entity.PriceSplit;
 import com.back.domain.shop.purchase.entity.Purchase;
+import com.back.domain.shop.purchase.event.ProductPurchasedEvent;
 import com.back.domain.shop.purchase.repository.PurchaseRepository;
 import com.back.domain.wallet.wallet.service.WalletService;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 어의코인으로 상품을 사는 서비스.
@@ -32,6 +35,7 @@ public class PurchaseService {
     private final ProductRepository productRepository;
     private final GameAppRepository gameAppRepository;
     private final WalletService walletService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 같은 객체 안에서 this로 부르면 @Transactional이 적용되지 않아서, 프록시를 거치려고 자기 자신을 받는다.
     @Lazy
@@ -103,6 +107,16 @@ public class PurchaseService {
                 product.getName()
         );
 
+        // 커밋된 뒤에 방 서버가 받아 스크립트에 알린다 (RoomManager). 재전송된 요청은 위에서 끝나므로 구매마다 한 번만 보낸다.
+        if (gameApp != null)
+            eventPublisher.publishEvent(new ProductPurchasedEvent(buyer.getId(), gameApp.getId(), product.getCode()));
+
         return purchase;
+    }
+
+    /** 회원이 가진 그 게임 상품의 코드. 방 서버가 회원이 들어올 때 읽어 스크립트에 넘긴다. */
+    @Transactional(readOnly = true)
+    public Set<String> findOwnedProductCodes(long memberId, long gameAppId) {
+        return purchaseRepository.findProductCodes(memberId, gameAppId);
     }
 }
