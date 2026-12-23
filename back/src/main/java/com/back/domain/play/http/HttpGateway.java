@@ -1,5 +1,6 @@
 package com.back.domain.play.http;
 
+import com.back.domain.play.common.MinuteLimiter;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,13 +14,10 @@ import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -92,7 +90,7 @@ public class HttpGateway {
         return t;
     });
     private final CloseableHttpClient http;
-    private final Map<Long, Deque<Long>> recentByGame = new ConcurrentHashMap<>();
+    private final MinuteLimiter limiter = new MinuteLimiter(MAX_REQUESTS_PER_MINUTE);
 
     /** 도메인 → IP 조회. 테스트에서 바꿔 끼운다 */
     interface Lookup {
@@ -181,7 +179,9 @@ public class HttpGateway {
     }
 
     String perform(Grant grant, String rawUrl, String optionsJson) throws GatewayException, IOException, InterruptedException {
-        checkRate(grant.gameId());
+        if (!limiter.tryAcquire(grant.gameId())) {
+            throw new GatewayException("외부 요청 한도 초과 (게임당 분당 " + MAX_REQUESTS_PER_MINUTE + "회)");
+        }
         JsonNode opts = json.readTree(optionsJson == null || optionsJson.isBlank() ? "{}" : optionsJson);
         String method = opts.path("method").asString("GET").toUpperCase(Locale.ROOT);
         if (!METHODS.contains(method)) throw new GatewayException("지원하지 않는 메서드입니다: " + method);
@@ -300,18 +300,6 @@ public class HttpGateway {
             if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0) return false; // Teredo: 위와 같은 이유
         }
         return true;
-    }
-
-    private void checkRate(long gameId) throws GatewayException {
-        Deque<Long> times = recentByGame.computeIfAbsent(gameId, k -> new ArrayDeque<>());
-        long now = System.currentTimeMillis();
-        synchronized (times) {
-            while (!times.isEmpty() && now - times.peekFirst() > 60_000) times.pollFirst();
-            if (times.size() >= MAX_REQUESTS_PER_MINUTE) {
-                throw new GatewayException("외부 요청 한도 초과 (게임당 분당 " + MAX_REQUESTS_PER_MINUTE + "회)");
-            }
-            times.addLast(now);
-        }
     }
 
     static String substitute(String text, Grant grant) throws GatewayException {

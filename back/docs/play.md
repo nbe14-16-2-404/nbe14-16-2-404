@@ -58,6 +58,13 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 운영 DB에는 샘플 게임이 없으므로 DB의 게임을 원본으로 삼지 않습니다. 비밀키는 복사하지 않습니다.
 템플릿을 추가하려면 `{이름}.json`을 넣고 `GameSampleService.TEMPLATES`에 이름을 적습니다. 화면 목록은 `GET /api/v1/game-apps/templates`를 읽어 저절로 늘어납니다.
 
+**단어장 저장 실패는 예외가 아니라 결과로 알린다.** `await player.saveToVocabulary(단어)`는 `{ ok, reason }`을 돌려줍니다. 게스트는 흔한데, 예외로 알리면 그 뒤의 점수 올리기 같은 코드까지 멈춥니다. 빈 문자열이나 `undefined`처럼 잘못된 단어도 결과로 알립니다. 이미 단어장에 있는 단어는 성공입니다.
+사전 조회와 DB 저장은 다른 스레드에서 하고(`vocabulary/PlayVocabularyService`), 게임당 분당 60회로 제한합니다. 방마다 결과를 기다리는 저장은 20개까지이고, 넘으면 바로 실패로 알립니다.
+게임마다 한 번에 하나씩 차례로 저장하므로, 사전이 느려도 한 게임이 다른 게임의 저장을 막지 못합니다.
+사전 API는 DB에 없는 단어만 부릅니다. 사전에 없던 단어는 1시간 기억하고, 모든 게임을 합쳐 하루 5,000번(`custom.dictionary.playCallsPerDay`)까지 부릅니다. 같은 키를 쓰는 끝말잇기 대전의 몫을 남기기 위해서입니다. 횟수는 메모리에서 세므로 서버를 다시 시작하면 0부터 셉니다.
+서버를 내릴 때는 밀린 저장을 10초까지만 기다립니다.
+`onLeave`에서도 저장할 수 있습니다. 다만 마지막 사람이 나가면 방이 닫혀 `await` 뒤의 코드가 실행되지 않으므로, 여러 단어는 `await` 없이 한 번에 부릅니다.
+
 ## 기획서와 다른 점
 
 | 기획서 | 여기 | 이유 |
@@ -114,6 +121,7 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | 게임의 허용 도메인 | `gameAppService.findAllowedHosts(id, version)`. `loadPlace`와 같은 버전으로 부른다 |
 | `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
 | `secrets.all(id)` | `gameSecretService.decryptAll(id)` (암호화 키가 없고 등록된 비밀키도 없으면 빈 Map) |
+| (없음) | `HostApi.Target.saveToVocabulary`에서 `playVocabularyService.save(게임 id, 회원 id 또는 게스트면 null, 단어, done)`. `done`이 준 값은 방 루프에서 `vocabulary` 이벤트로 전달 |
 
 `loadPlace`는 권한을 확인하지 않습니다. 초안 방에 들어올 때는 방 서버가 주인인지 먼저 확인해야 합니다. 그래서 지금은 발행된 게임의 방만 열고, 초안 방은 로그인 확인이 생기는 웹소켓 입장권(WORD-88)에서 엽니다.
 

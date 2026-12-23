@@ -91,6 +91,9 @@ custom:
     apiKey: ${CUSTOM__DICTIONARY__API_KEY:}
     # 사전 검색 API 주소. 키가 있을 때만 쓴다.
     searchUrl: https://kdict.korean.go.kr/standard/api/search.do
+    # 회원이 만든 게임들이 하루에 사전 API를 부를 수 있는 횟수(모든 게임을 합쳐서). 넘으면 처음 보는 단어만 저장되지 않는다.
+    # 같은 키를 쓰는 끝말잇기 대전의 몫을 남기려는 값이라, 키의 하루 한도보다 충분히 작아야 한다.
+    playCallsPerDay: ${CUSTOM__DICTIONARY__PLAY_CALLS_PER_DAY:5000}
   notProdMembers:
     - username: KAKAO__sample1
       apiKey: sample-kakao

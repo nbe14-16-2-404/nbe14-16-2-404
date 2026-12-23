@@ -207,6 +207,7 @@ http.secret('KEY')  // 자리표시자. 실제 값은 플랫폼이 채움
 korean.canFollow('노력', '역사')  // 두음법칙까지 따짐 → true
 korean.allowedFirstChars('력')     // ['력', '역']
 korean.chosung('사과')             // 'ㅅㄱ'
+const { ok, reason } = await player.saveToVocabulary('사과')  // 게스트면 ok = false
 
 broadcast('모두에게')
 after(초, fn)   every(초, fn)   // 취소 함수 반환

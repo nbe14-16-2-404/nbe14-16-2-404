@@ -43,6 +43,8 @@ class ServerScriptTest {
         public boolean hasSecret(String name) { return false; }
         public String fetch(int id, String url, String opts) { calls.add("fetch " + id + " " + url + " " + opts); return null; }
 
+        public String saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); return null; }
+
         List<Integer> timerIds() {
             return calls.stream().filter(c -> c.startsWith("timer ")).map(c -> Integer.parseInt(c.split(" ")[1])).toList();
         }
@@ -399,6 +401,47 @@ class ServerScriptTest {
         assertThat(eval("korean.canFollow('사과', '')")).startsWith("TypeError: ");
         assertThat(eval("korean.chosung('가'.repeat(101))")).isEqualTo("TypeError: 단어 은(는) 100자까지입니다");
         assertThat(eval("korean.allowedFirstChars('사과🍎')")).isEqualTo("[\"🍎\"]");
+    }
+
+    @Test
+    void 단어장_저장은_결과를_기다렸다가_이어서_실행된다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  const { ok, reason } = await player.saveToVocabulary(text);
+                  player.message(ok ? '저장됨' : reason);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("join", "{\"id\":\"g1\",\"name\":\"게스트\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+            s.dispatch("chat", "{\"playerId\":\"g1\",\"text\":\"과자\"}");
+            assertThat(r.calls).containsExactly("vocabulary 1 u1 사과", "vocabulary 2 g1 과자");
+
+            // 결과가 순서를 바꿔 와도 각자 자기 결과를 받는다
+            s.dispatch("vocabulary", "{\"id\":2,\"error\":\"로그인이 필요합니다\"}");
+            s.dispatch("vocabulary", "{\"id\":1}");
+        }
+        assertThat(r.calls).endsWith("message g1 로그인이 필요합니다", "message u1 저장됨");
+    }
+
+    @Test
+    void 단어장에_잘못된_단어를_저장해도_예외가_아니라_결과로_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  for (const word of [text.split(' ')[1], '', 3, '가'.repeat(101)]) {
+                    const { ok, reason } = await player.saveToVocabulary(word);
+                    player.message(ok + ' ' + reason);
+                  }
+                  player.setStat('점수', 1);
+                });
+                """, PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+        }
+        String empty = "message u1 false 단어 은(는) 빈 문자열이 아닌 문자열이어야 합니다";
+        assertThat(r.calls).containsExactly(empty, empty, empty, "message u1 false 단어 은(는) 100자까지입니다", "stat u1 점수 1");
     }
 
     @Test
