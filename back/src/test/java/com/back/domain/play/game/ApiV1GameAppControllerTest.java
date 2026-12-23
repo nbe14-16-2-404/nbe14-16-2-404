@@ -426,22 +426,22 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @DisplayName("삭제: 발행한 게임과 비공개 처리된 게임은 409-7")
+    @DisplayName("삭제: 발행한 게임과 비공개 처리된 게임은 409-8")
     @WithUserDetails("user1")
     void deletePublished() throws Exception {
         gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
         mvc.perform(delete(URL + "/" + gameId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.resultCode").value("409-7"));
+                .andExpect(jsonPath("$.resultCode").value("409-8"));
 
         gameAppService.hide(gameId);
         mvc.perform(delete(URL + "/" + gameId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.resultCode").value("409-7"));
+                .andExpect(jsonPath("$.resultCode").value("409-8"));
     }
 
     @Test
-    @DisplayName("삭제: 상품이 등록된 게임은 발행 전이어도 409-7")
+    @DisplayName("삭제: 상품이 등록된 게임은 발행 전이어도 409-8")
     @WithUserDetails("user1")
     void deleteWithProduct() throws Exception {
         productService.registerGameProduct(
@@ -449,7 +449,7 @@ class ApiV1GameAppControllerTest {
 
         mvc.perform(delete(URL + "/" + gameId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.resultCode").value("409-7"))
+                .andExpect(jsonPath("$.resultCode").value("409-8"))
                 .andExpect(jsonPath("$.msg").value(containsString("상품")));
     }
 }

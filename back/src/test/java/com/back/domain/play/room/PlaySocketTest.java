@@ -240,7 +240,7 @@ class PlaySocketTest {
         Client a = join(id, true, owner, "하준");
         a.next("init");
 
-        assertThatThrownBy(() -> gameAppDeleteService.delete(owner, id)).hasMessageContaining("409-7");
+        assertThatThrownBy(() -> gameAppDeleteService.delete(owner, id)).hasMessageContaining("409-8");
 
         a.session.close();
         waitUntil(() -> dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.DRAFT).size() == 1);

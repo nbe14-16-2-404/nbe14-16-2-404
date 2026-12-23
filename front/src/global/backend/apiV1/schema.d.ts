@@ -525,7 +525,7 @@ export interface paths {
         post?: never;
         /**
          * 발행 전 게임 삭제
-         * @description 초안·비밀키·저장값을 함께 지운다. 되돌릴 수 없다. 주인이 아니면 403-3, 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-7
+         * @description 초안·비밀키·저장값을 함께 지운다. 되돌릴 수 없다. 주인이 아니면 403-3, 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8
          */
         delete: operations["delete_2"];
         options?: never;

@@ -28,7 +28,7 @@ public class GameAppDeleteService {
 
     /**
      * 발행 전 게임을 초안·비밀키·저장값과 함께 지운다. 되돌릴 수 없다.
-     * 발행했거나, 비공개 처리됐거나, 상품이 있거나, 테스트 플레이 중이면 409-7.
+     * 발행했거나, 비공개 처리됐거나, 상품이 있거나, 테스트 플레이 중이면 409-8.
      * <p>
      * 게임 행을 잠그므로 그 사이의 저장·발행·비밀키·상품 등록은 기다렸다가 404-1이 된다.
      * 테스트 플레이 방은 저장소를 연 뒤 {@link GameAppService#checkExists}로 같은 행을 잠가 확인하므로, 지운 게임의 방이 열리지 않는다.
@@ -39,9 +39,9 @@ public class GameAppDeleteService {
         gameApp.checkOwner(actor);
         gameApp.checkDeletable();
         if (productRepository.existsByGameAppId(id))
-            throw new ServiceException("409-7", "상품이 등록된 게임은 삭제할 수 없습니다.");
+            throw new ServiceException("409-8", "상품이 등록된 게임은 삭제할 수 없습니다.");
         if (!dataStoreService.deleteAll(id))
-            throw new ServiceException("409-7", "테스트 플레이 중인 게임은 삭제할 수 없습니다. 플레이 창을 닫고 잠시 뒤 다시 시도해 주세요.");
+            throw new ServiceException("409-8", "테스트 플레이 중인 게임은 삭제할 수 없습니다. 플레이 창을 닫고 잠시 뒤 다시 시도해 주세요.");
 
         gameSecretRepository.deleteByGameAppId(id);
         gameVersionRepository.delete(gameVersionRepository.findByGameAppIdAndVersion(id, GameVersion.DRAFT).get());
