@@ -1,0 +1,102 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+
+import { useEffect, useState } from "react";
+
+import {
+  type GameAppDto,
+  formatPublishedAt,
+  getPublicGame,
+} from "@/domain/gameApp/api";
+
+// 주소의 게임 번호. 숫자가 아니면(예: /game-apps/abc) null
+const toGameId = (raw: string | string[] | undefined) => {
+  const id = Number(raw);
+
+  return typeof raw === "string" && Number.isInteger(id) && id > 0 ? id : null;
+};
+
+const NOT_FOUND_MSG = "게임을 찾을 수 없어요.";
+
+// 공개 게임 상세. 게임 설명을 보고 플레이 화면으로 들어간다. 로그인 없이 볼 수 있다.
+export default function GameAppPage() {
+  const gameId = toGameId(useParams().id);
+  const [game, setGame] = useState<GameAppDto | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (gameId === null) return;
+
+    let ignore = false;
+
+    getPublicGame(gameId).then((res) => {
+      if (ignore) return;
+
+      setGame(res.ok ? res.data : null);
+      // 없는 번호, 발행 전, 비공개는 모두 404로 온다. 서버 문구 대신 이 화면의 안내를 보여 준다.
+      if (res.ok) setErrorMsg("");
+      else
+        setErrorMsg(
+          res.resultCode?.startsWith("404") ? NOT_FOUND_MSG : res.msg,
+        );
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, [gameId]);
+
+  // 번호가 잘못된 주소는 서버에 묻지 않고 바로 안내한다.
+  const shownErrorMsg = gameId === null ? NOT_FOUND_MSG : errorMsg;
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4">
+      <Link href="/game-apps" className="text-sm text-gray-500 underline">
+        ← 게임 목록
+      </Link>
+
+      {shownErrorMsg && <p className="text-red-600">{shownErrorMsg}</p>}
+
+      {!game && !shownErrorMsg && <p className="text-gray-500">불러오는 중</p>}
+
+      {game && (
+        <>
+          <div className="flex items-baseline gap-2">
+            <h1 className="min-w-0 text-xl font-bold break-words">
+              {game.title}
+            </h1>
+            <span className="shrink-0 rounded border px-1.5 text-xs text-gray-500">
+              {game.dimension.toUpperCase()}
+            </span>
+          </div>
+
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg border border-gray-300 p-3 text-sm">
+            <dt className="text-gray-500">만든 사람</dt>
+            <dd>{game.ownerName}</dd>
+            <dt className="text-gray-500">발행</dt>
+            <dd>
+              {formatPublishedAt(game)} (v{game.publishedVersion})
+            </dd>
+            <dt className="text-gray-500">한 방 최대 인원</dt>
+            <dd>{game.maxPlayers}명</dd>
+          </dl>
+
+          <p className="text-sm break-words whitespace-pre-wrap">
+            {game.description || "설명이 없어요."}
+          </p>
+
+          {/* 플레이 화면이 아직 없어 누를 수 없게 둔다. 화면이 생기면 그 주소로 가는 링크로 바꾼다. */}
+          <button
+            type="button"
+            disabled
+            className="rounded bg-gray-300 p-3 text-center text-gray-500"
+          >
+            플레이 (준비 중)
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
