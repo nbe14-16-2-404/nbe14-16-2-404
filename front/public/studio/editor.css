@@ -164,6 +164,7 @@ textarea#script {
 .tree-item {
   padding: 3px 10px 3px 20px;
   cursor: pointer;
+  user-select: none; /* Shift+클릭으로 글자가 선택되지 않게 */
   font-size: 13px;
 }
 .tree-item:hover {

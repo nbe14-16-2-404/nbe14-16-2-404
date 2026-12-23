@@ -13,7 +13,7 @@ export const WALK_SPEED = 16;
 export const JUMP_SPEED = 22;
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
+export const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
 
 export class SceneView {
   constructor(container, { dimension = "3d", background = "#bfe3ff" } = {}) {
