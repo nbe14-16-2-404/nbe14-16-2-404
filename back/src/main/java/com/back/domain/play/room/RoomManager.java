@@ -24,10 +24,12 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.ObjectMapper;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -45,6 +47,11 @@ import java.util.Set;
  * 초안을 저장하면 다음 입장부터 새 초안 방이 열린다. (저장 전 맵·스크립트를 계속 쓰지 않게) 옛 초안 방은 마지막 사람이 나가면 닫힌다.
  * 게임 주인만 들어오므로(입장권을 발급할 때 확인) 공개 목록의 플레이 인원에는 세지 않는다.
  * 운영자가 비공개로 바꿔도 초안 방은 닫지 않는다. 주인이 고쳐서 확인할 수 있어야 하기 때문이다. (발행만 막힌다)
+ * <p>
+ * 수업용 비공개 방은 키가 "{게임 id}:v{발행 버전}:p{방 번호}"이고, 만들 때 6자리 방 코드를 준다. 코드를 아는 사람만 들어온다.
+ * 빈자리 자동 배정과 같이 하기(친구 목록의 플레이 중인 게임)에는 나오지 않는다.
+ * 만든 사람이 나가도 닫지 않고, 아무도 없는 채로 {@link #privateRoomEmptyGraceMs} 가 지나면 닫는다.
+ * 같은 버전의 방이라 운영자가 게임을 비공개로 바꾸면 함께 닫힌다.
  * 전체 방 수 상한(WORD-105)은 아직 없다.
  */
 @Component
@@ -54,6 +61,13 @@ public class RoomManager {
     static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("운영자가 이 게임을 비공개로 바꿨습니다");
 
     private final Map<String, Room> rooms = new HashMap<>();
+    /** 방 코드 → 비공개 방. 방이 닫히면 지운다 */
+    private final Map<String, Room> privateRooms = new HashMap<>();
+    /** "{회원 id}:{게임 id}" → 그 회원이 그 게임에 마지막으로 연 비공개 방. 한 사람이 방을 끝없이 열지 못하게 한다. 방이 닫히면 지운다 */
+    private final Map<String, Room> privateRoomByOwner = new HashMap<>();
+    /** 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다. 테스트에서 줄인다 */
+    volatile long privateRoomEmptyGraceMs = 10 * 60 * 1000;
+    private final SecureRandom random = new SecureRandom();
     /** 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다 */
     private int hideCount;
     /** 방 번호. 락 안에서만 올린다. 서버가 켜져 있는 동안 같은 번호를 다시 쓰지 않는다 */
@@ -105,14 +119,15 @@ public class RoomManager {
     }
 
     /**
-     * 같이 하기: 빈자리를 고르지 않고 정해진 방(roomId)에 들어간다. 입장권을 줄 때 친구가 있는지 확인했다.
-     * 입장권을 받은 뒤 30초 사이에 방이 꽉 찼거나 닫혔을 수 있어 여기서 다시 본다.
+     * 빈자리를 고르지 않고 정해진 방(roomId)에 들어간다. 같이 하기(친구가 있는 공개 방)와 비공개 방(방 코드)에서 쓴다.
+     * 입장권을 줄 때 친구가 있는지, 코드가 맞는지 확인했다. 입장권을 받은 뒤 30초 사이에 방이 꽉 찼거나 닫혔을 수 있어 여기서 다시 본다.
      *
+     * @param privateRoom 비공개 방 입장권이면 true. 입장권의 종류와 방의 종류가 같아야 들어간다
      * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나 비공개 처리된 게임
-     * @throws RoomGoneException                그 방이 닫혔거나 이 게임의 공개 방이 아님
+     * @throws RoomGoneException                그 방이 닫혔거나 이 게임의 그 종류의 방이 아님
      * @throws RoomFullException                그 방의 자리가 다 참
      */
-    public Room joinRoom(long gameAppId, String roomId, WebSocketSession session, String name, long memberId) {
+    public Room joinRoom(long gameAppId, String roomId, boolean privateRoom, WebSocketSession session, String name, long memberId) {
         // DB를 읽으므로 락 밖에서 한다
         int maxPlayers = gameAppService.findPublished(gameAppId).getMaxPlayers();
         Set<String> owned = purchaseService.findOwnedProductCodes(memberId, gameAppId);
@@ -120,7 +135,7 @@ public class RoomManager {
         Room room;
         synchronized (this) {
             room = rooms.get(roomId);
-            if (!isOpenPublicRoom(room, gameAppId)) throw new RoomGoneException();
+            if (!isOpenRoom(room, gameAppId) || room.isPrivate() != privateRoom) throw new RoomGoneException();
             if (room.seats >= maxPlayers) throw new RoomFullException();
             enter(room, session, name, memberId, owned);
         }
@@ -152,9 +167,130 @@ public class RoomManager {
         return FriendRoomCheck.OK;
     }
 
-    /** 락 안에서만 부른다 */
+    /** 락 안에서만 부른다. 비공개 방은 코드로만 들어가므로 같이 하기로 들어갈 수 없다 */
     private static boolean isOpenPublicRoom(Room room, long gameAppId) {
+        return isOpenRoom(room, gameAppId) && !room.isPrivate();
+    }
+
+    /** 락 안에서만 부른다. 그 게임의 열린 발행본 방(공개·비공개)인지. 테스트 플레이 방은 주인만 들어가므로 아니다 */
+    private static boolean isOpenRoom(Room room, long gameAppId) {
         return room != null && !room.closed && !room.isDraft() && room.gameAppId() == gameAppId;
+    }
+
+    /**
+     * 수업용 비공개 방을 연다. 아무도 없는 채로 열리고, 돌려준 방 코드를 아는 사람만 들어온다.
+     * 공개 게임이면 누구나(로그인한 회원) 만들 수 있다. 선생님이 다른 사람이 만든 게임으로도 수업할 수 있게 한다.
+     * <p>
+     * 방마다 스크립트 실행기가 메모리를 쓰므로, 한 회원은 한 게임에 비공개 방을 하나만 연다.
+     * 이미 연 방이 아직 열려 있으면 새로 열지 않고 그 방(같은 코드)을 돌려준다.
+     * 다만 게임을 새로 발행한 뒤 그 방이 비어 있으면 새 버전의 방을 연다. 사람이 있으면 수업 중이므로 코드를 바꾸지 않는다.
+     * 회원 한 명이 여는 비공개 방 전체 수의 상한은 방 상한 작업에서 넣는다.
+     *
+     * @throws java.util.NoSuchElementException 없는 게임이거나, 발행 전이거나 비공개 처리된 게임
+     */
+    public PrivateRoom createPrivateRoom(long gameAppId, long memberId) {
+        while (true) {
+            PrivateRoom created = tryCreatePrivateRoom(gameAppId, memberId);
+            if (created != null) return created;
+        }
+    }
+
+    /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
+    private PrivateRoom tryCreatePrivateRoom(long gameAppId, long memberId) {
+        int hideCountBefore;
+        synchronized (this) {
+            hideCountBefore = hideCount;
+        }
+        // 비공개로 바뀐 게임이면 이미 연 방이 있어도 404-1 이어야 하므로 공개 여부부터 본다
+        GameApp gameApp = gameAppService.findPublished(gameAppId);
+        int version = gameApp.getPublishedVersion();
+        String ownerKey = memberId + ":" + gameAppId;
+        synchronized (this) {
+            PrivateRoom existing = findOpenPrivateRoom(ownerKey, version);
+            if (existing != null) return existing;
+        }
+        // DB를 읽으므로 락 밖에서 준비한다. (tryJoin 과 같은 이유)
+        Place place = gameAppService.loadPlace(gameAppId, version);
+        HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, gameAppService.findAllowedHosts(gameAppId, version),
+                gameSecretService.decryptAll(gameAppId));
+        List<Product> products = productService.findGameProducts(gameAppId);
+        DataStore store = dataStoreService.open(gameAppId, DataStoreScope.LIVE);
+
+        synchronized (this) {
+            if (hideCount != hideCountBefore) {
+                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                return null;
+            }
+            // 준비하는 사이 같은 회원의 다른 요청(두 번 누름)이 먼저 방을 열었으면 그 방을 주고, 받아 온 저장소는 돌려준다
+            PrivateRoom existing = findOpenPrivateRoom(ownerKey, version);
+            if (existing != null) {
+                dataStoreService.close(gameAppId, DataStoreScope.LIVE);
+                return existing;
+            }
+            String code = newRoomCode();
+            String key = gameAppId + ":v" + version + ":p" + (++roomSeq);
+            Room room = openRoom(key, gameApp, version, false, true, place, grant, products, store, DataStoreScope.LIVE);
+            privateRooms.put(code, room);
+            privateRoomByOwner.put(ownerKey, room);
+            return new PrivateRoom(key, code);
+        }
+    }
+
+    /**
+     * 락 안에서만 부른다. 그 회원이 그 게임에 연 비공개 방을 다시 줄지 정한다. 새로 열어야 하면 null
+     * <p>
+     * 지금 발행 버전의 방이면 그 방을 준다. 그사이 다시 발행했더라도 사람이 있으면 수업 중이므로 그 방을 준다.
+     * 옛 버전 방이 비어 있으면 null 을 돌려 고친 맵으로 새 방을 열게 한다. 옛 방은 비어 있으므로 정해진 시간 뒤 닫힌다.
+     */
+    private PrivateRoom findOpenPrivateRoom(String ownerKey, int version) {
+        Room room = privateRoomByOwner.get(ownerKey);
+        if (room == null || room.closed) return null;
+        boolean oldVersion = !room.key.startsWith(room.gameAppId() + ":v" + version + ":");
+        if (oldVersion && room.seats == 0) return null;
+        for (Map.Entry<String, Room> e : privateRooms.entrySet()) {
+            if (e.getValue() == room) return new PrivateRoom(room.key, e.getKey());
+        }
+        return null;
+    }
+
+    /**
+     * 비공개 방 입장권을 주기 전에 확인한다. 그 게임의 열린 비공개 방의 코드인지, 자리가 남았는지 본다.
+     * 코드는 대소문자를 가리지 않는다.
+     */
+    public synchronized PrivateRoomCheck checkPrivateRoom(long gameAppId, String code, int maxPlayers) {
+        Room room = privateRooms.get(code.strip().toUpperCase(Locale.ROOT));
+        if (!isOpenRoom(room, gameAppId)) return new PrivateRoomCheck(PrivateRoomCheck.Result.NOT_FOUND, null);
+        if (room.seats >= maxPlayers) return new PrivateRoomCheck(PrivateRoomCheck.Result.FULL, null);
+        return new PrivateRoomCheck(PrivateRoomCheck.Result.OK, room.key);
+    }
+
+    /** 락 안에서만 부른다. 지금 열린 비공개 방과 겹치지 않는 방 코드 */
+    private String newRoomCode() {
+        while (true) {
+            StringBuilder code = new StringBuilder(ROOM_CODE_LENGTH);
+            for (int i = 0; i < ROOM_CODE_LENGTH; i++) code.append(ROOM_CODE_CHARS.charAt(random.nextInt(ROOM_CODE_CHARS.length())));
+            if (!privateRooms.containsKey(code.toString())) return code.toString();
+        }
+    }
+
+    /** 비공개 방 코드 길이 */
+    static final int ROOM_CODE_LENGTH = 6;
+    /** 비공개 방 코드에 쓰는 글자. 칠판에 적거나 불러 줄 때 헷갈리는 0·O·1·I·L 은 뺐다 */
+    static final String ROOM_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+    /** 만든 비공개 방. roomId 는 방 키, code 는 학생들에게 나눠 주는 6자리 코드 */
+    public record PrivateRoom(String roomId, String code) {
+    }
+
+    /** 비공개 방 입장권을 주기 전에 확인한 결과. OK 일 때만 roomId 가 있다 */
+    public record PrivateRoomCheck(Result result, String roomId) {
+        public enum Result {
+            OK,
+            /** 그 코드의 방이 없거나 닫혔거나 다른 게임의 방이다 */
+            NOT_FOUND,
+            /** 방 인원이 다 찼다 */
+            FULL
+        }
     }
 
     /** 같이 하기 입장권을 주기 전에 확인한 결과 */
@@ -166,11 +302,11 @@ public class RoomManager {
         FULL
     }
 
-    /** 같이 하기로 들어가려던 방이 닫혔다 (입장권을 받은 뒤 친구들이 모두 나감) */
+    /** 정해진 방(같이 하기·비공개 방)으로 들어가려던 방이 입장권을 받은 뒤 닫혔다 */
     static class RoomGoneException extends RuntimeException {
     }
 
-    /** 같이 하기로 들어가려던 방이 그사이 꽉 찼다 */
+    /** 정해진 방(같이 하기·비공개 방)으로 들어가려던 방이 그사이 꽉 찼다 */
     static class RoomFullException extends RuntimeException {
     }
 
@@ -225,21 +361,29 @@ public class RoomManager {
             }
 
             String key = keyPrefix + (++roomSeq);
-            Room[] holder = new Room[1];
-            Room room;
-            try {
-                room = new Room(key, gameApp.getTitle(), draft, place, this,
-                        () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
-                        products, error -> scriptErrorService.record(gameAppId, version, error));
-            } catch (RuntimeException e) {
-                // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
-                dataStoreService.close(gameAppId, scope);
-                throw e;
-            }
-            holder[0] = room;
-            rooms.put(key, room);
+            Room room = openRoom(key, gameApp, version, draft, false, place, grant, products, store, scope);
             return enter(room, session, name, memberId, owned);
         }
+    }
+
+    /** 락 안에서만 부른다. 준비한 맵·상품·저장소로 방을 만들어 목록에 넣는다 */
+    private Room openRoom(String key, GameApp gameApp, int version, boolean draft, boolean privateRoom, Place place,
+                          HttpGateway.Grant grant, List<Product> products, DataStore store, DataStoreScope scope) {
+        long gameAppId = gameApp.getId();
+        Room[] holder = new Room[1];
+        Room room;
+        try {
+            room = new Room(key, gameApp.getTitle(), draft, privateRoom, privateRoomEmptyGraceMs, place, this,
+                    () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
+                    products, error -> scriptErrorService.record(gameAppId, version, error));
+        } catch (RuntimeException e) {
+            // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
+            dataStoreService.close(gameAppId, scope);
+            throw e;
+        }
+        holder[0] = room;
+        rooms.put(key, room);
+        return room;
     }
 
     /** 목록 화면의 "플레이 중인 인원"용. 들어오는 중인 사람도 센다. 그 게임의 모든 버전, 모든 방을 더한다. */
@@ -269,12 +413,12 @@ public class RoomManager {
 
     /**
      * 넘긴 회원 중 공개 방에 들어가 있는 회원의 게임과 방. 친구 목록의 "플레이 중인 게임"에서 쓴다. ({@link RoomPlayingGameFinder})
-     * 테스트 플레이(초안) 방은 주인만 들어가고 같이 하기로 따라 들어갈 수 없으므로 넣지 않는다.
+     * 테스트 플레이(초안) 방과 비공개 방은 같이 하기로 따라 들어갈 수 없으므로 넣지 않는다.
      */
     synchronized Map<Long, PlayingGameDto> findPlayingGames(Collection<Long> memberIds) {
         Map<Long, PlayingGameDto> result = new HashMap<>();
         for (Room room : rooms.values()) {
-            if (room.closed || room.isDraft()) continue;
+            if (room.closed || room.isDraft() || room.isPrivate()) continue;
             for (Long memberId : memberIds) {
                 if (!result.containsKey(memberId) && room.hasMember(memberId))
                     result.put(memberId, new PlayingGameDto(room.gameAppId(), room.title(), room.key));
@@ -303,7 +447,7 @@ public class RoomManager {
         Room best = null;
         for (Map.Entry<String, Room> e : rooms.entrySet()) {
             Room room = e.getValue();
-            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.seats >= maxPlayers) continue;
+            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.isPrivate() || room.seats >= maxPlayers) continue;
             if (best == null || room.seats > best.seats) best = room;
         }
         return best;
@@ -357,6 +501,8 @@ public class RoomManager {
     private void onClosed(Room room, long gameAppId, DataStoreScope scope) {
         synchronized (this) {
             rooms.remove(room.key, room);
+            privateRooms.values().remove(room);
+            privateRoomByOwner.values().remove(room);
         }
         // 남은 저장을 DB에 쓰므로 락 밖에서 한다.
         dataStoreService.close(gameAppId, scope);

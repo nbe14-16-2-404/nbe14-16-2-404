@@ -83,7 +83,10 @@ public class PurchaseService {
         }
 
         // 발행 전이거나 비공개인 게임은 없는 게임처럼 응답한다 (GameAppService.findPublished와 같은 방식).
-        if (gameApp != null && gameApp.getStatus() != GameAppStatus.PUBLISHED)
+        // 지갑 잠금을 기다리는 사이 운영자가 비공개로 바꿨을 수 있어서, 받은 gameApp의 상태를 쓰지 않고 다시 읽는다.
+        // 게임 행은 잠그지 않는다. 다시 읽은 직후의 비공개는 비공개 직전에 산 것과 같고, 잠그면 제작자의 저장·발행이 구매를 기다린다.
+        if (gameApp != null
+                && gameAppRepository.findById(gameApp.getId()).orElseThrow().getStatus() != GameAppStatus.PUBLISHED)
             throw new NoSuchElementException("공개된 게임의 상품이 아닙니다.");
 
         if (purchaseRepository.existsByBuyerIdAndProductId(buyer.getId(), product.getId()))
