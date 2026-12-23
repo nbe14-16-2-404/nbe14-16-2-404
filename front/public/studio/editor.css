@@ -443,3 +443,21 @@ textarea#script {
   display: flex;
   gap: 8px;
 }
+
+.lost-draft {
+  max-width: 420px;
+  padding: 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+.lost-draft::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.lost-draft p {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+.lost-draft div {
+  display: flex;
+  gap: 8px;
+}
