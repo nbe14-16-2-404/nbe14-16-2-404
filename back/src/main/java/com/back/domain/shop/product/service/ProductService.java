@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +45,14 @@ public class ProductService {
     @Transactional
     public Product registerPlatformProduct(String code, String name, long price) {
         return save(Product.ofPlatform(code, name, price));
+    }
+
+    /** 그 게임에 등록된 상품의 코드. 방 서버가 방을 열 때 읽어 스크립트의 market에 넘긴다. */
+    @Transactional(readOnly = true)
+    public Set<String> findGameProductCodes(long gameAppId) {
+        return productRepository.findByGameAppId(gameAppId).stream()
+                .map(Product::getCode)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private Product save(Product product) {

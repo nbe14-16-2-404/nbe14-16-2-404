@@ -11,6 +11,7 @@ import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.secret.GameSecretService;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
+import com.back.domain.shop.product.service.ProductService;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 게임 서버(방)를 필요할 때 만들고, 아무도 없으면 닫는다. 로블록스의 서버 배정을 아주 단순하게 줄인 것.
@@ -55,10 +57,11 @@ public class RoomManager {
     private final HttpGateway gateway;
     private final ObjectMapper mapper;
     private final PlayVocabularyService vocabularyService;
+    private final ProductService productService;
 
     public RoomManager(GameAppService gameAppService, GameAppRepository gameAppRepository, GameSecretService gameSecretService,
                        DataStoreService dataStoreService, HttpGateway gateway, ObjectMapper mapper,
-                       PlayVocabularyService vocabularyService) {
+                       PlayVocabularyService vocabularyService, ProductService productService) {
         this.gameAppService = gameAppService;
         this.gameAppRepository = gameAppRepository;
         this.gameSecretService = gameSecretService;
@@ -66,6 +69,7 @@ public class RoomManager {
         this.gateway = gateway;
         this.mapper = mapper;
         this.vocabularyService = vocabularyService;
+        this.productService = productService;
     }
 
     /**
@@ -103,11 +107,12 @@ public class RoomManager {
             if (room != null) return enter(room, session, name, memberId);
         }
 
-        // 방을 새로 연다. 맵·비밀키·저장소도 DB를 읽으므로 락 밖에서 준비한다.
+        // 방을 새로 연다. 맵·비밀키·상품·저장소도 DB를 읽으므로 락 밖에서 준비한다.
         // 락 안에서 읽으면 DB가 느릴 때 다른 게임의 입장까지 모두 기다리게 된다.
         Place place = gameAppService.loadPlace(gameAppId, version);
         List<String> allowedHosts = gameAppService.findAllowedHosts(gameAppId, version);
         HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, allowedHosts, gameSecretService.decryptAll(gameAppId));
+        Set<String> productCodes = productService.findGameProductCodes(gameAppId);
         DataStore store = dataStoreService.open(gameAppId, scope);
 
         synchronized (this) {
@@ -127,7 +132,8 @@ public class RoomManager {
             Room room;
             try {
                 room = new Room(key, gameApp.getTitle(), draft, place, this,
-                        () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService);
+                        () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
+                        productCodes);
             } catch (RuntimeException e) {
                 // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
                 dataStoreService.close(gameAppId, scope);

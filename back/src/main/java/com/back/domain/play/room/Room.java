@@ -87,6 +87,8 @@ public class Room implements HostApi.Target {
     private final HttpGateway gateway;
     private final HttpGateway.Grant grant;
     private final PlayVocabularyService vocabularyService;
+    /** 이 게임에 등록된 상품의 코드. 방을 열 때 읽은 값이라, 그 뒤에 등록한 상품은 다음에 여는 방부터 보인다 */
+    private final Set<String> productCodes;
     private int pendingFetches;
     private int pendingSaves;
     /**
@@ -122,7 +124,7 @@ public class Room implements HostApi.Target {
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
          ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
-         PlayVocabularyService vocabularyService) {
+         PlayVocabularyService vocabularyService, Set<String> productCodes) {
         this.key = key;
         this.title = title;
         this.draft = draft;
@@ -135,6 +137,7 @@ public class Room implements HostApi.Target {
         this.gateway = gateway;
         this.grant = grant;
         this.vocabularyService = vocabularyService;
+        this.productCodes = productCodes;
         for (Part p : place.parts) parts.put(p.id, p.copy());
         this.loop = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "room-" + key);
@@ -568,13 +571,12 @@ public class Room implements HostApi.Target {
         return null;
     }
 
-    /** 상품(WORD-113)이 아직 없어 모두 false 다. 그래서 market.prompt 는 "등록되지 않은 상품"이라고 알린다. */
     @Override
     public boolean hasProduct(String code) {
-        return false;
+        return productCodes.contains(code);
     }
 
-    /** 구매 확인 창(WORD-92)이 아직 없다. */
+    /** 구매 API(WORD-92)가 아직 없어 확인 창을 띄우지 않고 이유만 알린다. */
     @Override
     public String promptPurchase(String playerId, String code) {
         return "아직 구매할 수 없습니다";

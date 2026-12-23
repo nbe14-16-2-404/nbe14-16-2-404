@@ -9,6 +9,7 @@ import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.shop.product.service.ProductService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
 import com.back.domain.word.word.entity.Word;
@@ -97,6 +98,8 @@ class PlaySocketTest {
     @Autowired
     WordRepository wordRepository;
     @Autowired
+    ProductService productService;
+    @Autowired
     ObjectMapper mapper;
     @Autowired
     EntityManager entityManager;
@@ -129,6 +132,7 @@ class PlaySocketTest {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             for (Long id : createdGameIds) {
                 entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
+                entityManager.createQuery("delete from Product p where p.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
@@ -315,19 +319,26 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("상품 기능이 생기기 전(WORD-113)까지, 스크립트의 market.prompt는 등록되지 않은 상품이라고 알린다")
+    @DisplayName("스크립트의 market은 그 게임에 등록된 상품만 안다. 구매 기능이 생기기 전이라 등록된 상품도 아직 살 수 없다고 알린다")
     void t30() throws Exception {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin((p) => {
-                  try { market.prompt(p, 'CHECKPOINT'); } catch (e) { p.message(e.message); }
+                  p.message([market.hasProduct('CHECKPOINT'), market.hasProduct('OTHER')].join());
+                  p.message(market.prompt(p, 'CHECKPOINT').reason);
+                  try { market.prompt(p, 'OTHER'); } catch (e) { p.message(e.message); }
                 });
                 """;
         long id = gameAppService.create(owner, "상품 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
+        productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+        productService.registerGameProduct(owner, gameId, "OTHER", "다른 게임의 상품", 50);
 
-        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: CHECKPOINT");
+        Client a = join(id, "하준");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("true,false");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("아직 구매할 수 없습니다");
+        assertThat(a.next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: OTHER");
     }
 
     @Test
