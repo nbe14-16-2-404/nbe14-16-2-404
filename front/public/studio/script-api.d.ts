@@ -108,6 +108,8 @@ declare const datastore: {
   /** 저장한 값. 없으면 undefined */
   get(key: string): any;
   set(key: string, value: any): void;
+  /** 저장한 값을 지운다. 없는 키여도 괜찮다 */
+  remove(key: string): void;
 };
 
 /** 외부 API 호출. 게임 설정의 허용 도메인만 부를 수 있다 */

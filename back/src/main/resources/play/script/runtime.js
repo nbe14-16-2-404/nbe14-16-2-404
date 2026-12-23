@@ -11,7 +11,7 @@
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
-//  - datastore.get / set           ≈ DataStoreService:GetDataStore():GetAsync / SetAsync
+//  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
@@ -305,6 +305,9 @@
       if (json === undefined) throw new TypeError('JSON 으로 바꿀 수 있는 값만 저장할 수 있습니다');
       const err = host.storeSet(String(key), json);
       if (err) throw new Error(err);
+    },
+    remove(key) {
+      host.storeRemove(String(key));
     },
   });
 

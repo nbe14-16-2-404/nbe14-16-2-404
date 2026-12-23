@@ -21,7 +21,7 @@
 | 1 | `game/entity/GameApp`, `GameVersion` | 게임과 버전. 버전 0 = 초안, 1부터 = 발행본 |
 | 2 | `game/service/GameAppService` | 만들기 → 저장 → 발행 |
 | 3 | `game/controller/ApiV1GameAppController` | 주소와 입력 검증 |
-| 4 | `datastore/DataStore` → `DataStoreService` | 스크립트의 `datastore.get/set`이 DB에 남기까지 |
+| 4 | `datastore/DataStore` → `DataStoreService` | 스크립트의 `datastore.get/set/remove`가 DB에 남기까지 |
 | 5 | `secret/SecretCipher` → `GameSecretService` | 비밀키 암호화 |
 | 6 | `script/ServerScript`, `resources/play/script/runtime.js` | 회원 스크립트 샌드박스 (데모 그대로) |
 | 7 | `http/HttpGateway` | 스크립트의 외부 호출 관문 |
@@ -109,6 +109,7 @@ players.onJoin((player) => shop.open(player));
 | — | `GET /api/v1/game-apps/{id}/versions`, `/versions/{version}` | 잘못 고쳐 발행했을 때 예전에 발행한 맵과 스크립트를 에디터로 다시 불러온다 |
 | — | `DELETE /api/v1/game-apps/{id}` | 잘못 만든 발행 전 게임을 지운다. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8 |
 | 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
+| — | 스크립트의 `datastore.remove(key)` | 키가 게임마다 1,000개까지라, 다 찼을 때 쓰지 않는 키를 지울 수 있어야 한다 |
 | — | 스크립트의 `market.hasProduct(code)` | `market.prompt`는 등록되지 않은 상품이면 오류를 낸다. 상품을 등록하기 전에도 게임이 돌아가게 하려면 먼저 물어볼 수 있어야 한다 |
 
 ## 에디터 화면
@@ -186,7 +187,7 @@ three는 에디터와 플레이 화면이 `front/package.json`의 같은 버전�
 |---|---|
 | `g.draft` / `g.published` | `gameAppService.loadPlace(id, 0)` / `loadPlace(id, publishedVersion)` |
 | 게임의 허용 도메인 | `gameAppService.findAllowedHosts(id, version)`. `loadPlace`와 같은 버전으로 부른다 |
-| `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set`만 |
+| `stores.get/set(storeId, ...)` | 방을 열 때 `dataStoreService.open(id, LIVE 또는 DRAFT)`, 닫을 때 `close(...)`. 방 루프에서는 받은 `DataStore`의 `get/set/remove`만 |
 | `secrets.all(id)` | `gameSecretService.decryptAll(id)` (풀 수 없는 비밀키는 빠진다) |
 | (없음) | `HostApi.Target.saveToVocabulary`에서 `playVocabularyService.save(게임 id, 회원 id 또는 게스트면 null, 단어, done)`. `done`이 준 값은 방 루프에서 `vocabulary` 이벤트로 전달 |
 | (없음) | `HostApi.Target.hasProduct` / `promptPurchase`: 방을 열 때 읽어 둔 목록으로 상품 확인, 확인 창 메시지를 그 플레이어에게만 전송. 게스트이거나 창이 이미 열려 있으면 이유를 돌려준다 |

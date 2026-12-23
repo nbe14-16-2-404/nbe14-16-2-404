@@ -44,6 +44,7 @@ class ServerScriptTest {
         public void clearTimer(int id) { calls.add("clearTimer " + id); }
         public String storeGet(String key) { return store.get(key); }
         public String storeSet(String key, String v) { store.put(key, v); return null; }
+        public void storeRemove(String key) { store.remove(key); }
         public void log(String level, String text) { calls.add("log " + level + " " + text); }
         public void teleportPlayer(String id, String pos) { calls.add("teleport " + id + " " + pos); }
         public boolean hasSecret(String name) { return false; }
@@ -86,6 +87,21 @@ class ServerScriptTest {
                 "respawn u1",
                 "setPart a color \"#00ff00\"");
         assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void 저장값을_지우면_undefined가_나오고_없는_키를_지워도_괜찮다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                datastore.set('a', 1);
+                datastore.set('b', 2);
+                datastore.remove('a');
+                datastore.remove('없음');
+                print(String(datastore.get('a')), datastore.get('b'));
+                """, List.of(), PARTS, r)) {
+        }
+        assertThat(r.calls).containsExactly("log info undefined 2");
+        assertThat(r.store).containsOnlyKeys("b");
     }
 
     @Test
