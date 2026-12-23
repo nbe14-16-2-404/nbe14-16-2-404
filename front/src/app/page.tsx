@@ -14,6 +14,7 @@ const FEATURES = [
 // 하단 메뉴. memberOnly 메뉴는 게스트에게 자물쇠를 보여 주고, 누르면 로그인 화면으로 안내한다.
 const MENUS = [
   { href: "/games", label: "게임", memberOnly: false },
+  { href: "/game-apps", label: "둘러보기", memberOnly: false },
   { href: "/vocabularies", label: "단어장", memberOnly: true },
   { href: "/rankings", label: "랭킹", memberOnly: true },
   { href: "/friends", label: "친구", memberOnly: true },

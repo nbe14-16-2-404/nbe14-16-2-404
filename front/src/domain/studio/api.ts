@@ -20,15 +20,24 @@ export type GameTemplateDto = Schemas["GameTemplateDto"];
 /** 새 게임의 시작 맵. 빈 맵이거나 템플릿이다. */
 export type StartFrom = { dimension: "2d" | "3d" } | { template: string };
 
-export type Result<T> = { ok: true; data: T } | { ok: false; msg: string };
+// 실패했을 때 resultCode는 서버가 답한 경우에만 있다(예: "404-1"). 연결 자체가 안 되면 없다.
+export type Result<T> =
+  { ok: true; data: T } | { ok: false; msg: string; resultCode?: string };
 
 export async function call<T>(
-  request: () => Promise<{ data?: { data: unknown }; error?: { msg: string } }>,
+  request: () => Promise<{
+    data?: { data: unknown };
+    error?: { msg: string; resultCode?: string };
+  }>,
 ): Promise<Result<T>> {
   try {
     const res = await request();
     if (res.error || !res.data)
-      return { ok: false, msg: res.error?.msg ?? "요청을 처리하지 못했어요." };
+      return {
+        ok: false,
+        msg: res.error?.msg ?? "요청을 처리하지 못했어요.",
+        resultCode: res.error?.resultCode,
+      };
 
     return { ok: true, data: res.data.data as T };
   } catch {
