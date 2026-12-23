@@ -6,6 +6,7 @@ import com.back.domain.play.datastore.DataStoreEntryRepository;
 import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
+import com.back.domain.play.game.place.ScriptModule;
 import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
@@ -28,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -337,6 +339,64 @@ class ApiV1GameAppControllerTest {
         mvc.perform(post(URL + "/" + gameId + "/publish"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.resultCode").value("400-9"));
+    }
+
+    ResultActions saveModules(String modulesJson) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "모듈 게임", "description": "", "allowedHosts": [],
+                 "place": {"dimension": "3d", "script": "require('shop');", "parts": [], "modules": %s}}
+                """.formatted(modulesJson)));
+    }
+
+    @Test
+    @DisplayName("모듈: 초안에 저장되고 발행본에 복사된다. 모듈의 문법 오류도 알려주고 발행을 막는다")
+    @WithUserDetails("user1")
+    void scriptModules() throws Exception {
+        saveModules("[{\"name\": \"shop\", \"code\": \"return 1;\"}, {\"name\": \"상점\", \"code\": \"\"}]")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scriptError").doesNotExist());
+        mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(status().isOk());
+
+        saveModules("[{\"name\": \"shop\", \"code\": \"return ;;)\"}]")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scriptError").value(containsString("(shop.js:1)")));
+        mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(jsonPath("$.resultCode").value("400-9"));
+
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.modules[0].code").value("return ;;)"));
+        assertThat(gameAppService.loadPlace(gameId, 1).modules)
+                .containsExactly(new ScriptModule("shop", "return 1;"), new ScriptModule("상점", ""));
+    }
+
+    @Test
+    @DisplayName("모듈 이름이 잘못됐거나 겹치거나, 합친 코드가 너무 길면 400-1")
+    @WithUserDetails("user1")
+    void scriptModulesLimit() throws Exception {
+        String module = "{\"name\": \"%s\", \"code\": \"%s\"}";
+        String half = "/".repeat(Place.MAX_SCRIPT_CHARS / 2);
+        for (String modules : List.of(
+                "null",
+                module.formatted("", ""), module.formatted("a.b", ""), module.formatted("server", ""),
+                module.formatted("shop", "") + "," + module.formatted("Shop", ""),
+                module.formatted("a", half) + "," + module.formatted("b", half)
+        )) {
+            saveModules("[" + modules + "]")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"));
+        }
+    }
+
+    @Test
+    @DisplayName("모듈 기능이 생기기 전에 저장한 게임(modules_json이 null)은 모듈 없이 열리고 발행된다")
+    @WithUserDetails("user1")
+    void gameWithoutModules() throws Exception {
+        save("print(1);").andExpect(jsonPath("$.data.place.modules.length()").value(0));
+        entityManager.flush();
+        entityManager.createNativeQuery("update game_version set modules_json = null where game_app_id = " + gameId).executeUpdate();
+        entityManager.clear();
+
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.modules.length()").value(0));
+        mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(status().isOk());
+        assertThat(gameAppService.loadPlace(gameId, 1).modules).isEmpty();
     }
 
     @Test

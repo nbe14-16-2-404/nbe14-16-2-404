@@ -75,6 +75,25 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 서버를 내릴 때는 밀린 저장을 10초까지만 기다립니다.
 `onLeave`에서도 저장할 수 있습니다. 다만 마지막 사람이 나가면 방이 닫혀 `await` 뒤의 코드가 실행되지 않으므로, 여러 단어는 `await` 없이 한 번에 부릅니다.
 
+**스크립트는 모듈로 나눌 수 있다.** 게임이 시작되면 `server.js`만 실행하고, 모듈은 `require('이름')`으로 처음 부를 때 한 번 실행합니다. 로블록스의 `ModuleScript`와 같은 방식입니다.
+
+```js
+// shop.js
+function open(player) { player.message('상점입니다'); }
+return { open };
+
+// server.js
+const shop = require('shop');
+players.onJoin((player) => shop.open(player));
+```
+
+- 파일마다 변수가 따로입니다. 다른 파일에서 쓸 것만 `return`으로 돌려줍니다.
+- 모듈이 서로를 불러 물고 물리면 오류를 냅니다. 오류가 난 모듈은 다시 실행하지 않습니다. 이벤트 핸들러가 두 번 등록될 수 있기 때문입니다.
+- 모듈은 50개까지, 코드는 `server.js`까지 합쳐 10만 자까지입니다. 문장 수와 메모리 제한도 따로 늘지 않고 스크립트 전체에 한 번 걸립니다.
+- `server.js` 맨 바깥에 `market`처럼 플랫폼 API와 같은 이름을 선언하면 게임이 시작되지 않거나(`const`, `let`, `function`), 넣은 값이 무시됩니다(`var`). 저장할 때 미리 검사해 알려 주고, 발행을 막습니다. 모듈 안에서는 같은 이름을 써도 됩니다.
+- `game_version.modules_json`에 저장합니다. 모듈이 생기기 전에 저장한 게임은 이 값이 `null`이고 모듈 없이 열립니다.
+- 모듈 코드는 `runtime.js`를 실행한 **뒤에** 읽어야 합니다. 먼저 읽으면 `runtime.js`가 없애는 기능(`Proxy` 등)을 모듈이 챙겨 둘 수 있습니다. (`script/ServerScript`)
+
 **스크립트는 결제할 수 없다.** `market.prompt(player, 상품코드)`는 플랫폼의 구매 확인 창을 띄워 달라는 요청일 뿐입니다. 스크립트가 사용자 몰래 코인을 쓰지 못하게, 결제하는 API는 만들지 않았습니다.
 한 플레이어에게는 3초에 한 번만 창을 띄웁니다. 스크립트가 시계(`Date.now`)를 바꿔 피할 수 없게 Java(`HostApi`)에서 셉니다.
 흐름은 `market.prompt` → 확인 창 → 사용자가 누름 → 구매 API → 방에 알림 → `players.onPurchase`입니다. 확인 창과 구매 API는 아직 없습니다.
@@ -103,8 +122,9 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 | 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
 | 4 | `engine.js` | 블록을 그리고 충돌을 계산하는 부분. 플레이 화면도 이 파일을 쓴다 |
 | 5 | `history.js` | 맵 편집 되돌리기·다시 실행의 기록 |
-| 6 | `script-errors.js` | 공개 게임에서 난 스크립트 오류 목록 |
-| 7 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
+| 6 | `script-files.js` | `server.js`와 모듈 목록. 추가·이름 바꾸기·삭제·파일 바꾸기 |
+| 7 | `script-errors.js` | 공개 게임에서 난 스크립트 오류 목록 |
+| 8 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 

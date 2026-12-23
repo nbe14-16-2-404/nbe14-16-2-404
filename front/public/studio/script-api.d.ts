@@ -1,4 +1,4 @@
-// 회원 스크립트(server.js)에서 쓰는 API 설명. 코드 편집기의 자동완성과 오류 표시에만 쓴다.
+// 회원 스크립트(server.js 와 모듈)에서 쓰는 API 설명. 코드 편집기의 자동완성과 오류 표시에만 쓴다.
 // 실제 구현은 back/src/main/resources/play/script/runtime.js. 그쪽 API 를 바꾸면 여기도 함께 바꿔야 한다.
 // 회원 스크립트는 타입이 없는 JS라, 아무 값이나 받는 곳은 일부러 any로 적는다.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -139,6 +139,9 @@ declare const korean: {
   /** 초성만 뽑는다. 예: korean.chosung('사과') 는 'ㅅㄱ' */
   chosung(word: string): string;
 };
+
+/** 모듈(이름.js)이 return 한 값을 돌려준다. 모듈은 처음 부를 때 한 번만 실행된다. 예: const shop = require('shop') */
+declare function require(name: string): any;
 
 /** 몇 초 뒤에 한 번 실행. 돌려받은 함수를 부르면 취소된다 */
 declare function after(seconds: number, fn: () => any): () => void;

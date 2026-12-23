@@ -10,10 +10,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 import * as api from "./api.js";
-import { focusCode, mountCodeEditor } from "./code-editor.js";
+import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
+import { getScripts, openScripts } from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,7 +43,7 @@ const { game, place, allowedHosts } = loaded.data;
 dimension = place.dimension;
 $("title").value = game.title;
 $("description").value = game.description || "";
-$("script").value = place.script || "";
+openScripts(place, markDirty);
 mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
 $("dimension").value = dimension;
 document.title = game.title + " - 에디터";
@@ -340,7 +341,6 @@ $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("mode-move").onclick = () => setMode("translate");
 $("mode-scale").onclick = () => setMode("scale");
-$("tree-script").onclick = focusCode;
 
 $("dimension").onchange = (e) => {
   const next = e.target.value;
@@ -368,7 +368,7 @@ $("dimension").onchange = (e) => {
   recordEdit();
 };
 
-for (const id of ["title", "description", "script", "hosts"])
+for (const id of ["title", "description", "hosts"])
   $(id).addEventListener("input", markDirty);
 
 // ---------------------------------------------------------------- 게임 설정: 허용 도메인 + 비밀키
@@ -424,7 +424,7 @@ $("script").addEventListener("keydown", (e) => {
   const ta = e.target;
   const s = ta.selectionStart;
   ta.setRangeText("  ", s, ta.selectionEnd, "end");
-  markDirty();
+  ta.dispatchEvent(new Event("input"));
 });
 
 /**
@@ -512,7 +512,7 @@ async function save() {
     place: {
       dimension,
       parts: [...view.parts.values()],
-      script: $("script").value,
+      ...getScripts(),
     },
     allowedHosts: $("hosts")
       .value.split("\n")
