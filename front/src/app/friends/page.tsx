@@ -161,8 +161,14 @@ export default withLogin(function Page() {
       if (document.visibilityState !== "visible") return;
 
       const res = await loadRows("friends", page);
-      // 쪽이 비는 경우(마지막 쪽의 친구가 모두 빠짐)는 아래 목록 불러오기가 처리하도록 둔다.
-      if (ignore || res.error || res.data.content.length === 0) return;
+      if (ignore || res.error) return;
+
+      // 그사이 친구가 빠져 쪽이 비었으면 아래 목록 불러오기와 같이 마지막 쪽으로 옮긴다.
+      const lastPage = Math.max(1, res.data.pageable.totalPages);
+      if (res.data.content.length === 0 && page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
 
       setErrorMsg("");
       setRowPage(res.data);
@@ -175,7 +181,8 @@ export default withLogin(function Page() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [tab, page]);
+    // reloadKey: 삭제 등으로 목록을 다시 불러올 때, 그 전에 보낸 자동 새로고침 응답은 버린다.
+  }, [tab, page, reloadKey]);
 
   useEffect(() => {
     let ignore = false;
