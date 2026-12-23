@@ -4,6 +4,8 @@ import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
 type WsTicketDto = components["schemas"]["WsTicketDto"];
+type WsTicketReqBody = components["schemas"]["WsTicketReqBody"];
+export type PrivateRoomDto = components["schemas"]["PrivateRoomDto"];
 
 export const playUrl = (gameId: number) => `/play/${gameId}`;
 
@@ -17,18 +19,17 @@ export function issuePlayTicket(
   roomId: string | null = null,
   roomCode: string | null = null,
 ) {
-  // 생성된 타입(schema.d.ts)에 아직 roomId·roomCode가 없어서 직접 넓혀 둔다
-  const body = {
+  // 생성된 타입은 모든 필드를 필수로 만들지만(--properties-required-by-default), 서버는 roomId·roomCode 없이도 받는다.
+  const body: Partial<WsTicketReqBody> = {
     gameAppId,
     draft,
     ...(roomId ? { roomId } : {}),
     ...(roomCode ? { roomCode } : {}),
-  } as {
-    gameAppId: number;
-    draft: boolean;
   };
 
-  return call<WsTicketDto>(() => client.POST("/api/v1/ws-tickets", { body }));
+  return call<WsTicketDto>(() =>
+    client.POST("/api/v1/ws-tickets", { body: body as WsTicketReqBody }),
+  );
 }
 
 // 같이 하기: 친구가 있는 방으로 들어가는 플레이 화면 주소
@@ -44,19 +45,13 @@ export const ROOM_CODE_LENGTH = 6;
 export const normalizeRoomCode = (raw: string) =>
   raw.replace(/\s+/g, "").toUpperCase();
 
-export type PrivateRoomDto = { roomId: string; roomCode: string };
-
 // POST /api/v1/game-apps/{gameAppId}/rooms — 수업용 비공개 방 만들기. 로그인한 회원이면 누구나 만들 수 있다.
 // 발행된 공개 게임이 아니면 404-1. 같은 게임에 이미 만든 방이 열려 있으면 그 방과 코드를 다시 준다.
 export function createPrivateRoom(gameAppId: number) {
-  // 생성된 타입(schema.d.ts)에 아직 이 경로가 없어서 타입 검사를 건너뛴다
   return call<PrivateRoomDto>(() =>
-    client.POST(
-      "/api/v1/game-apps/{gameAppId}/rooms" as never,
-      {
-        params: { path: { gameAppId } },
-      } as never,
-    ),
+    client.POST("/api/v1/game-apps/{gameAppId}/rooms", {
+      params: { path: { gameAppId } },
+    }),
   );
 }
 
