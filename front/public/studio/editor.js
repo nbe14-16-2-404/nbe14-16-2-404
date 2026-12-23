@@ -14,7 +14,8 @@ import { mountCodeEditor } from "./code-editor.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
-import { getScripts, openScripts } from "./script-files.js";
+import { getScripts, openScripts, replaceScripts } from "./script-files.js";
+import { mountVersions } from "./versions.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,10 +40,9 @@ if (loaded.error) {
   $("blocked").hidden = false;
   throw new Error("에디터를 열 수 없음: " + loaded.error.resultCode);
 }
-const { game, place, allowedHosts } = loaded.data;
+const { game, place } = loaded.data;
 dimension = place.dimension;
-$("title").value = game.title;
-$("description").value = game.description || "";
+showInfo(loaded.data);
 openScripts(place, markDirty);
 mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 먼저 편집할 수 있게
 $("dimension").value = dimension;
@@ -50,7 +50,7 @@ document.title = game.title + " - 에디터";
 
 view = new SceneView($("viewport"), { dimension, background: "#cfd8e3" });
 for (const p of place.parts) upsert(p);
-const mapHistory = new MapHistory(dimension, view.parts.values());
+let mapHistory = new MapHistory(dimension, view.parts.values());
 setupControls();
 renderTree();
 setStatus(
@@ -59,13 +59,57 @@ setStatus(
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);
-if (game.publishedVersion > 0) mountScriptErrors(game.publishedVersion);
+if (game.publishedVersion > 0) showPublished(game.publishedVersion);
 
 (function loop() {
   orbit.update();
   view.render();
   requestAnimationFrame(loop);
 })();
+
+/** 맵과 스크립트가 아닌 것: 이름, 설명, 허용 도메인 */
+function showInfo({ game, allowedHosts }) {
+  $("title").value = game.title;
+  $("description").value = game.description || "";
+  $("hosts").value = allowedHosts.join("\n");
+}
+
+/** 발행한 뒤에만 쓰는 칸들 */
+function showPublished(version) {
+  mountScriptErrors(version);
+  mountVersions(version, loadVersion);
+}
+
+/** 예전에 발행한 버전으로 편집 화면을 바꾼다. 저장하기 전에는 서버의 초안이 그대로다 */
+function loadVersion(version, data) {
+  if (
+    !confirm(
+      `v${version}을(를) 불러올까요?\n` +
+        "이름, 설명, 허용 도메인, 맵, 스크립트가 모두 그때 내용으로 바뀝니다. 비밀키, 저장값, 상품은 바뀌지 않습니다.\n" +
+        (dirty
+          ? "저장하지 않은 내용은 사라지고 되돌릴 수 없습니다."
+          : "저장하기 전에 새로고침하면 지금 내용으로 돌아옵니다."),
+    )
+  )
+    return;
+  showInfo(data);
+  replaceScripts(data.place);
+  select(null);
+  view.clearParts();
+  for (const part of data.place.parts) upsert(part);
+  if (data.place.dimension !== dimension) {
+    dimension = $("dimension").value = data.place.dimension;
+    view.setDimension(dimension);
+    setupControls();
+  }
+  // 되돌리기로 맵만 옛 모습이 되어 스크립트와 어긋나지 않게 기록을 새로 시작한다
+  mapHistory = new MapHistory(dimension, view.parts.values());
+  updateHistoryButtons();
+  renderTree();
+  showScriptError(data.scriptError);
+  markDirty();
+  setStatus(`v${version} 불러옴 (저장 안 됨)`);
+}
 
 // ---------------------------------------------------------------- 장면 / 카메라 / 기즈모
 /** 에디터에서는 완전히 투명한 블록도 흐릿하게 보여서 선택할 수 있게 한다 */
@@ -372,8 +416,6 @@ for (const id of ["title", "description", "hosts"])
   $(id).addEventListener("input", markDirty);
 
 // ---------------------------------------------------------------- 게임 설정: 허용 도메인 + 비밀키
-$("hosts").value = allowedHosts.join("\n");
-
 function renderSecrets(secrets) {
   const ul = $("secret-list");
   ul.replaceChildren();
@@ -575,5 +617,5 @@ async function saveAndPublish() {
       (dirty ? " (이후 고친 내용은 저장 안 됨)" : ""),
     "ok",
   );
-  mountScriptErrors(r.data.publishedVersion);
+  showPublished(r.data.publishedVersion);
 }

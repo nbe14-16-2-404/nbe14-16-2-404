@@ -137,6 +137,20 @@
         maxlength="500"
         placeholder="게임 목록에 보이는 설명"
       ></textarea>
+      <section id="versions" hidden>
+        <div class="panel-title">발행한 버전</div>
+        <div class="settings small">
+          <span class="muted"
+            >예전에 발행한 맵과 스크립트를 이 화면으로 불러옵니다. 저장하기
+            전에는 초안이, 발행하기 전에는 공개된 게임이 바뀌지 않습니다.</span
+          >
+          <div class="version-row">
+            <select id="version-list" aria-label="발행한 버전"></select>
+            <button id="version-load" class="btn small">불러오기</button>
+          </div>
+          <span id="versions-error" class="error"></span>
+        </div>
+      </section>
       <div class="panel-title">게임 설정 · 외부 API</div>
       <div class="settings">
         <label class="small"

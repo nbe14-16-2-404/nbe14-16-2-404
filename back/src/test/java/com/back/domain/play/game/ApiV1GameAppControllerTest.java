@@ -289,6 +289,51 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("발행한 버전: 주인은 목록과 그때의 내용을 볼 수 있다. 초안은 목록에 없고, 버전 0과 없는 버전은 404-1")
+    @WithUserDetails("user1")
+    void versions() throws Exception {
+        mvc.perform(get(URL + "/" + gameId + "/versions")).andExpect(jsonPath("$.data").isEmpty());
+
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        save("print('v2');", "[]", "[\"a.com\"]");
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        save("print('작업 중');");
+
+        mvc.perform(get(URL + "/" + gameId + "/versions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].version").value(2))
+                .andExpect(jsonPath("$.data[0].title").value("용암 탈출 2"))
+                .andExpect(jsonPath("$.data[0].publishedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data[1].version").value(1))
+                .andExpect(jsonPath("$.data[1].title").value("용암 탈출"));
+
+        mvc.perform(get(URL + "/" + gameId + "/versions/2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.game.title").value("용암 탈출 2"))
+                .andExpect(jsonPath("$.data.game.description").value("설명"))
+                .andExpect(jsonPath("$.data.place.script").value("print('v2');"))
+                .andExpect(jsonPath("$.data.allowedHosts[0]").value("a.com"));
+
+        for (int version : List.of(0, 3))
+            mvc.perform(get(URL + "/" + gameId + "/versions/" + version))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("발행한 버전: 공개된 게임이어도 주인이 아니면 볼 수 없다 (403-3)")
+    @WithUserDetails("user2")
+    void versionsRequireOwner() throws Exception {
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+
+        for (String path : List.of("/versions", "/versions/1"))
+            mvc.perform(get(URL + "/" + gameId + path))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.resultCode").value("403-3"));
+    }
+
+    @Test
     @DisplayName("발행 뒤 초안의 제목·설명을 고쳐도, 다시 발행하기 전에는 공개 정보가 그대로다")
     @WithUserDetails("user1")
     void draftTitleStaysPrivateUntilPublish() throws Exception {
