@@ -656,6 +656,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 인벤토리
+         * @description 내가 산 상품을 최근에 산 순으로. 게임 상품은 gameAppId·gameTitle에 어느 게임 것인지 나오고, 플랫폼 상품은 platform이 true이고 둘 다 null이다
+         */
+        get: operations["getInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/games/{id}": {
         parameters: {
             query?: never;
@@ -1412,6 +1432,28 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoGameDto"];
+        };
+        InventoryItemDto: {
+            /** Format: int64 */
+            purchaseId: number;
+            /** Format: int64 */
+            productId: number;
+            code: string;
+            name: string;
+            /** Format: int64 */
+            price: number;
+            /** Format: date-time */
+            purchasedAt: string;
+            platform: boolean;
+            /** Format: int64 */
+            gameAppId: number;
+            gameTitle: string;
+            gamePublished: boolean;
+        };
+        RsDataListInventoryItemDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["InventoryItemDto"][];
         };
         PageDtoGameAppDto: {
             content: components["schemas"]["GameAppDto"][];
@@ -2797,6 +2839,35 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListInventoryItemDto"];
                 };
             };
             /** @description Bad Request */
