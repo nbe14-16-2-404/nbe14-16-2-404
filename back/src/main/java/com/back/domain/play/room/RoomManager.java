@@ -32,8 +32,10 @@ import java.util.Map;
  * <p>
  * 새로 발행하면 다음 입장부터 새 버전 방에 들어가고, 옛 버전 방은 마지막 사람이 나가면 닫힌다.
  * <p>
- * 테스트 플레이(초안) 방은 키가 "{게임 id}:draft:{방 번호}"이고, 초안 맵(version 0)과 초안 저장소(DRAFT)를 쓴다.
- * 게임 주인만 들어오므로(입장권을 발급할 때 확인) 보통 게임마다 1개다. 공개 목록의 플레이 인원에는 세지 않는다.
+ * 테스트 플레이(초안) 방은 키가 "{게임 id}:draft:{초안 저장 시각}:{방 번호}"이고, 초안 맵(version 0)과 초안 저장소(DRAFT)를 쓴다.
+ * 초안을 저장하면 다음 입장부터 새 초안 방이 열린다. (저장 전 맵·스크립트를 계속 쓰지 않게) 옛 초안 방은 마지막 사람이 나가면 닫힌다.
+ * 게임 주인만 들어오므로(입장권을 발급할 때 확인) 공개 목록의 플레이 인원에는 세지 않는다.
+ * 운영자가 비공개로 바꿔도 초안 방은 닫지 않는다. 주인이 고쳐서 확인할 수 있어야 하기 때문이다. (발행만 막힌다)
  * 전체 방 수 상한(WORD-105)은 아직 없다.
  */
 @Component
@@ -90,7 +92,9 @@ public class RoomManager {
         // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
         GameApp gameApp = draft ? gameAppRepository.findById(gameAppId).orElseThrow() : gameAppService.findPublished(gameAppId);
         int version = draft ? 0 : gameApp.getPublishedVersion();
-        String keyPrefix = draft ? gameAppId + ":draft:" : gameAppId + ":v" + version + ":";
+        String keyPrefix = draft
+                ? gameAppId + ":draft:" + gameAppService.findDraftSavedAt(gameAppId) + ":"
+                : gameAppId + ":v" + version + ":";
         DataStoreScope scope = draft ? DataStoreScope.DRAFT : DataStoreScope.LIVE;
         int maxPlayers = gameApp.getMaxPlayers();
 

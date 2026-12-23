@@ -6,6 +6,7 @@ import com.back.domain.play.datastore.DataStoreEntry;
 import com.back.domain.play.datastore.DataStoreEntryRepository;
 import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
+import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.vocabulary.vocabulary.repository.VocabularyRepository;
@@ -204,20 +205,22 @@ class PlaySocketTest {
     @Test
     @DisplayName("테스트 플레이(초안) 입장권이면 초안 맵과 초안 저장소로 방이 열리고, 공개 방과 따로다")
     void t6() throws Exception {
-        long draftOnly = createGame(false);
-        Client a = join(draftOnly, true, owner, "하준");
+        Client live = join(gameId, "서연");
+        Client a = join(gameId, true, owner, "하준");
 
+        live.next("init");
         JsonNode init = a.next("init");
         assertThat(init.path("draft").asBoolean()).isTrue();
-        assertThat(init.path("parts").size()).isEqualTo(2); // 초안도 템플릿 맵
-        assertThat(roomManager.roomCount(draftOnly)).isZero(); // 공개 방으로 세지 않는다
-        assertThat(roomManager.playerCount(draftOnly)).isZero();
-        assertThat(roomManager.roomCount()).isEqualTo(1);
-        assertThat(mockingDetails(dataStoreService).getInvocations().stream()
-                .anyMatch(i -> i.getMethod().getName().equals("open") && "DRAFT".equals(String.valueOf(i.getArguments()[1])))).isTrue();
+        assertThat(init.path("players").size()).isEqualTo(1); // 공개 방의 서연은 보이지 않는다
+        assertThat(roomManager.roomCount()).isEqualTo(2);
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(1); // 초안 방은 공개 방으로 세지 않는다
+        assertThat(roomManager.playerCount(gameId)).isEqualTo(1);
+        assertThat(scopeCalls("open", DataStoreScope.DRAFT)).isEqualTo(1);
 
         a.session.close();
-        waitUntil(() -> roomManager.roomCount() == 0);
+        waitUntil(() -> roomManager.roomCount() == 1);
+        waitUntil(() -> scopeCalls("close", DataStoreScope.DRAFT) == 1); // 초안 저장소를 돌려준다
+        assertThat(scopeCalls("close", DataStoreScope.LIVE)).isZero(); // 공개 방이 쓰는 저장소는 그대로다
     }
 
     @Test
@@ -646,6 +649,15 @@ class PlaySocketTest {
         return calls(method, gameId);
     }
 
+    /** 이 테스트의 게임에서 저장소 범위(scope)별로 open·close가 불린 횟수 */
+    long scopeCalls(String method, DataStoreScope scope) {
+        return mockingDetails(dataStoreService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals(method))
+                .filter(i -> Long.valueOf(gameId).equals(i.getArguments()[0]))
+                .filter(i -> scope.equals(i.getArguments()[1]))
+                .count();
+    }
+
     long calls(String method, long gameId) {
         return mockingDetails(dataStoreService).getInvocations().stream()
                 .filter(i -> i.getMethod().getName().equals(method))
@@ -813,6 +825,56 @@ class PlaySocketTest {
                 .get(5, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class);
         assertThat(roomManager.roomCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("게임이 담기지 않은 입장권(DM 등 다른 연결용)으로는 게임 방에 들어올 수 없다")
+    void t35() throws Exception {
+        String ticket = playTicketService.issue(owner.getId(), "하준", null, false);
+
+        assertThat(connect("/ws/play?ticket=" + ticket).closed()).isEqualTo(PlaySocketHandler.NOT_GAME_TICKET);
+        assertThat(roomManager.roomCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("테스트 플레이 방이 열린 채 초안을 저장하면, 다음 입장부터 저장한 초안으로 새 방이 열린다")
+    void t36() throws Exception {
+        Client before = join(gameId, true, owner, "하준");
+        assertThat(before.next("init").path("parts").size()).isEqualTo(2);
+
+        Place place = Place.template("3d");
+        Part wall = new Part();
+        wall.id = "wall";
+        wall.position = new double[]{5, 1, 5};
+        place.parts.add(wall);
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+
+        Client after = join(gameId, true, owner, "하준");
+        JsonNode init = after.next("init");
+        assertThat(init.path("parts").size()).isEqualTo(3);
+        assertThat(init.path("players").size()).isEqualTo(1); // 저장 전 초안 방과 따로다
+        assertThat(roomManager.roomCount()).isEqualTo(2);
+
+        before.session.close();
+        waitUntil(() -> roomManager.roomCount() == 1); // 옛 초안 방은 비면 닫힌다
+    }
+
+    @Test
+    @DisplayName("운영자가 비공개로 바꿔도 게임 주인의 테스트 플레이 방은 닫히지 않고, 새로 들어갈 수도 있다")
+    void t37() throws Exception {
+        Client live = join(gameId, "서연");
+        Client a = join(gameId, true, owner, "하준");
+        live.next("init");
+        a.next("init");
+
+        gameAppService.hide(gameId);
+
+        assertThat(live.closed()).isEqualTo(RoomManager.GAME_HIDDEN); // 공개 방은 닫힌다
+        a.messages.clear();
+        a.next("tick"); // 초안 방은 계속 돈다
+        assertThat(a.closeStatus).isNotDone();
+        join(gameId, true, owner, "하준").next("init");
+        assertThat(join(gameId, "서연").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
     }
 
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */

@@ -30,6 +30,8 @@ public class PlaySocketHandler extends TextWebSocketHandler {
     static final CloseStatus TICKET_INVALID = CloseStatus.POLICY_VIOLATION.withReason("입장권이 없거나 만료되었습니다. 다시 받아 주세요");
     /** 들어갈 수 없는 게임일 때 닫는 이유. 화면이 이 값을 보고 안내한다 */
     static final CloseStatus GAME_NOT_FOUND = CloseStatus.BAD_DATA.withReason("게임이 없거나 아직 발행되지 않았습니다");
+    /** 게임이 담기지 않은 입장권(DM 등 다른 연결용)으로 게임 방에 들어오려 할 때 닫는 이유 */
+    static final CloseStatus NOT_GAME_TICKET = CloseStatus.BAD_DATA.withReason("게임 방 입장권이 아닙니다");
 
     private static final String ROOM = "room";
 
@@ -54,7 +56,7 @@ public class PlaySocketHandler extends TextWebSocketHandler {
         }
         // DM 등 게임 방이 아닌 연결용 입장권으로는 게임 방에 들어올 수 없다
         if (ticket.gameAppId() == null) {
-            session.close(CloseStatus.BAD_DATA.withReason("게임 방 입장권이 아닙니다"));
+            session.close(NOT_GAME_TICKET);
             return;
         }
 

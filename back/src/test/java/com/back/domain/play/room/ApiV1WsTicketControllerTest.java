@@ -117,6 +117,19 @@ class ApiV1WsTicketControllerTest {
     }
 
     @Test
+    @DisplayName("게임 없이 받은 입장권에는 게임이 담기지 않는다 (게임 방에는 들어갈 수 없다)")
+    @WithUserDetails("user1")
+    void t7() throws Exception {
+        ResultActions result = issue("{}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"));
+
+        PlayTicket ticket = playTicketService.consume(ticketOf(result));
+        assertThat(ticket.gameAppId()).isNull();
+        assertThat(ticket.draft()).isFalse();
+    }
+
+    @Test
     @DisplayName("로그인하지 않으면 입장권을 받을 수 없다 (401-1)")
     void t6() throws Exception {
         issue("{\"gameAppId\": %d}".formatted(publishedId))

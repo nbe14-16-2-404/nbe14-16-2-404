@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -163,6 +164,12 @@ public class GameAppService {
     @Transactional(readOnly = true)
     public List<String> findAllowedHosts(long id, int version) {
         return List.copyOf(findVersion(id, version).getAllowedHosts());
+    }
+
+    /** 초안을 마지막으로 저장한 시각. 테스트 플레이 방이 저장 전 초안을 계속 쓰지 않게 방 키에 넣는다 */
+    @Transactional(readOnly = true)
+    public LocalDateTime findDraftSavedAt(long id) {
+        return findVersion(id, GameVersion.DRAFT).getSavedAt();
     }
 
     private GameVersion findVersion(long gameAppId, int version) {
