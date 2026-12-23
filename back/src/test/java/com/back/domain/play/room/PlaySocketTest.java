@@ -407,7 +407,7 @@ class PlaySocketTest {
 
     @Test
     @DisplayName("방이 열린 뒤에 등록한 상품은 그 방에서는 보이지 않고, 다시 발행하면 다음 입장부터 보인다")
-    void t45() throws Exception {
+    void productRegisteredAfterRoomOpened() throws Exception {
         Place place = Place.template("3d");
         place.script = "players.onJoin((p) => p.message(String(market.hasProduct('CHECKPOINT'))));";
         long id = gameAppService.create(owner, "상품 방", "", place).getId();
@@ -1113,6 +1113,77 @@ class PlaySocketTest {
 
         a.session.close();
         waitUntil(() -> roomManager.findPlayingGames(List.of(owner.getId())).isEmpty());
+    }
+
+    @Test
+    @DisplayName("같이 하기 확인: 친구가 있는 이 게임의 공개 방만 OK이고, 친구가 없거나·다른 게임·없는 방·테스트 플레이 방이면 NO_FRIEND, 자리가 없으면 FULL")
+    void t45() throws Exception {
+        Member other = memberService.findByUsername("user2").get();
+        join(gameId, "하준").next("init"); // user1(owner)이 공개 방에 있다
+        join(gameId, true, other, "민재").next("init"); // user2는 테스트 플레이 방에 있다
+        String roomId = roomManager.findPlayingGames(List.of(owner.getId())).get(owner.getId()).roomId();
+        long otherGameId = createGame(true);
+
+        assertThat(roomManager.checkFriendRoom(gameId, roomId, List.of(owner.getId()), 12)).isEqualTo(RoomManager.FriendRoomCheck.OK);
+        assertThat(roomManager.checkFriendRoom(gameId, roomId, List.of(other.getId()), 12)).isEqualTo(RoomManager.FriendRoomCheck.NO_FRIEND);
+        assertThat(roomManager.checkFriendRoom(otherGameId, roomId, List.of(owner.getId()), 12)).isEqualTo(RoomManager.FriendRoomCheck.NO_FRIEND);
+        assertThat(roomManager.checkFriendRoom(gameId, gameId + ":v1:999999", List.of(owner.getId()), 12)).isEqualTo(RoomManager.FriendRoomCheck.NO_FRIEND);
+        assertThat(roomManager.checkFriendRoom(gameId, roomId, List.of(owner.getId()), 1)).isEqualTo(RoomManager.FriendRoomCheck.FULL);
+
+        // 테스트 플레이 방은 친구(user2)가 있어도 같이 하기로 들어갈 수 없다
+        String draftRoomId = draftRoomKey(gameId);
+        assertThat(roomManager.checkFriendRoom(gameId, draftRoomId, List.of(other.getId()), 12)).isEqualTo(RoomManager.FriendRoomCheck.NO_FRIEND);
+    }
+
+    @Test
+    @DisplayName("같이 하기 입장권이면 빈자리를 고르지 않고 친구가 있는 그 방으로 들어간다")
+    void t46() throws Exception {
+        setMaxPlayers(3);
+        Member friend = memberService.findByUsername("user2").get();
+        Member third = memberService.findByUsername("user3").get();
+        Client a = join(gameId, "하준");
+        Client b = join(gameId, "하준2");
+        Client c = join(gameId, "하준3");
+        a.next("init");
+        b.next("init");
+        c.next("init"); // 첫 방이 꽉 찼다 (3명)
+        Client d = join(gameId, false, third, "서연"); // 새 방이 열린다
+        d.next("init");
+        String thirdRoom = roomManager.findPlayingGames(List.of(third.getId())).get(third.getId()).roomId();
+        b.session.close();
+        // 첫 방 2명, 서연의 방 1명. 그냥 들어오면 더 많이 찬 첫 방에 들어간다
+        waitUntil(() -> roomManager.seatsByRoom(gameId).stream().sorted().toList().equals(List.of(1, 2)));
+
+        Client e = connect("/ws/play?ticket=" + playTicketService.issue(friend.getId(), "민재", gameId, false, thirdRoom));
+
+        JsonNode init = e.next("init");
+        assertThat(init.path("players").size()).isEqualTo(2); // 서연과 같은 방
+        assertThat(roomManager.findPlayingGames(List.of(friend.getId())).get(friend.getId()).roomId()).isEqualTo(thirdRoom);
+    }
+
+    @Test
+    @DisplayName("같이 하기 입장권을 받은 뒤 그 방이 꽉 찼거나 닫혔으면, 다른 방에 넣지 않고 이유를 알리며 닫는다")
+    void t47() throws Exception {
+        Member friend = memberService.findByUsername("user2").get();
+        Member third = memberService.findByUsername("user3").get();
+        Client a = join(gameId, "하준");
+        a.next("init");
+        String roomId = roomManager.findPlayingGames(List.of(owner.getId())).get(owner.getId()).roomId();
+        String fullTicket = playTicketService.issue(friend.getId(), "민재", gameId, false, roomId);
+        String goneTicket = playTicketService.issue(third.getId(), "서연", gameId, false, roomId);
+
+        setMaxPlayers(1); // 입장권을 받은 뒤 방이 꽉 찬 것과 같다
+        assertThat(connect("/ws/play?ticket=" + fullTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_FULL);
+
+        a.session.close(); // 친구가 나가 방이 닫힌다
+        waitUntil(() -> roomManager.roomCount() == 0);
+        assertThat(connect("/ws/play?ticket=" + goneTicket).closed()).isEqualTo(PlaySocketHandler.ROOM_GONE);
+        assertThat(roomManager.roomCount()).isZero(); // 새 방을 열지도 않는다
+    }
+
+    /** 그 게임의 테스트 플레이 방 키. 테스트에서 같이 하기로 들어갈 수 없는지 볼 때 쓴다 */
+    String draftRoomKey(long gameAppId) {
+        return roomManager.draftRoomKeys(gameAppId).getFirst();
     }
 
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */

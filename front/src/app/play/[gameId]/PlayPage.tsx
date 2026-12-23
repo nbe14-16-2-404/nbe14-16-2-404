@@ -21,11 +21,15 @@ const HUD_BUTTON =
   "rounded border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-100";
 
 // 회원이 만든 게임을 하는 화면. /play/3은 발행본, /play/3?draft=1은 만드는 중인 초안(테스트 플레이)이다.
+// /play/3?room={방 ID}는 같이 하기로, 친구가 있는 그 방에 들어간다.
 // 3D 장면과 웹소켓은 playSession이 맡고, 여기서는 연결 순서와 그 위의 글자(HUD)만 다룬다.
 export default function PlayPage() {
   const params = useParams<{ gameId: string }>();
   const gameId = Number(params.gameId);
-  const draft = useSearchParams().get("draft") === "1";
+  const searchParams = useSearchParams();
+  const draft = searchParams.get("draft") === "1";
+  // 같이 하기: 친구가 있는 방 (친구 화면에서 넘어옴)
+  const roomId = searchParams.get("room");
 
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<PlaySession | null>(null);
@@ -57,7 +61,7 @@ export default function PlayPage() {
         dispatch({ t: "game", title, official });
       }
 
-      const issued = await issuePlayTicket(gameId, draft);
+      const issued = await issuePlayTicket(gameId, draft, roomId);
       if (ignore || !containerRef.current) return;
       if (!issued.ok) {
         const needsLogin = issued.resultCode?.startsWith("401") ?? false;
@@ -90,7 +94,7 @@ export default function PlayPage() {
       sessionRef.current?.stop();
       sessionRef.current = null;
     };
-  }, [gameId, draft, attempt]);
+  }, [gameId, draft, roomId, attempt]);
 
   return (
     // 게임은 화면 전체를 쓴다. 공통 머리말과 좁은 폭(ClientLayout)을 덮는다.
