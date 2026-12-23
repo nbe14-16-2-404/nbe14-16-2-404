@@ -48,8 +48,15 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
     // 봇 후보를 받을 때의 한 쪽 크기 (API의 num 하한).
     // 시작 검색은 항목 하나에 약 0.1초가 걸린다(실제 서버에서 확인). 100개를 받으면 10초라서 가장 작게 받는다.
     private static final int BOT_PAGE_SIZE = 10;
+    // 첫 쪽 말고 무작위로 더 받는 쪽 수. 늘리면 봇의 단어가 다양해지지만 새 글자마다 사전 호출도 그만큼 는다.
+    // 첫 쪽까지 글자마다 최대 5번이라, 하루에 새 글자 2,000개를 받아도 10,000번으로 키의 하루 한도(50,000번) 안이다.
+    private static final int RANDOM_PAGE_COUNT = 4;
     // DB에 그 글자로 시작하는 단어가 이만큼 있으면 사전 API를 부르지 않는다.
-    private static final int ENOUGH_CANDIDATES = 10;
+    // 다 받으면 50개쯤이지만 동음이의어 따위가 빠지므로 그보다 낮게 둔다. 너무 높으면 서버를 띄울 때마다 같은 글자를 다시 받는다.
+    private static final int ENOUGH_CANDIDATES = 30;
+    // 사전이 장애여도 DB에 이만큼 있으면 503-1 대신 DB 후보로 답한다.
+    // 1개만 있어도 답하게 하지 않는 이유: 후보가 너무 적으면 봇이 낼 단어가 없어서, 사전 장애 때문에 봇이 진다.
+    private static final int FALLBACK_CANDIDATES = 10;
     // API의 start(쪽 번호) 상한
     private static final int MAX_PAGE = 1000;
     // 봇이 낼 단어의 글자 수 범위. 아래는 끝말잇기 규칙(두 글자 이상)이고, 위는 지나치게 긴 표제어를 빼려는 것이다.
@@ -111,7 +118,7 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
 
     /**
      * 서버가 내려갈 때 스프링이 부른다. (@Bean의 destroyMethod 기본값이 빈의 close 메서드를 찾아 부른다)
-     * 실행기가 ExecutorService면 닫는다. close는 이미 시작한 받기가 끝날 때까지(최대 사전 타임아웃만큼) 기다린다.
+     * 실행기가 ExecutorService면 닫는다. close는 이미 시작한 받기가 끝날 때까지(무작위 쪽을 차례로 받는 중이면 남은 쪽까지) 기다린다.
      * <p>
      * 실행기를 설정 클래스가 아니라 여기서 닫는 이유: 이 빈은 WordRepository를 받아 만들어져서, 스프링은 JPA를 닫기 전에
      * 이 빈을 먼저 정리한다. 그래서 닫히기를 기다리는 동안 뒤에서 하는 저장이 닫힌 DB 연결 때문에 실패하지 않는다.
@@ -170,11 +177,12 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
      * <p>
      * 사전의 모든 단어를 돌려주지는 못한다. 시작 검색이 느려서(10개에 약 1초) 조금씩만 받는다.
      * 첫 쪽만 받으면 가나다순으로 앞쪽 단어만 모여서(예: "무"는 "무가", "무가내"…) 봇이 늘 비슷한 단어를 낸다.
-     * 그래서 한 쪽을 더 무작위로 받아 후보를 섞는다.
+     * 그래서 서로 다른 쪽을 무작위로 몇 개(RANDOM_PAGE_COUNT) 더 받아 후보를 섞는다.
      * 이 무작위 쪽은 응답을 기다리지 않고 뒤에서 받는다(WORD-72). 그래서 그 글자로 처음 이을 때는 첫 쪽 단어만 후보이고,
      * 무작위 쪽 단어는 저장된 뒤의 요청부터 섞인다. 응답 시간에서 시작 검색 한 번(약 1초)을 빼려고 이 차이를 받아들인다.
      *
-     * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없으면 503-1
+     * @throws ServiceException 사전 API에 연결할 수 없거나 응답을 읽을 수 없고,
+     *                          DB에 있는 후보도 FALLBACK_CANDIDATES개보다 적으면 503-1
      */
     @Override
     public List<DictionaryEntry> findNounsStartingWith(char firstChar) {
@@ -184,7 +192,7 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
         if (!fetchedFirstChars.contains(firstChar)
                 // 범주를 아는 단어만 센다. 범주를 저장하기 전에 쌓인 단어뿐인 글자는 한 번 더 받아서 범주를 채운다.
                 // (범주를 모르면 쉬움 난이도의 봇이 쉬운 단어를 가려낼 수 없다)
-                // 채워지는 것은 이번에 받은 두 쪽에 든 단어뿐이다. 예전에 다른 쪽에서 받은 단어와 사용자가 낸 단어는
+                // 채워지는 것은 이번에 받은 쪽에 든 단어뿐이다. 예전에 다른 쪽에서 받은 단어와 사용자가 낸 단어는
                 // 범주가 빈 채로 남고, 한 번 받은 글자는 서버를 다시 띄울 때까지 다시 받지 않는다.
                 // 그래서 쉬움 후보가 DB에 쌓인 단어보다 적을 수 있다. (쉬운 후보가 없으면 쉬움 봇이 진다)
                 && wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < ENOUGH_CANDIDATES) {
@@ -200,7 +208,16 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
             params.put("letter_e", BOT_MAX_LENGTH);
             params.put("num", BOT_PAGE_SIZE);
 
-            SearchResult firstPage = search(params);
+            SearchResult firstPage;
+            try {
+                firstPage = search(params);
+            } catch (ServiceException e) {
+                // 받은 글자로 표시하지 않으므로 다음 요청에서 다시 시도한다.
+                if (wordRepository.countByFirstCharAndCategoryIsNotNull(firstCharText) < FALLBACK_CANDIDATES) throw e;
+
+                log.warn("사전에서 봇 후보를 받지 못해 DB에 있는 단어로 답합니다. (q={})", firstCharText, e);
+                return findSavedNouns(firstCharText);
+            }
             saveIfAbsent(distinctByName(firstPage.entries()));
             // 첫 쪽을 저장한 지금 표시한다. 무작위 쪽을 받는 동안 같은 글자 요청이 와도 사전을 다시 부르지 않게 하려는 것이다.
             // 무작위 쪽이 실패해도 다시 받지 않는다. 첫 쪽으로 후보는 이미 있고, 서버를 다시 띄우면 다시 받는다.
@@ -210,20 +227,36 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
             int pageCount = Math.min(MAX_PAGE, (firstPage.total() + BOT_PAGE_SIZE - 1) / BOT_PAGE_SIZE);
 
             if (pageCount > 1) {
-                // 뒤에서 도는 작업은 이 메서드가 끝난 뒤에도 조건을 읽으므로, 같은 Map을 같이 쓰지 않게 복사한다.
-                Map<String, Object> randomPageParams = new LinkedHashMap<>(params);
-                // start는 "몇 번째 단어부터"가 아니라 "몇 번째 쪽"이다. 2쪽부터 마지막 쪽 사이에서 하나를 고른다.
-                randomPageParams.put("start", ThreadLocalRandom.current().nextInt(2, pageCount + 1));
+                // start는 "몇 번째 단어부터"가 아니라 "몇 번째 쪽"이다. 첫 쪽은 이미 받았으므로 2쪽부터 고른다.
+                // 첫 쪽을 뺀 쪽 수(pageCount - 1)보다 많이 뽑으려 하면, distinct가 새 쪽을 찾지 못해 영원히 끝나지 않는다.
+                List<Integer> randomPages = ThreadLocalRandom.current()
+                        .ints(2, pageCount + 1)
+                        .distinct()
+                        .limit(Math.min(RANDOM_PAGE_COUNT, pageCount - 1))
+                        .boxed()
+                        .toList();
+
                 try {
-                    executor.execute(() -> fetchRandomPage(firstCharText, randomPageParams));
+                    // 쪽마다 작업을 나누지 않고 한 작업에서 차례로 받는다. 사전 서버에 요청이 한꺼번에 몰리지 않는다.
+                    // 한 쪽을 받지 못해도 fetchRandomPage가 로그만 남기므로 다음 쪽을 이어서 받는다.
+                    executor.execute(() -> randomPages.forEach(page -> {
+                        Map<String, Object> randomPageParams = new LinkedHashMap<>(params);
+                        randomPageParams.put("start", page);
+                        fetchRandomPage(firstCharText, randomPageParams);
+                    }));
                 } catch (RejectedExecutionException e) {
                     // 서버가 내려가는 중이라 실행기가 닫혔다. 무작위 쪽은 없어도 되는 작업이라 요청을 실패시키지 않고 넘어간다.
                     // (실제로는 톰캣이 처리 중인 요청을 끝낸 뒤에 실행기를 닫아서 드물다. PR #84 리뷰)
-                    log.warn("실행기가 닫혀 봇 후보의 무작위 쪽을 받지 않습니다. ({})", describe(randomPageParams));
+                    log.warn("실행기가 닫혀 봇 후보의 무작위 쪽을 받지 않습니다. (q={}, start={})", firstCharText, randomPages);
                 }
             }
         }
 
+        return findSavedNouns(firstCharText);
+    }
+
+    /** DB에 저장된, 그 글자로 시작하는 명사를 돌려준다. 사전 API는 부르지 않는다. */
+    private List<DictionaryEntry> findSavedNouns(String firstCharText) {
         return wordRepository.findByFirstChar(firstCharText).stream()
                 .map(DictionaryEntry::from)
                 .toList();
@@ -237,7 +270,7 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
      * 아직 커밋하지 않은 데이터를 보지 못하고 부른 쪽이 롤백돼도 다른 스레드가 저장한 단어는 남기 때문이다.
      * (단어 제출은 사전 조회를 트랜잭션 밖에서 하므로 동시에 찾는다. WORD-59)
      *
-     * @throws ServiceException 어느 한 글자라도 사전 API에 연결할 수 없으면 503-1
+     * @throws ServiceException 어느 한 글자라도 findNounsStartingWith가 실패하면 503-1
      */
     @Override
     public List<DictionaryEntry> findNounsStartingWithAny(List<Character> firstChars) {
