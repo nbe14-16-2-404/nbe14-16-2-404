@@ -4,6 +4,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.script.ServerScript;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -111,6 +112,37 @@ class ApiV1ScriptErrorControllerTest {
                 // 묶어도 횟수는 빠지지 않는다
                 .andExpect(result -> assertThat(JsonPath.<List<Integer>>read(result.getResponse().getContentAsString(), "$.data[*].count")
                         .stream().mapToInt(Integer::intValue).sum()).isEqualTo(81));
+    }
+
+    @Test
+    @DisplayName("스크립트가 멈췄다는 오류는 위치 없는 오류와 묶이거나, 한꺼번에 난 다른 오류에 밀려 버려지지 않는다")
+    @WithUserDetails("user1")
+    void stopReason() throws Exception {
+        String stop = ServerScript.STOP_REASONS.iterator().next();
+        for (int i = 0; i < 5; i++) scriptErrorService.record(gameId, 1, "점수 " + i);
+        scriptErrorService.flush();
+        // 저장하기 전에 종류가 가득 찬 때
+        for (int i = 0; i < ScriptErrorService.MAX_PER_GAME; i++) scriptErrorService.record(gameId, 1, "오류 (server.js:" + i + ")");
+        scriptErrorService.record(gameId, 1, stop);
+        scriptErrorService.flush();
+
+        mvc.perform(get(url))
+                .andExpect(jsonPath("$.data", hasSize(ScriptErrorService.MAX_PER_GAME)))
+                .andExpect(jsonPath("$.data[0].message").value(stop))
+                .andExpect(jsonPath("$.data[0].count").value(1));
+    }
+
+    @Test
+    @DisplayName("멈췄다는 오류가 먼저 있어도, 위치 없는 다른 오류의 횟수가 거기에 더해지지 않는다")
+    @WithUserDetails("user1")
+    void stopReasonIsNotMergeTarget() throws Exception {
+        for (String stop : ServerScript.STOP_REASONS) scriptErrorService.record(gameId, 1, stop);
+        for (int i = 0; i < 5; i++) scriptErrorService.record(gameId, 1, "점수 " + i);
+        scriptErrorService.flush();
+
+        for (String stop : ServerScript.STOP_REASONS)
+            mvc.perform(get(url)).andExpect(jsonPath("$.data[?(@.message == '%s')].count", stop).value(1));
+        mvc.perform(get(url)).andExpect(jsonPath("$.data", hasSize(ServerScript.STOP_REASONS.size() + ScriptErrorService.MAX_PER_LOCATION)));
     }
 
     @Test

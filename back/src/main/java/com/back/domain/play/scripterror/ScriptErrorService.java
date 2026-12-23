@@ -2,6 +2,7 @@ package com.back.domain.play.scripterror;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.play.game.repository.GameAppRepository;
+import com.back.domain.play.script.ServerScript;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +41,11 @@ public class ScriptErrorService {
     private static final Pattern LOCATION = Pattern.compile("\\([^()\\s]+\\.js:\\d+\\)$");
 
     private record Kind(int version, String message) {
+        /** 스크립트가 완전히 멈췄다는 오류. 가장 중요하고 몇 가지뿐이라, 묶거나 버리지 않고 항상 따로 남긴다 */
+        boolean isStop() {
+            return ServerScript.STOP_REASONS.contains(message);
+        }
+
         boolean isSameLocation(Kind other) {
             return version == other.version && location(message).equals(location(other.message));
         }
@@ -80,7 +86,7 @@ public class ScriptErrorService {
         Kind kind = merge(new Kind(version, clean(message)), errors.keySet());
         Seen seen = errors.get(kind);
         // 내용이 매번 다른 오류가 쏟아져도 메모리에 끝없이 쌓이지 않게 한다
-        if (seen == null && errors.size() >= MAX_PER_GAME) return;
+        if (seen == null && errors.size() >= MAX_PER_GAME && !kind.isStop()) return;
         errors.put(kind, new Seen(seen == null ? 1 : seen.count() + 1, LocalDateTime.now()));
     }
 
@@ -142,8 +148,8 @@ public class ScriptErrorService {
 
     /** 처음 보는 종류인데 같은 위치의 종류가 이미 다 찼으면, 그중 하나에 횟수를 더하게 한다. */
     private static Kind merge(Kind kind, Set<Kind> known) {
-        if (known.contains(kind)) return kind;
-        List<Kind> sameLocation = known.stream().filter(kind::isSameLocation).toList();
+        if (kind.isStop() || known.contains(kind)) return kind;
+        List<Kind> sameLocation = known.stream().filter(k -> !k.isStop() && kind.isSameLocation(k)).toList();
         return sameLocation.size() < MAX_PER_LOCATION ? kind : sameLocation.getFirst();
     }
 
