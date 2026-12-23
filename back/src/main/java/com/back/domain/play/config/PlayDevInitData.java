@@ -28,6 +28,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PlayDevInitData {
     private static final List<String> SAMPLES = List.of("fade-obby", "coin-jump-2d", "word-chain");
+    /** fade-obby.server.js 의 PASS 와 같아야 한다 */
+    private static final String CHECKPOINT_PASS = "CHECKPOINT";
 
     private final GameAppService gameAppService;
     private final GameAppRepository gameAppRepository;
@@ -54,12 +56,11 @@ public class PlayDevInitData {
         seedCheckpointPass(admin);
     }
 
-    /** 코드는 fade-obby.server.js 의 PASS 와 같아야 한다. */
     private void seedCheckpointPass(Member admin) {
         // 회원이 같은 제목의 게임을 만들었을 수 있어 admin의 게임만 찾는다
         gameAppRepository.findFirstByOwnerIdAndTitleOrderById(admin.getId(), gameSampleService.load("fade-obby").title())
-                .filter(gameApp -> !productRepository.existsByGameAppIdAndCode(gameApp.getId(), "CHECKPOINT"))
+                .filter(gameApp -> !productRepository.existsByGameAppIdAndCode(gameApp.getId(), CHECKPOINT_PASS))
                 .ifPresent(gameApp -> productService.registerGameProduct(
-                        admin, gameApp.getId(), "CHECKPOINT", "체크포인트 이용권", 50));
+                        admin, gameApp.getId(), CHECKPOINT_PASS, "체크포인트 이용권", 50));
     }
 }

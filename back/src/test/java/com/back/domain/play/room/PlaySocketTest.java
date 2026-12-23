@@ -342,6 +342,23 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("방이 열린 뒤에 등록한 상품은 그 방에서는 보이지 않고, 다시 발행하면 다음 입장부터 보인다")
+    void t41() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "players.onJoin((p) => p.message(String(market.hasProduct('CHECKPOINT'))));";
+        long id = gameAppService.create(owner, "상품 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("false");
+        productService.registerGameProduct(owner, id, "CHECKPOINT", "체크포인트 이용권", 50);
+        assertThat(join(id, "민재").next("msg").path("text").asString()).isEqualTo("false"); // 하준이 있는 방에 들어간다
+
+        gameAppService.publish(owner, id);
+        assertThat(join(id, "서연").next("msg").path("text").asString()).isEqualTo("true");
+    }
+
+    @Test
     @DisplayName("여러 명이 동시에 들어왔다 모두 나가면, 저장소를 연 횟수만큼 돌려준다 (열린 저장소가 남지 않는다)")
     void t9() throws Exception {
         List<CompletableFuture<Client>> joins = new ArrayList<>();
