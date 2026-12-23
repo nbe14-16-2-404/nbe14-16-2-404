@@ -24,8 +24,13 @@ final class Outbox {
 
     private final WebSocketSession session;
     private final Queue<TextMessage> queue = new ArrayDeque<>();
-    /** queue 에 있는 메시지의 바이트 수 */
+    /** queue 에 있는 메시지의 바이트 수. 한도보다 큰 메시지는 빼고 센다 */
     private int pendingBytes;
+    /**
+     * 한도보다 큰 메시지가 queue 에 있는지. 스크립트가 블록을 한꺼번에 바꾸면 하나로 한도를 넘을 수 있어서, 한 개까지는 받아 준다.
+     * 바이트 수에 더하면 바로 다음 틱에서 한도를 넘어 끊기므로 따로 표시한다.
+     */
+    private boolean largeWaiting;
     private boolean sending;
     private boolean closed;
 
@@ -42,10 +47,12 @@ final class Outbox {
                 Thread.startVirtualThread(() -> drain(message));
                 return;
             }
-            // 기다리는 것이 없으면 크기와 상관없이 넣는다. 스크립트가 블록을 한꺼번에 바꾸면 하나로 한도를 넘을 수 있다
-            if (queue.isEmpty() || pendingBytes + message.getPayloadLength() <= MAX_PENDING_BYTES) {
+            int bytes = message.getPayloadLength();
+            boolean large = bytes > MAX_PENDING_BYTES;
+            if (large ? !largeWaiting : pendingBytes + bytes <= MAX_PENDING_BYTES) {
                 queue.add(message);
-                pendingBytes += message.getPayloadLength();
+                if (large) largeWaiting = true;
+                else pendingBytes += bytes;
                 return;
             }
             discard();
@@ -70,6 +77,7 @@ final class Outbox {
             synchronized (this) {
                 message = queue.poll();
                 if (message == null) sending = false;
+                else if (message.getPayloadLength() > MAX_PENDING_BYTES) largeWaiting = false;
                 else pendingBytes -= message.getPayloadLength();
             }
         }

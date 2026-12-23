@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,15 +84,38 @@ class OutboxTest {
     }
 
     @Test
-    @DisplayName("작은 메시지를 보내는 중에 한도보다 큰 메시지가 와도, 기다리는 것이 없으면 넣는다")
-    void queuesLargeMessageBehindSmallOne() throws Exception {
+    @DisplayName("한도보다 큰 메시지가 차례를 기다릴 때 다음 메시지가 와도 끊지 않는다")
+    void keepsQueueingAfterWaitingLargeMessage() throws Exception {
         blockSending();
         outbox.send(new TextMessage("a"));
         outbox.send(new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES + 1)));
+        outbox.send(new TextMessage("a"));
 
         verify(session, after(200).never()).close(any());
         blocked.countDown();
-        verify(session, timeout(1000).times(2)).sendMessage(any());
+        verify(session, timeout(1000).times(3)).sendMessage(any());
+    }
+
+    @Test
+    @DisplayName("한도보다 큰 메시지는 하나만 기다릴 수 있다. 앞의 것을 보내기 시작하면 또 넣을 수 있다")
+    void allowsOnlyOneWaitingLargeMessage() throws Exception {
+        Semaphore sendable = new Semaphore(0);
+        doAnswer(i -> {
+            sendable.acquire();
+            return null;
+        }).when(session).sendMessage(any());
+        TextMessage large = new TextMessage("a".repeat(Outbox.MAX_PENDING_BYTES + 1));
+        outbox.send(new TextMessage("a"));
+        outbox.send(large);
+
+        sendable.release();
+        verify(session, timeout(1000).times(2)).sendMessage(any()); // 큰 메시지를 보내기 시작했다
+        outbox.send(large);
+        verify(session, after(200).never()).close(any());
+
+        outbox.send(large);
+        verify(session, timeout(1000)).close(CloseStatus.SESSION_NOT_RELIABLE);
+        sendable.release(10);
     }
 
     @Test
