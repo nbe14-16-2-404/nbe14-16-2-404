@@ -12,6 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -43,6 +44,12 @@ public class ProductService {
     @Transactional
     public Product registerPlatformProduct(String code, String name, long price) {
         return save(Product.ofPlatform(code, name, price));
+    }
+
+    /** 그 게임에 등록된 상품. 방 서버가 방을 열 때 읽어 스크립트의 market과 구매 확인 창에 쓴다. */
+    @Transactional(readOnly = true)
+    public List<Product> findGameProducts(long gameAppId) {
+        return productRepository.findByGameAppId(gameAppId);
     }
 
     private Product save(Product product) {

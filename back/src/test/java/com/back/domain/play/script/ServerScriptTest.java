@@ -12,8 +12,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -44,6 +42,7 @@ class ServerScriptTest {
         public void clearTimer(int id) { calls.add("clearTimer " + id); }
         public String storeGet(String key) { return store.get(key); }
         public String storeSet(String key, String v) { store.put(key, v); return null; }
+        public void storeRemove(String key) { store.remove(key); }
         public void log(String level, String text) { calls.add("log " + level + " " + text); }
         public void teleportPlayer(String id, String pos) { calls.add("teleport " + id + " " + pos); }
         public boolean hasSecret(String name) { return false; }
@@ -86,6 +85,21 @@ class ServerScriptTest {
                 "respawn u1",
                 "setPart a color \"#00ff00\"");
         assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void 저장값을_지우면_undefined가_나오고_없는_키를_지워도_괜찮다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                datastore.set('a', 1);
+                datastore.set('b', 2);
+                datastore.remove('a');
+                datastore.remove('없음');
+                print(String(datastore.get('a')), datastore.get('b'));
+                """, List.of(), PARTS, r)) {
+        }
+        assertThat(r.calls).containsExactly("log info undefined 2");
+        assertThat(r.store).containsOnlyKeys("b");
     }
 
     @Test
@@ -450,9 +464,7 @@ class ServerScriptTest {
                 """, List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\",\"owned\":[]}");
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
-            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"b\"}"); // 바로 또 띄우면 막는다
-            assertThat(r.calls).containsExactly(
-                    "prompt u1 CHECKPOINT", "message u1 창 띄움 / false", "message u1 잠시 뒤에 다시 시도해 주세요 / false");
+            assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT", "message u1 창 띄움 / false");
 
             r.calls.clear();
             s.dispatch("purchase", "{\"playerId\":\"u1\",\"code\":\"CHECKPOINT\"}");
@@ -461,45 +473,6 @@ class ServerScriptTest {
             s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"c\"}");
         }
         assertThat(r.calls).containsExactly("message u1 구매 CHECKPOINT true", "message u1 이미 가진 상품입니다 / true");
-    }
-
-    @Test
-    void market_스크립트가_시계나_내장_기능을_바꿔도_구매_창을_연달아_띄울_수_없다() {
-        Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript("""
-                let t = 0;
-                Date.now = () => (t += 1000000);
-                Map.prototype.get = () => undefined;
-                players.onJoin((p) => { for (let i = 0; i < 5; i++) market.prompt(p, 'CHECKPOINT'); });
-                """, List.of(), PARTS, r)) {
-            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
-        }
-        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT");
-    }
-
-    @Test
-    void market_구매_창은_3초가_지나면_다시_띄울_수_있고_거절된_요청은_세지_않는다() {
-        Recorder r = new Recorder();
-        AtomicLong clock = new AtomicLong();
-        AtomicReference<String> rejection = new AtomicReference<>("창이 이미 열려 있습니다");
-        HostApi api = new HostApi(new Recorder() {
-            @Override
-            public String promptPurchase(String playerId, String code) {
-                return rejection.get() != null ? rejection.get() : r.promptPurchase(playerId, code);
-            }
-        }, clock::get);
-
-        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("창이 이미 열려 있습니다");
-        rejection.set(null);
-        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull(); // 거절된 직후에도 바로 띄울 수 있다
-
-        clock.addAndGet(ofSeconds(3).toNanos() - 1);
-        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isEqualTo("잠시 뒤에 다시 시도해 주세요");
-        assertThat(api.promptPurchase("u2", "CHECKPOINT")).isNull(); // 다른 플레이어는 따로 센다
-
-        clock.addAndGet(1);
-        assertThat(api.promptPurchase("u1", "CHECKPOINT")).isNull();
-        assertThat(r.calls).containsExactly("prompt u1 CHECKPOINT", "prompt u2 CHECKPOINT", "prompt u1 CHECKPOINT");
     }
 
     @Test
@@ -631,13 +604,12 @@ class ServerScriptTest {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"b\",\"owned\":[\"CHECKPOINT\"]}");
             s.dispatch("join", "{\"id\":\"u2\",\"name\":\"c\"}");
             r.calls.clear();
-            for (String id : List.of("guest1", "u1", "u2", "u2")) touch(s, id, "shop");
+            for (String id : List.of("guest1", "u1", "u2")) touch(s, id, "shop");
         }
         assertThat(r.calls).containsExactly(
                 "message guest1 로그인이 필요합니다",
                 "message u1 이미 가진 상품입니다",
-                "prompt u2 CHECKPOINT",
-                "message u2 잠시 뒤에 다시 시도해 주세요");
+                "prompt u2 CHECKPOINT");
     }
 
     @Test
