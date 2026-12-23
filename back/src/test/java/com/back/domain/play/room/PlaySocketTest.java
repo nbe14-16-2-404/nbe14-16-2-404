@@ -2,6 +2,9 @@ package com.back.domain.play.room;
 
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
+import com.back.domain.play.datastore.DataStoreEntry;
+import com.back.domain.play.datastore.DataStoreEntryRepository;
+import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
@@ -14,9 +17,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -30,6 +36,9 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -38,20 +47,28 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mockingDetails;
 
 // 실제 서버를 띄우고 웹소켓으로 접속한다. 방은 다른 스레드에서 돌고 DB도 커밋돼야 하므로
 // @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
 class PlaySocketTest {
     @Value("${local.server.port}")
     int port;
@@ -65,6 +82,8 @@ class PlaySocketTest {
     /** 저장소를 연 횟수와 돌려준 횟수를 세려고 진짜 빈을 감싼다 (동작은 그대로) */
     @MockitoSpyBean
     DataStoreService dataStoreService;
+    @Autowired
+    DataStoreEntryRepository dataStoreEntryRepository;
     @Autowired
     VocabularyService vocabularyService;
     @Autowired
@@ -103,6 +122,7 @@ class PlaySocketTest {
         waitUntil(() -> roomManager.roomCount() == 0);
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             for (Long id : createdGameIds) {
+                entityManager.createQuery("delete from DataStoreEntry e where e.gameAppId = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameVersion v where v.gameApp.id = :id").setParameter("id", id).executeUpdate();
                 entityManager.createQuery("delete from GameApp g where g.id = :id").setParameter("id", id).executeUpdate();
             }
@@ -391,8 +411,224 @@ class PlaySocketTest {
         assertThat(a.next("chat").path("text").asString()).isEqualTo("둘");
     }
 
+    @Test
+    @DisplayName("비공개로 바꾸면 열린 방이 닫혀 모두 나가고, 스크립트가 나갈 때 저장한 값은 남고, 새로 들어올 수 없다")
+    void t18() throws Exception {
+        long id = publishScript("players.onLeave((p) => datastore.set('나감:' + p.name, 1));");
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+        Client b = connect("/ws/play?game=" + id + "&name=민재");
+        Client other = connect("/ws/play?game=" + gameId + "&name=서연");
+        a.next("init");
+        b.next("init");
+        other.next("init");
+
+        gameAppService.hide(id);
+
+        assertThat(a.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        assertThat(b.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        assertThat(roomManager.playerCount(id)).isZero();
+        waitUntil(() -> savedKeys(id).equals(Set.of("나감:하준", "나감:민재")));
+        assertThat(connect("/ws/play?game=" + id + "&name=하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+
+        other.messages.clear();
+        other.next("tick"); // 다른 게임의 방은 그대로 돈다
+
+        gameAppService.unhide(id);
+        connect("/ws/play?game=" + id + "&name=하준").next("init");
+    }
+
+    @Test
+    @DisplayName("스크립트가 방을 붙잡고 있어도 비공개로 바꾸면 바로 모두 나가고 방이 정리된다")
+    void t19() throws Exception {
+        long id = publishScript("players.onChat(() => { /^(a+)+\\1b$/.test('a'.repeat(40)); });");
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+        a.next("init");
+        a.chat("하나");
+        a.next("chat"); // 이 다음부터 스크립트가 방을 붙잡는다
+
+        long start = System.nanoTime();
+        gameAppService.hide(id);
+
+        assertThat(a.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        assertThat(System.nanoTime() - start).isLessThan(1_500_000_000L); // 스크립트의 2초 제한을 기다리지 않는다
+        waitUntil(() -> calls("close", id) == 1);
+    }
+
+    @Test
+    @DisplayName("방을 여는 사이에 비공개로 바뀌면 방을 열지 않는다")
+    void t20() throws Exception {
+        doAnswer(open -> {
+            gameAppService.hide(gameId);
+            return open.callRealMethod();
+        }).when(dataStoreService).open(eq(gameId), any());
+
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+
+        assertThat(a.closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+        assertThat(roomManager.roomCount()).isZero();
+        assertThat(calls("close", gameId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("마지막 사람이 나가 닫히는 중인 방은, 그 순간 비공개로 바뀌어도 두 번 닫지 않는다")
+    void t21() throws Exception {
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        @SuppressWarnings("unchecked")
+        Room room = ((Map<String, Room>) ReflectionTestUtils.getField(roomManager, "rooms")).values().stream()
+                .filter(r -> r.key.startsWith(gameId + ":v")).findFirst().orElseThrow();
+        synchronized (roomManager) {
+            room.closed = true; // 방이 닫기로 정했지만 아직 목록에서 빠지기 전인 짧은 순간을 만든다
+        }
+
+        gameAppService.hide(gameId);
+
+        a.messages.clear();
+        a.next("tick"); // 이미 닫히는 중인 방은 건드리지 않는다
+        assertThat(calls("close", gameId)).isZero();
+
+        synchronized (roomManager) {
+            room.closed = false;
+        }
+        a.session.close(); // 원래 하던 대로 스스로 닫힌다
+        waitUntil(() -> calls("close", gameId) == 1);
+    }
+
+    @Test
+    @DisplayName("방이 여러 개이고 버전이 달라도, 비공개로 바꾸면 그 게임의 방이 모두 닫히고 저장소를 방 수만큼 돌려준다")
+    void t22() throws Exception {
+        setMaxPlayers(1);
+        Client a = connect("/ws/play?game=" + gameId + "&name=하준");
+        a.next("init");
+        Client b = connect("/ws/play?game=" + gameId + "&name=민재");
+        b.next("init");
+        gameAppService.publish(owner, gameId);
+        Client c = connect("/ws/play?game=" + gameId + "&name=서연"); // 새 버전 방
+        c.next("init");
+        assertThat(roomManager.roomCount(gameId)).isEqualTo(3);
+
+        gameAppService.hide(gameId);
+
+        for (Client client : List.of(a, b, c)) assertThat(client.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        assertThat(roomManager.roomCount(gameId)).isZero();
+        waitUntil(() -> calls("close") == 3);
+        assertThat(calls("open")).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("데이터를 받지 않는 사람이 있어도 다른 사람은 계속 놀 수 있고, 비공개로 바꿀 때 나가면서 저장한 값도 남는다")
+    void t23() throws Exception {
+        // 0.05초마다 블록 700개의 색을 바꿔 많은 데이터를 보낸다
+        long id = publishScript("""
+                const ps = [];
+                for (let i = 0; i < 700; i++) ps.push(workspace.create({ position: [i, 50, 0], size: [1, 1, 1] }));
+                let on = false;
+                every(0.05, () => { on = !on; for (const p of ps) p.color = on ? '#000000' : '#ffffff'; });
+                players.onLeave((p) => datastore.set('나감:' + p.name, 1));""");
+        AtomicInteger received = new AtomicInteger();
+        String url = "ws://localhost:" + port + "/ws/play?game=" + id + "&name=";
+        HttpClient http = HttpClient.newHttpClient();
+        WebSocket good = http.newWebSocketBuilder().buildAsync(URI.create(url + "good"), new WebSocket.Listener() {
+            @Override
+            public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+                if (last) received.incrementAndGet();
+                return WebSocket.Listener.super.onText(webSocket, data, last);
+            }
+        }).get(5, TimeUnit.SECONDS);
+        waitUntil(() -> received.get() > 0);
+        WebSocket frozen = http.newWebSocketBuilder().buildAsync(URI.create(url + "frozen"), new WebSocket.Listener() {
+            @Override
+            public void onOpen(WebSocket webSocket) {
+                // request 를 부르지 않으면 아무것도 읽지 않는다
+            }
+        }).get(5, TimeUnit.SECONDS);
+        try {
+            Thread.sleep(3000); // 보낸 데이터가 쌓여 더 보낼 수 없게 될 때까지
+            received.set(0);
+            Thread.sleep(1000);
+            assertThat(received.get()).isGreaterThan(5); // 정상이면 20개쯤 온다
+
+            gameAppService.hide(id);
+            waitUntil(() -> savedKeys(id).contains("나감:good"));
+        } finally {
+            good.abort();
+            frozen.abort();
+        }
+    }
+
+    @Test
+    @DisplayName("방이 닫힌 뒤 도착한 메시지는 예외 없이 버린다")
+    void t24() throws Exception {
+        connect("/ws/play?game=" + gameId + "&name=하준").next("init");
+        @SuppressWarnings("unchecked")
+        Room room = ((Map<String, Room>) ReflectionTestUtils.getField(roomManager, "rooms")).values().iterator().next();
+        ExecutorService loop = (ExecutorService) ReflectionTestUtils.getField(room, "loop");
+
+        gameAppService.hide(gameId);
+        waitUntil(loop::isShutdown);
+
+        assertThatCode(() -> room.enqueueMessage("아무나", "{}")).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("반쪽짜리 이모지 글자를 채팅이나 스크립트가 보내도 방이 멈추지 않고, 온전한 이모지는 그대로 간다")
+    void t25() throws Exception {
+        long id = publishScript("players.onChat(() => broadcast('가\\ud800나🍎'));");
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+        Client b = connect("/ws/play?game=" + id + "&name=민재");
+        a.next("init");
+        b.next("init");
+
+        Thread.sleep(400);
+        a.session.sendMessage(new TextMessage("{\"t\":\"chat\",\"text\":\"x\\ud800y🍎\"}"));
+
+        for (Client c : List.of(a, b)) {
+            assertThat(c.next("chat").path("text").asString()).isEqualTo("x y🍎");
+            assertThat(c.next("msg").path("text").asString()).isEqualTo("가\uFFFD나🍎");
+            c.next("tick");
+        }
+    }
+
+    @Test
+    @DisplayName("나갈 때 하는 일이 모두 합쳐 3초를 넘으면 스크립트를 멈추고 로그를 남긴다. 그 전에 저장한 값은 남는다")
+    void t26(CapturedOutput output) throws Exception {
+        // 한 명에 0.9초. 스크립트의 2초 제한에는 걸리지 않는다
+        long id = publishScript("""
+                players.onLeave((p) => {
+                  const start = Date.now();
+                  while (Date.now() - start < 900) /^(a+)+\\1b$/.test('a'.repeat(16));
+                  datastore.set('나감:' + p.name, 1);
+                });""");
+        for (int i = 0; i < 5; i++) connect("/ws/play?game=" + id + "&name=p" + i).next("init");
+
+        gameAppService.hide(id);
+
+        waitUntil(() -> calls("close", id) == calls("open", id));
+        waitUntil(() -> !savedKeys(id).isEmpty());
+        assertThat(savedKeys(id)).hasSizeLessThan(5);
+        assertThat(output).contains("초 안에 끝나지 않아 스크립트를 멈춥니다");
+    }
+
+    Set<String> savedKeys(long id) {
+        return dataStoreEntryRepository.findByGameAppIdAndScope(id, DataStoreScope.LIVE).stream()
+                .map(DataStoreEntry::getKey).collect(Collectors.toSet());
+    }
+
+    long publishScript(String script) {
+        Place place = Place.template("3d");
+        place.script = script;
+        long id = gameAppService.create(owner, "비공개 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        return id;
+    }
+
     /** 이 테스트의 게임에 대해 DataStoreService의 open/close가 불린 횟수 */
     long calls(String method) {
+        return calls(method, gameId);
+    }
+
+    long calls(String method, long gameId) {
         return mockingDetails(dataStoreService).getInvocations().stream()
                 .filter(i -> i.getMethod().getName().equals(method))
                 .filter(i -> Long.valueOf(gameId).equals(i.getArguments()[0]))
