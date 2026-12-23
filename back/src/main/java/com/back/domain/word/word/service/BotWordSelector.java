@@ -21,7 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * 봇이 낼 단어를 고르는 클래스.
  * 고른 단어를 턴으로 저장하지는 않는다. 저장은 호출하는 쪽 (단어 제출) 이 한다.
- * 고른 단어가 없으면 대전을 사용자 승리로 끝내는 것까지는 여기서 한다.
+ * 난이도에 맞는 단어가 없으면 대전을 사용자 승리로 끝낸다.
  * <p>
  * 두 단계로 나눈다: 사전에서 후보 받기(fetchCandidates, 트랜잭션 밖)와 후보 중 고르기(selectOrFinish, 트랜잭션 안).
  * 사전 조회는 외부 HTTP 호출이라, 트랜잭션 안에서 부르면 응답을 기다리는 동안 DB 연결과 대전 행 잠금을 붙잡는다. (WORD-59)
@@ -58,14 +58,14 @@ public class BotWordSelector {
 
     /**
      * 미리 받은 후보(fetchCandidates) 중에서 마지막 단어에 맞춰 낼 단어를 고른다.
-     * 고를 단어가 없으면 DB에 저장된 단어를 한 번 더 확인하고, 그래도 없으면 대전을 사용자 승리로 끝낸다.
+     * 난이도에 맞는 단어가 없으면 DB에 저장된 단어를 한 번 더 확인하고, 그래도 없으면 대전을 사용자 승리로 끝낸다.
      * 사전을 부르지 않고 DB만 본다.
      * <p>
      * 대전 종료는 변경 감지로 저장되므로, 호출하는 쪽은 대전을 조회한 트랜잭션 안에서 이 메서드를 불러야 한다.
      *
      * @param game       봇이 단어를 내는 대전. 사용자의 턴이 하나 이상 있어야 한다.
      * @param candidates fetchCandidates로 받은 후보. 마지막 단어 뒤에 이을 수 없는 후보는 여기서 다시 거른다.
-     * @return 봇이 낼 단어의 사전 항목. 이을 단어가 없어 대전을 끝냈으면 빈 Optional.
+     * @return 봇이 낼 단어의 사전 항목. 낼 단어가 없어 대전을 끝냈으면 빈 Optional.
      * @throws IllegalStateException 이미 끝난 대전이거나, 아직 턴이 없는 대전이면 (사용자가 먼저 내는 규칙)
      */
     // 호출하는 쪽에 트랜잭션이 있으면 거기에 참여한다. 마지막 턴의 단어를 꺼낼 때 지연 로딩이 일어나므로 트랜잭션이 필요하다.
@@ -85,51 +85,41 @@ public class BotWordSelector {
         // 후보마다 db에 묻지 않도록 쓴 단어를 한 번에 가져온다.
         Set<String> usedNames = gameService.findUsedWordNames(game);
 
-        candidates = candidates.stream()
-                // 후보는 호출하는 쪽이 미리 받아 넘긴다. 다른 글자로 받은 후보가 섞여 와도 규칙에 어긋난 단어를 내지 않게 다시 거른다.
-                .filter(entry -> DueumRule.canFollow(lastChar, entry.name().charAt(0)))
-                .filter(entry -> !usedNames.contains(entry.name())) // 사용된 단어는 제외
-                .toList();
+        List<DictionaryEntry> playable = filterPlayable(candidates, lastChar, usedNames, game.getDifficulty());
 
-        if (candidates.isEmpty()) {
+        if (playable.isEmpty()) {
             // 대전을 끝내기 전에 DB를 한 번 더 본다. 넘겨받은 후보는 잠그기 전에 받은 것이라,
-            // 그사이 다른 대전이나 단어 검색이 이 글자로 시작하는 단어를 저장했을 수 있다.
-            // 그 단어를 놓치고 끝내면 봇이 이을 수 있었는데도 사용자 승리로 확정되어 전적·랭킹까지 틀어진다.
-            // 사전(HTTP)이 아니라 DB만 보므로 트랜잭션 안에서 불러도 된다. 지는 경우에만 보므로 평소 제출에는 쿼리가 늘지 않는다.
-            candidates = findSavedCandidates(lastChar).stream()
-                    .filter(entry -> !usedNames.contains(entry.name()))
-                    .toList();
+            // 그사이 다른 대전이나 단어 검색이 낼 수 있는 단어를 저장했을 수 있다.
+            // 그 단어를 놓치면 사용자 승리로 잘못 확정되어 전적·랭킹까지 틀어진다.
+            // 사전(HTTP)이 아니라 DB만 보므로 트랜잭션 안에서 불러도 된다.
+            playable = filterPlayable(findSavedCandidates(lastChar), lastChar, usedNames, game.getDifficulty());
         }
 
-        if (candidates.isEmpty()) {
+        if (playable.isEmpty()) {
             gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
 
             return Optional.empty();
         }
 
-        // 쉬움 난이도면 쉬운 단어 중에서만 고른다.
-        // 쉬운 단어가 없으면 낯선 단어(인명, 방언·옛말 따위를 가리키는 항목)만 뺀 후보에서 고른다. (WORD-73)
-        // 범주를 모르는 단어뿐인 글자에서는 쉬운 단어가 하나도 없는데, 그때 인명까지 섞여 나오는 것을 막는다.
-        // 그것도 없으면 후보 전체에서 고른다. 이을 단어가 있는데도 봇이 지는 것은 난이도와 상관없이 막는다.
-        if (game.getDifficulty() == GameDifficulty.EASY) {
-            List<DictionaryEntry> easyCandidates = candidates.stream()
-                    .filter(DictionaryEntry::isEasy)
-                    .toList();
-
-            if (easyCandidates.isEmpty()) {
-                easyCandidates = candidates.stream()
-                        .filter(entry -> !entry.isObscure())
-                        .toList();
-            }
-
-            if (!easyCandidates.isEmpty()) {
-                candidates = easyCandidates;
-            }
-        }
-
         // 항상 첫 후보를 내면 매번 같은 판이 되므로 랜덤하게 고른다.
         // ThreadLocalRandom 은 요청 스레드마다 따로 써서, 여러 요청이 동시에 와도 서로 기다리지 않는다.
-        return Optional.of(candidates.get(ThreadLocalRandom.current().nextInt(candidates.size())));
+        return Optional.of(playable.get(ThreadLocalRandom.current().nextInt(playable.size())));
+    }
+
+    /**
+     * 후보 중 봇이 이번 턴에 실제로 낼 수 있는 단어만 남긴다.
+     * 넘겨받은 후보와 DB에서 다시 찾은 후보가 같은 규칙을 거치도록 한곳에 모았다.
+     */
+    private List<DictionaryEntry> filterPlayable(
+            List<DictionaryEntry> candidates, char lastChar, Set<String> usedNames, GameDifficulty difficulty
+    ) {
+        return candidates.stream()
+                // 다른 글자로 받은 후보가 섞여 와도 규칙에 어긋난 단어를 내지 않게 다시 거른다.
+                .filter(entry -> DueumRule.canFollow(lastChar, entry.name().charAt(0)))
+                .filter(entry -> !usedNames.contains(entry.name()))
+                // 쉬움 봇은 쉬운 단어만 안다. 없어도 범위를 넓히지 않아야 사용자가 이길 수 있다. (WORD-131)
+                .filter(entry -> difficulty != GameDifficulty.EASY || entry.isEasy())
+                .toList();
     }
 
     /**
