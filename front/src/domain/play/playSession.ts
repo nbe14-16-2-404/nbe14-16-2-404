@@ -1,0 +1,323 @@
+// 게임 한 판(웹소켓 연결 + 3D 장면 + 키보드 입력). React를 모르는 코드다. 데모의 play.js를 옮겼다.
+//
+// 흐름
+//  1. 웹소켓 연결 → 서버가 init(맵 전체 + 플레이어 목록)을 보낸다.
+//  2. 매 프레임: 내 캐릭터는 여기서 바로 움직이고(입력 지연 없음), 위치를 초당 20번 서버에 보낸다.
+//  3. 서버 tick(초당 20번): 다른 플레이어 위치 + 스크립트가 바꾼 블록만 받아서 반영한다.
+//  4. 서버가 teleport를 보내면(리스폰 등) 내 캐릭터를 그 자리로 옮긴다.
+//
+// three가 커서, 이 파일은 플레이 화면에서만 import()로 불러온다.
+import * as THREE from "three";
+
+// 에디터(정적 파일)와 같은 엔진을 쓴다. 그래서 에디터에서 본 모습이 플레이 화면과 같다.
+import {
+  GRAVITY,
+  JUMP_SPEED,
+  SceneView,
+  WALK_SPEED,
+  createAvatar,
+  disposeAvatar,
+  moveAndCollide,
+} from "../../../public/studio/engine.js";
+import type {
+  ClientMessage,
+  InitMessage,
+  RoomPlayer,
+  ServerMessage,
+  Vec3,
+} from "./messages";
+
+const SEND_INTERVAL = 0.05; // 초
+
+type Me = {
+  id: string;
+  pos: Vec3;
+  vel: Vec3;
+  n: number;
+  grounded: boolean;
+  yaw: number;
+  avatar: THREE.Group;
+};
+
+type Other = { avatar: THREE.Group; target: Vec3; yaw: number };
+
+type Handlers = {
+  /** 서버 메시지. 글자로 보여 줄 것(채팅, 순위표 등)은 화면이 그린다 */
+  onMessage: (message: ServerMessage) => void;
+  /** 서버가 끊었거나, 연결이나 3D 화면 만들기에 실패했을 때. stop()으로 끊으면 부르지 않는다 */
+  onClose: (reason: string) => void;
+  /** Enter나 /를 눌렀을 때 */
+  onOpenChat: () => void;
+};
+
+export type PlaySession = {
+  sendChat: (text: string) => void;
+  stop: () => void;
+};
+
+export function startPlaySession(
+  container: HTMLElement,
+  socketUrl: string,
+  { onMessage, onClose, onOpenChat }: Handlers,
+): PlaySession {
+  let view: SceneView | null = null;
+  let me: Me | null = null;
+  const others = new Map<string, Other>();
+  const keys = new Set<string>();
+  let camYaw = 0;
+  let camDist = 22;
+  let dragging = false;
+  let frameId = 0;
+  let last = 0;
+  let sendAcc = 0;
+
+  // stop() 한 번으로 아래에서 단 이벤트가 모두 떨어지게 한다.
+  const listeners = new AbortController();
+  const { signal } = listeners;
+
+  const ws = new WebSocket(socketUrl);
+  const send = (message: ClientMessage) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+  };
+
+  const stop = () => {
+    listeners.abort();
+    cancelAnimationFrame(frameId);
+    ws.close();
+    for (const id of [...others.keys()]) removeOther(id);
+    if (me) disposeAvatar(me.avatar);
+    me = null;
+    view?.dispose();
+    view = null;
+  };
+
+  // ---------------------------------------------------------------- 서버 메시지
+  ws.addEventListener(
+    "message",
+    (e) => {
+      const m = JSON.parse(e.data) as ServerMessage;
+      applyToScene(m);
+      // tick은 장면에만 쓴다. 초당 20번 오므로 넘기면 화면(React)이 그때마다 다시 그려진다.
+      // 장면을 만들지 못해 위에서 끝났을 때도 알리지 않는다.
+      if (m.t !== "tick" && !signal.aborted) onMessage(m);
+    },
+    { signal },
+  );
+
+  ws.addEventListener(
+    "close",
+    (e) => {
+      stop();
+      onClose(e.reason);
+    },
+    { signal },
+  );
+
+  function applyToScene(m: ServerMessage) {
+    switch (m.t) {
+      case "init":
+        return onInit(m);
+      case "tick":
+        for (const p of m.players) {
+          const other = others.get(p.id);
+          if (other) {
+            other.target = p.p;
+            other.yaw = p.r;
+          }
+        }
+        for (const part of m.parts ?? []) view?.upsertPart(part);
+        for (const id of m.removed ?? []) view?.removePart(id);
+        return;
+      case "join":
+        return addOther(m.player);
+      case "leave":
+        return removeOther(m.id);
+      case "teleport":
+        if (!me) return;
+        me.pos = [...m.p];
+        me.vel = [0, 0, 0];
+        me.n = m.n;
+    }
+  }
+
+  function onInit(m: InitMessage) {
+    if (view) return;
+
+    try {
+      view = new SceneView(container, { dimension: m.dimension });
+    } catch {
+      // 브라우저가 WebGL을 못 쓰는 경우. 그냥 두면 "연결 중"에 멈춘 채 방의 자리만 차지한다.
+      stop();
+      onClose("이 브라우저에서 3D 화면을 열 수 없어요.");
+      return;
+    }
+    for (const part of m.parts) view.upsertPart(part);
+    for (const p of m.players) {
+      if (p.id !== m.you) {
+        addOther(p);
+        continue;
+      }
+      me = {
+        id: p.id,
+        pos: [...p.p],
+        vel: [0, 0, 0],
+        n: m.n,
+        grounded: false,
+        yaw: 0,
+        avatar: createAvatar(p.name, p.color),
+      };
+      view.scene.add(me.avatar);
+    }
+    last = performance.now();
+    frameId = requestAnimationFrame(frame);
+  }
+
+  function addOther(p: RoomPlayer) {
+    if (!view || others.has(p.id) || p.id === me?.id) return;
+    const avatar = createAvatar(p.name, p.color);
+    avatar.position.set(...p.p);
+    view.scene.add(avatar);
+    others.set(p.id, { avatar, target: p.p, yaw: 0 });
+  }
+
+  function removeOther(id: string) {
+    const other = others.get(id);
+    if (!other) return;
+    view?.scene.remove(other.avatar);
+    disposeAvatar(other.avatar);
+    others.delete(id);
+  }
+
+  // ---------------------------------------------------------------- 입력
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      // 채팅 입력 중이거나 버튼을 고른 상태면 캐릭터를 움직이지 않는다.
+      if (e.target instanceof Element && e.target.closest("input, button, a"))
+        return;
+      // Cmd+A 같은 단축키는 keyup이 오지 않기도 해서, 받으면 계속 걸어간다.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Enter" || e.key === "/") {
+        e.preventDefault();
+        keys.clear();
+        onOpenChat();
+        return;
+      }
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+      keys.add(e.code);
+    },
+    { signal },
+  );
+  window.addEventListener("keyup", (e) => keys.delete(e.code), { signal });
+  window.addEventListener("blur", () => keys.clear(), { signal });
+
+  container.addEventListener("pointerdown", () => (dragging = true), {
+    signal,
+  });
+  window.addEventListener("pointerup", () => (dragging = false), { signal });
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      if (dragging) camYaw -= e.movementX * 0.006;
+    },
+    { signal },
+  );
+  container.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      if (!view) return;
+      const zoom = e.deltaY > 0 ? 1.1 : 0.9;
+      if (view.dimension === "2d") {
+        view.orthoHeight = Math.min(80, Math.max(16, view.orthoHeight * zoom));
+        view.resize();
+      } else {
+        camDist = Math.min(60, Math.max(8, camDist * zoom));
+      }
+    },
+    { signal, passive: false },
+  );
+
+  // ---------------------------------------------------------------- 프레임
+  function frame(now: number) {
+    if (!view) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+
+    if (me) {
+      stepMe(view, me, dt);
+      updateCamera(view, me);
+    }
+    for (const other of others.values()) {
+      // 서버에서 받은 위치 쪽으로 부드럽게 따라간다 (보간)
+      other.avatar.position.lerp(
+        new THREE.Vector3(...other.target),
+        Math.min(1, dt * 12),
+      );
+      other.avatar.rotation.y = other.yaw;
+    }
+    view.render();
+
+    sendAcc += dt;
+    if (me && sendAcc >= SEND_INTERVAL) {
+      sendAcc = 0;
+      const [x, y, z] = me.pos.map((v) => Math.round(v * 1000) / 1000);
+      send({ t: "pos", n: me.n, p: [x, y, z], r: me.yaw });
+    }
+    frameId = requestAnimationFrame(frame);
+  }
+
+  /** a를 누르면 1, b를 누르면 -1, 둘 다면 0 */
+  const axis = (a: string[], b: string[]) =>
+    Number(a.some((c) => keys.has(c))) - Number(b.some((c) => keys.has(c)));
+
+  function stepMe(view: SceneView, me: Me, dt: number) {
+    const is2d = view.dimension === "2d";
+    const right = axis(["KeyD", "ArrowRight"], ["KeyA", "ArrowLeft"]);
+    let ix = right;
+    let iz = 0;
+    if (!is2d) {
+      // 카메라 기준 앞/오른쪽 방향으로 바꾼다
+      const fwd = axis(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]);
+      ix = -Math.sin(camYaw) * fwd + Math.cos(camYaw) * right;
+      iz = -Math.cos(camYaw) * fwd - Math.sin(camYaw) * right;
+      const len = Math.hypot(ix, iz);
+      if (len > 1) {
+        ix /= len;
+        iz /= len;
+      }
+    }
+    me.vel[0] = ix * WALK_SPEED;
+    me.vel[2] = iz * WALK_SPEED;
+    if (ix !== 0 || iz !== 0) me.yaw = Math.atan2(-ix, -iz);
+    if (keys.has("Space") && me.grounded) me.vel[1] = JUMP_SPEED;
+    me.vel[1] = Math.max(-80, me.vel[1] - GRAVITY * dt);
+
+    me.grounded = moveAndCollide(
+      me.pos,
+      me.vel,
+      dt,
+      [...view.parts.values()],
+      is2d,
+    );
+    me.avatar.position.set(...me.pos);
+    me.avatar.rotation.y = me.yaw;
+  }
+
+  function updateCamera(view: SceneView, me: Me) {
+    const [x, y, z] = me.pos;
+    if (view.dimension === "2d") {
+      view.ortho.position.set(x, y + 3, 100);
+      view.ortho.lookAt(x, y + 3, 0);
+      return;
+    }
+    view.persp.position.set(
+      x + Math.sin(camYaw) * camDist,
+      y + camDist * 0.45,
+      z + Math.cos(camYaw) * camDist,
+    );
+    view.persp.lookAt(x, y + 2, z);
+  }
+
+  return { sendChat: (text) => send({ t: "chat", text }), stop };
+}

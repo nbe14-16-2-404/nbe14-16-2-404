@@ -1,0 +1,54 @@
+// 방 서버와 주고받는 웹소켓 메시지. 백엔드의 play/room/Room.java와 같은 모양이다.
+
+export type Vec3 = [number, number, number];
+
+export type Part = {
+  id: string;
+  position: Vec3;
+  size: Vec3;
+  color: string;
+  transparency?: number;
+  canCollide?: boolean;
+  text?: string;
+};
+
+export type RoomPlayer = { id: string; name: string; color: string; p: Vec3 };
+
+export type StatRow = {
+  id: string;
+  name: string;
+  stats: Record<string, string | number | boolean | null>;
+};
+
+export type InitMessage = {
+  t: "init";
+  /** 내 플레이어 id */
+  you: string;
+  /** 순간이동 번호. 서버는 이 번호가 다른 위치를 버린다 */
+  n: number;
+  title: string;
+  draft: boolean;
+  dimension: "2d" | "3d";
+  parts: Part[];
+  players: RoomPlayer[];
+};
+
+export type ServerMessage =
+  | InitMessage
+  | {
+      t: "tick";
+      players: { id: string; p: Vec3; r: number }[];
+      parts?: Part[];
+      removed?: string[];
+    }
+  | { t: "join"; player: RoomPlayer }
+  | { t: "leave"; id: string }
+  | { t: "teleport"; p: Vec3; n: number }
+  | { t: "msg"; text: string }
+  | { t: "stats"; rows: StatRow[] }
+  /** 스크립트의 print와 오류. 테스트 플레이 방에만 온다 */
+  | { t: "log"; level: string; text: string }
+  | { t: "chat"; id: string; name: string; text: string };
+
+export type ClientMessage =
+  { t: "pos"; n: number; p: Vec3; r: number } | { t: "chat"; text: string };

@@ -222,6 +222,15 @@ export function createAvatar(name, color) {
   return group;
 }
 
+/** 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다 */
+export function disposeAvatar(avatar) {
+  avatar.traverse((o) => {
+    o.geometry?.dispose();
+    o.material?.map?.dispose();
+    o.material?.dispose();
+  });
+}
+
 function makeLabel(text) {
   const canvas = document.createElement("canvas");
   canvas.width = 256;

@@ -52,6 +52,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ws-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 웹소켓 입장권 발급
+         * @description 30초 동안 1번만 쓸 수 있다. 받은 입장권으로 /ws/play?ticket={입장권}에 연결하고, 다시 연결할 때는 새로 받는다. 발행 전이거나 없는 게임은 404-1. 테스트 플레이(draft=true)는 게임 주인만 받을 수 있고 아니면 403-3. draft=true인데 gameAppId가 없으면 400-1
+         */
+        post: operations["issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vocabularies": {
         parameters: {
             query?: never;
@@ -782,6 +802,7 @@ export interface components {
             /** Format: int64 */
             ownerId: number;
             ownerName: string;
+            official: boolean;
             title: string;
             description: string;
             dimension: string;
@@ -816,6 +837,21 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameSecretDto"][];
+        };
+        WsTicketReqBody: {
+            /** Format: int64 */
+            gameAppId: number;
+            draft: boolean;
+        };
+        RsDataWsTicketDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["WsTicketDto"];
+        };
+        WsTicketDto: {
+            ticket: string;
+            /** Format: int64 */
+            expiresInSeconds: number;
         };
         VocabularyCreateReqBody: {
             /** Format: int64 */
@@ -1257,6 +1293,39 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataListGameSecretDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WsTicketReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataWsTicketDto"];
                 };
             };
             /** @description Bad Request */

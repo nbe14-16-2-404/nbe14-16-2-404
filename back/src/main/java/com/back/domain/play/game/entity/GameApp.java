@@ -96,6 +96,11 @@ public class GameApp extends BaseEntity {
         this.status = GameAppStatus.HIDDEN;
     }
 
+    /** 공식 게임인지. 운영자가 만든 게임을 공식 게임으로 본다. */
+    public boolean isOfficial() {
+        return owner.isAdmin();
+    }
+
     /** 게임 주인인지 확인한다. 아니면 403-3. 운영자도 남의 게임을 고칠 수는 없다 (비공개 처리만 가능). */
     public void checkOwner(Member actor) {
         if (actor == null || owner.getId() != actor.getId())
