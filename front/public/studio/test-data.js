@@ -15,8 +15,9 @@ export function mountTestData() {
 
 async function refresh() {
   const r = await api.getTestData();
-  if (r.error) $("test-data-list").textContent = r.error.msg;
-  else render(r.data);
+  if (!r.error) return render(r.data);
+  showCount(0);
+  $("test-data-list").textContent = r.error.msg;
 }
 
 async function clear() {
@@ -30,25 +31,35 @@ async function clear() {
     return;
   const r = await api.clearTestData();
   if (r.error) alert("비우기 실패: " + r.error.msg);
-  else refresh();
+  refresh(); // 비웠는데 응답만 끊겼을 수 있어 실패해도 다시 읽는다
+}
+
+function showCount(count) {
+  $("test-data-title").textContent =
+    "테스트 저장값" + (count ? ` (${count})` : "");
+  $("test-data-clear").hidden = !count;
 }
 
 function render(entries) {
-  $("test-data-title").textContent =
-    "테스트 저장값" + (entries.length ? ` (${entries.length})` : "");
-  $("test-data-clear").hidden = !entries.length;
+  showCount(entries.length);
   if (!entries.length) {
     $("test-data-list").innerHTML = '<li class="muted">저장된 값 없음</li>';
     return;
   }
   $("test-data-list").replaceChildren(
-    ...entries.map(({ key, valueJson }) => {
+    ...entries.map(({ key, valueJson, length }) => {
       const li = document.createElement("li");
       const name = document.createElement("b");
       name.textContent = key;
       const value = document.createElement("code");
       value.textContent = valueJson;
       li.append(name, value);
+      if (length > valueJson.length) {
+        const cut = document.createElement("span");
+        cut.className = "muted";
+        cut.textContent = ` … (전체 ${length.toLocaleString("ko-KR")}자)`;
+        li.append(cut);
+      }
       return li;
     }),
   );

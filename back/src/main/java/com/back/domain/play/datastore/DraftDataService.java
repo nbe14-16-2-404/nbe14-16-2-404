@@ -22,7 +22,7 @@ public class DraftDataService {
         checkOwner(actor, gameAppId);
         return dataStoreService.findAll(gameAppId, DataStoreScope.DRAFT).entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
-                .map(e -> new DraftDataDto(e.getKey(), e.getValue()))
+                .map(e -> DraftDataDto.of(e.getKey(), e.getValue()))
                 .toList();
     }
 

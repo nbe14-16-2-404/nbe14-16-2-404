@@ -20,7 +20,7 @@ public class ApiV1DraftDataController {
     private final Rq rq;
 
     @GetMapping
-    @Operation(summary = "테스트 플레이에서 저장한 값 목록", description = "스크립트가 datastore.set으로 저장한 값. 키 순서로 최대 1,000개. 공개 게임의 저장값은 나오지 않는다. 주인이 아니면 403-3")
+    @Operation(summary = "테스트 플레이에서 저장한 값 목록", description = "스크립트가 datastore.set으로 저장한 값. 키 순서로 최대 1,000개. 긴 값은 앞 200자만 주고 length에 전체 글자 수를 담는다. 공개 게임의 저장값은 나오지 않는다. 주인이 아니면 403-3")
     public RsData<List<DraftDataDto>> getEntries(@PathVariable long gameId) {
         return new RsData<>("200-1", "테스트 저장값 목록입니다.", draftDataService.findAll(rq.getActor(), gameId));
     }

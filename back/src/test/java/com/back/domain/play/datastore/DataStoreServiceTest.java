@@ -233,6 +233,33 @@ class DataStoreServiceTest {
     }
 
     @Test
+    @DisplayName("DB에 저장하는 중에 비우면, 저장이 끝나길 기다렸다가 그 값까지 지운다")
+    void clearWaitsForWrite() throws Exception {
+        CountDownLatch saving = new CountDownLatch(1);
+        CountDownLatch dbBack = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        DataStoreService service = serviceWithTx(() -> {
+            if (!first.getAndSet(false)) return; // 지우는 쪽은 붙잡지 않는다
+            saving.countDown();
+            dbBack.await();
+        });
+        service.open(GAME, DRAFT).set("k", "1");
+        saving.await();
+
+        CompletableFuture<Void> clearing;
+        try {
+            clearing = CompletableFuture.runAsync(() -> service.clear(GAME, DRAFT));
+            assertThatThrownBy(() -> clearing.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+        } finally {
+            dbBack.countDown();
+        }
+
+        clearing.get(5, TimeUnit.SECONDS);
+        service.close(GAME, DRAFT);
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
     @DisplayName("DB에서 지우지 못하면 메모리의 값도 그대로 두고, 저장하지 않은 값을 잃지 않는다")
     void clearFailureKeepsValues() {
         List<Map<String, String>> written = new ArrayList<>();

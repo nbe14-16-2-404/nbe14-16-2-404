@@ -71,6 +71,23 @@ class ApiV1DraftDataControllerTest {
     }
 
     @Test
+    @DisplayName("긴 값은 앞부분만 주고 전체 글자 수를 알려 준다. 이모지 가운데를 자르지 않는다")
+    @WithUserDetails("user1")
+    void cutsLongValue() throws Exception {
+        String fits = "가".repeat(DraftDataDto.MAX_SHOWN_CHARS);
+        String emojiAtCut = "가".repeat(DraftDataDto.MAX_SHOWN_CHARS - 1) + "😀끝";
+        repository.save(new DataStoreEntry(gameId, DataStoreScope.DRAFT, "c", fits));
+        repository.save(new DataStoreEntry(gameId, DataStoreScope.DRAFT, "d", emojiAtCut));
+
+        mvc.perform(get(url))
+                .andExpect(jsonPath("$.data[0].length").value(1))
+                .andExpect(jsonPath("$.data[2].valueJson").value(fits))
+                .andExpect(jsonPath("$.data[2].length").value(200))
+                .andExpect(jsonPath("$.data[3].valueJson").value("가".repeat(199)))
+                .andExpect(jsonPath("$.data[3].length").value(202));
+    }
+
+    @Test
     @DisplayName("주인이 아니면 보거나 비울 수 없다 (403-3)")
     @WithUserDetails("user2")
     void ownerOnly() throws Exception {
