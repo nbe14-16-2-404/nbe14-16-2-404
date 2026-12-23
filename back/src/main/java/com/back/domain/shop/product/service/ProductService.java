@@ -59,6 +59,12 @@ public class ProductService {
         return save(Product.ofPlatform(code, name, price));
     }
 
+    /** 그 게임에 등록된 상품. 방 서버가 방을 열 때 읽어 스크립트의 market과 구매 확인 창에 쓴다. */
+    @Transactional(readOnly = true)
+    public List<Product> findGameProducts(long gameAppId) {
+        return productRepository.findByGameAppId(gameAppId);
+    }
+
     private Product save(Product product) {
         if (productRepository.existsByGameAppIdAndCode(product.getGameAppId(), product.getCode()))
             throw duplicateCode();

@@ -42,8 +42,12 @@ public class ScriptError extends BaseEntity {
         this.message = message;
     }
 
+    /**
+     * 횟수를 더하고, 마지막 시각은 지금 값과 넘긴 값 중 늦은 쪽을 남긴다.
+     * 같은 위치의 여러 오류를 한 줄로 묶을 때는 시각순이 아니라 처음 기록된 순서로 더하므로, 그대로 덮어쓰면 더 이른 시각이 남는다.
+     */
     public void addOccurrences(long more, LocalDateTime lastAt) {
         this.occurrences += more;
-        this.lastAt = lastAt;
+        if (this.lastAt == null || lastAt.isAfter(this.lastAt)) this.lastAt = lastAt;
     }
 }

@@ -5,6 +5,7 @@ import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.script.ServerScript;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,9 +14,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +53,13 @@ class ApiV1ScriptErrorControllerTest {
     void setUp() {
         gameId = gameAppService.create(memberService.findByUsername("user1").get(), "게임", "", Place.template("3d")).getId();
         url = "/api/v1/game-apps/" + gameId + "/script-errors";
+        // 시계가 촘촘하지 않은 PC에서는 연달아 난 오류의 시각이 같다. 그래도 순서가 맞는지 모든 테스트에서 본다
+        ReflectionTestUtils.setField(scriptErrorService, "clock", Clock.fixed(Instant.now(), ZoneId.systemDefault()));
+    }
+
+    @AfterEach
+    void restoreClock() {
+        ReflectionTestUtils.setField(scriptErrorService, "clock", Clock.systemDefaultZone());
     }
 
     @Test
@@ -112,6 +124,26 @@ class ApiV1ScriptErrorControllerTest {
                 // 묶어도 횟수는 빠지지 않는다
                 .andExpect(result -> assertThat(JsonPath.<List<Integer>>read(result.getResponse().getContentAsString(), "$.data[*].count")
                         .stream().mapToInt(Integer::intValue).sum()).isEqualTo(81));
+    }
+
+    @Test
+    @DisplayName("같은 위치의 여러 오류를 한 줄로 묶어도, 그 줄의 마지막 시각은 가장 늦게 난 오류의 시각이라 목록에서 뒤로 밀리지 않는다")
+    @WithUserDetails("user1")
+    void mergedLastAt() throws Exception {
+        for (int i = 0; i < ScriptErrorService.MAX_PER_LOCATION; i++) scriptErrorService.record(gameId, 1, "점수 " + i + " (server.js:9)");
+        scriptErrorService.flush();
+        // 같은 위치의 새 오류 두 종류는 저장된 줄 하나("점수 2")에 묶인다. 먼저 기록된 "새 점수 A"가 맨 마지막에 한 번 더 난다
+        scriptErrorService.record(gameId, 1, "새 점수 A (server.js:9)");
+        scriptErrorService.record(gameId, 1, "새 점수 B (server.js:9)");
+        scriptErrorService.record(gameId, 1, "다른 오류 (server.js:5)");
+        scriptErrorService.record(gameId, 1, "새 점수 A (server.js:9)");
+        scriptErrorService.flush();
+
+        mvc.perform(get(url))
+                .andExpect(jsonPath("$.data", hasSize(ScriptErrorService.MAX_PER_LOCATION + 1)))
+                .andExpect(jsonPath("$.data[0].message").value("점수 2 (server.js:9)"))
+                .andExpect(jsonPath("$.data[0].count").value(4))
+                .andExpect(jsonPath("$.data[1].message").value("다른 오류 (server.js:5)"));
     }
 
     @Test

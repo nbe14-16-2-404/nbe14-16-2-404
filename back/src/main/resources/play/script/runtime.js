@@ -11,7 +11,7 @@
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
-//  - datastore.get / set           ≈ DataStoreService:GetDataStore():GetAsync / SetAsync
+//  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
@@ -264,7 +264,7 @@
 
   // ---------- 상품 판매 ----------
   // 스크립트는 "확인 창을 띄워 달라"고만 할 수 있다. 사용자 몰래 코인을 쓰지 못하게, 결제하는 API 는 아예 만들지 않는다.
-  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 HostApi 에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
+  // 창으로 화면을 도배하지 못하게 하는 시간 제한은 Java(Room)에 있다. 여기 두면 스크립트가 Date.now 를 바꿔 피할 수 있다.
   const market = Object.freeze({
     /** 게임 주인이 등록한 상품인지. 상품을 등록하기 전에도 게임이 돌아가게 할 때 쓴다 */
     hasProduct(code) { return typeof code === 'string' && host.hasProduct(code); },
@@ -305,6 +305,9 @@
       if (json === undefined) throw new TypeError('JSON 으로 바꿀 수 있는 값만 저장할 수 있습니다');
       const err = host.storeSet(String(key), json);
       if (err) throw new Error(err);
+    },
+    remove(key) {
+      host.storeRemove(String(key));
     },
   });
 
