@@ -10,6 +10,7 @@ let textarea = null;
 let fontSize = 14;
 let monaco = null;
 let file = null; // 지금 열려 있는 파일. script-files.js 가 정한다
+let lineBeforeMount = null; // Monaco 가 뜨기 전에 이동한 줄. 뜬 뒤에 같은 줄을 보여 준다
 const opened = new Map(); // 파일 id → { model, viewState }. 파일마다 되돌리기 기록과 커서 위치가 따로다
 
 export function focusCode() {
@@ -36,8 +37,8 @@ export function goToLine(line) {
       (input.scrollHeight / lines.length) * (target - 1) -
       input.clientHeight / 2;
     input.scrollLeft = 0;
+    lineBeforeMount = target;
   }
-  focusCode();
   return target === line;
 }
 
@@ -51,6 +52,7 @@ export function showFile(next) {
   const before = opened.get(file?.id);
   if (before) before.viewState = editor.saveViewState();
   file = next;
+  lineBeforeMount = null;
   (textarea || document.getElementById("script")).value = next.code;
   if (editor) showInEditor();
 }
@@ -164,6 +166,7 @@ function create() {
   const host = document.createElement("div");
   host.id = "code-editor";
   textarea.before(host);
+  const wasTyping = document.activeElement === textarea; // 숨기면 포커스가 사라진다
   textarea.hidden = true;
 
   editor = monaco.editor.create(host, {
@@ -176,6 +179,8 @@ function create() {
     fixedOverflowWidgets: true, // 칸이 낮아도 자동완성 목록이 잘리지 않게
   });
   showInEditor();
+  if (lineBeforeMount) goToLine(lineBeforeMount);
+  if (wasTyping) focusCode();
   editor.onDidChangeModelContent(() => {
     textarea.value = editor.getValue();
     textarea.dispatchEvent(new Event("input")); // "저장 안 됨" 표시

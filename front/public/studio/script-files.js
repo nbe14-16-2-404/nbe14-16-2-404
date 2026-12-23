@@ -65,8 +65,9 @@ function openAt(name, line) {
     return;
   }
   open(file);
-  if (!line) focusCode();
-  else if (!goToLine(line))
+  const found = !line || goToLine(line);
+  focusCode();
+  if (!found)
     alert(
       `${name}.js 에 ${line}번째 줄이 없습니다. 오류가 난 뒤에 코드가 바뀌었습니다.`,
     );

@@ -494,9 +494,10 @@ function setStatus(text, cls = "") {
 
 function showScriptError(message) {
   const element = $("script-error");
-  element.title = message ? "문법 오류: " + message : ""; // 칸이 좁아 잘리면 마우스를 올려 본다
-  renderScriptError(element, message || "");
-  if (message) element.prepend("문법 오류: ");
+  element.replaceChildren(); // 비어 있으면 줄이 보이지 않는다
+  if (!message) return;
+  renderScriptError(element, message);
+  element.prepend("문법 오류: ");
 }
 
 /** @returns 저장한 초안. 실패하면 null */
