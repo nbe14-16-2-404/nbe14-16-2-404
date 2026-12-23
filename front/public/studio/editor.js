@@ -286,14 +286,19 @@ function updateHistoryButtons() {
   $("redo").disabled = !mapHistory.canRedo;
 }
 
+/** 코드를 크게 보는 동안에는 맵이 가려져 있어, 되돌려도 무엇이 바뀌었는지 알 수 없다 */
+function canMoveHistory() {
+  return !gizmo.dragging && !document.body.classList.contains("max-script");
+}
+
 function undo() {
-  if (gizmo.dragging) return;
+  if (!canMoveHistory()) return;
   recordEdit(); // 속성 칸에서 고치던 것이 남아 있으면 그것부터 되돌린다
   restore(mapHistory.undo());
 }
 
 function redo() {
-  if (gizmo.dragging) return;
+  if (!canMoveHistory()) return;
   recordEdit();
   restore(mapHistory.redo());
 }
@@ -453,9 +458,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   const run = historyShortcut(e);
-  // 코드를 크게 보는 동안에는 맵이 가려져 있어, 되돌려도 무엇이 바뀌었는지 알 수 없다
-  const mapHidden = document.body.classList.contains("max-script");
-  if (run && !mapHidden && !isTextField(document.activeElement)) {
+  if (run && !isTextField(document.activeElement)) {
     e.preventDefault();
     run();
     return;
