@@ -44,7 +44,7 @@ public class ApiV1PurchaseController {
             summary = "상품 구매",
             description = "Idempotency-Key 헤더에 구매 시도마다 새로 만든 값(UUID)을 보낸다. 재전송할 때는 같은 값을 보내면 한 번만 처리한다. "
                     + "잔액이 부족하면 400-8, 없는 상품이거나 공개되지 않은 게임의 상품이면 404-1, "
-                    + "이미 가진 상품이면 409-8, 다른 상품에 쓴 키면 409-9"
+                    + "자기 게임의 상품이면 403-6, 다른 상품에 쓴 키면 409-9, 이미 가진 상품이면 409-10"
     )
     public RsData<PurchaseDto> purchase(
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = Purchase.MAX_KEY_LENGTH) String idempotencyKey,

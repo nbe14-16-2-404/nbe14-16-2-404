@@ -142,7 +142,7 @@ class PurchaseServiceTest {
     }
 
     @Test
-    @DisplayName("이미 가진 상품은 409-8, 다른 상품에 쓴 키는 409-9, 공개되지 않은 게임의 상품은 404로 거절한다")
+    @DisplayName("이미 가진 상품은 409-10, 다른 상품에 쓴 키는 409-9, 공개되지 않은 게임의 상품은 404로 거절한다")
     void rejected() {
         GameApp game = publishedGame(seller);
         Product first = product(game, "FIRST", 10);
@@ -152,12 +152,41 @@ class PurchaseServiceTest {
         walletService.grant(admin, buyer, 100, "지급");
         purchaseService.purchase(buyer, first.getId(), "key");
 
-        assertResultCode(() -> purchaseService.purchase(buyer, first.getId(), "new-key"), "409-8");
+        assertResultCode(() -> purchaseService.purchase(buyer, first.getId(), "new-key"), "409-10");
         assertResultCode(() -> purchaseService.purchase(buyer, second.getId(), "key"), "409-9");
         assertThatThrownBy(() -> purchaseService.purchase(buyer, hidden.getId(), "other"))
                 .isInstanceOf(NoSuchElementException.class);
 
         assertThat(balance("MEMBER", buyer.getId())).isEqualTo(90);
+    }
+
+    @Test
+    @DisplayName("자기 게임의 상품은 403-6으로 거절하고, 코인이 수익으로 바뀌지 않는다")
+    void ownProduct() {
+        Product product = product(publishedGame(seller), "ITEM", 50);
+        walletService.grant(admin, seller, 100, "지급");
+
+        assertResultCode(() -> purchaseService.purchase(seller, product.getId(), "key"), "403-6");
+
+        assertThat(balance("MEMBER", seller.getId())).isEqualTo(100);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from wallet where owner_type = 'EARNING' and owner_id = ?", Long.class, seller.getId()
+        )).isZero();
+    }
+
+    @Test
+    @DisplayName("수수료가 0이 되는 3코인 상품도 살 수 있고, 원장에는 -3과 +3 두 줄만 남는다")
+    void zeroFee() {
+        Product product = product(publishedGame(seller), "ITEM", 3);
+        walletService.grant(admin, buyer, 3, "지급");
+
+        Purchase purchase = purchaseService.purchase(buyer, product.getId(), "key");
+
+        assertThat(jdbcTemplate.queryForList(
+                "select amount from ledger_entry where type in ('PURCHASE', 'SALE', 'FEE') and ref_id = ? order by id",
+                Long.class, purchase.getId()
+        )).containsExactly(-3L, 3L);
+        assertBalancesMatchLedger();
     }
 
     @Test

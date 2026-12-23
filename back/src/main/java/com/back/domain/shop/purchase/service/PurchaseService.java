@@ -43,8 +43,8 @@ public class PurchaseService {
      * 같은 멱등성 키로 다시 부르면 코인을 또 쓰지 않고 처음 구매를 돌려준다.
      *
      * @throws NoSuchElementException 없는 상품이거나, 공개되지 않은 게임의 상품이면 (404-1로 응답)
-     * @throws ServiceException       잔액이 부족하면 400-8, 이미 가진 상품이면 409-8,
-     *                                다른 상품을 살 때 쓴 멱등성 키면 409-9
+     * @throws ServiceException       잔액이 부족하면 400-8, 자기 게임의 상품이면 403-6,
+     *                                다른 상품을 살 때 쓴 멱등성 키면 409-9, 이미 가진 상품이면 409-10
      */
     public Purchase purchase(Member buyer, long productId, String idempotencyKey) {
         Product product = productRepository.findById(productId).orElseThrow();
@@ -52,6 +52,10 @@ public class PurchaseService {
         GameApp gameApp = product.isPlatformProduct()
                 ? null
                 : gameAppRepository.findById(product.getGameAppId()).orElseThrow();
+
+        // 자기 상품을 사면 쓰기만 할 수 있는 코인(운영자 지급 등)의 70%가 정산받을 수 있는 수익으로 바뀐다.
+        if (gameApp != null && gameApp.getOwner().getId() == buyer.getId())
+            throw new ServiceException("403-6", "자기 게임의 상품은 살 수 없습니다.");
 
         walletService.prepareForPurchase(buyer.getId(), gameApp == null ? null : gameApp.getOwner().getId());
 
@@ -79,7 +83,7 @@ public class PurchaseService {
             throw new NoSuchElementException("공개된 게임의 상품이 아닙니다.");
 
         if (purchaseRepository.existsByBuyerIdAndProductId(buyer.getId(), product.getId()))
-            throw new ServiceException("409-8", "이미 구매한 상품입니다.");
+            throw new ServiceException("409-10", "이미 구매한 상품입니다.");
 
         // 원장의 refId에 구매 id를 적어야 하므로 구매를 먼저 저장한다.
         Purchase purchase = purchaseRepository.save(new Purchase(buyer, product, idempotencyKey));
