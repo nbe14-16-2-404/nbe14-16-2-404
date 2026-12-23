@@ -26,15 +26,28 @@ const isCurrent = (pathname: string | null, href: string) =>
   pathname !== null &&
   (pathname === href || (href !== "/" && pathname.startsWith(`${href}/`)));
 
+type Props = {
+  // 메뉴를 눌러 다른 화면으로 갈 때 부른다. (좁은 화면에서 메뉴를 닫는 데 쓴다)
+  onNavigate: () => void;
+};
+
 // pathname이 null이면 어느 메뉴도 강조하지 않는다. (주소를 아직 모를 때 보여 주는 모양)
-export function SideMenuItems({ pathname }: { pathname: string | null }) {
+export function SideMenuItems({
+  pathname,
+  onNavigate,
+}: Props & { pathname: string | null }) {
   const router = useRouter();
-  const { isLogin, isAdmin } = useAuthContext();
+  const { isAuthChecked, isLogin, isAdmin } = useAuthContext();
 
   const guideLogin = () => {
     alert("회원만 이용할 수 있어요. 로그인 화면으로 이동할게요.");
+    onNavigate();
     router.push("/members/login");
   };
+
+  // 로그인 확인 전에는 게스트로 단정하지 않는다. 회원이 새로고침할 때 자물쇠가 깜빡이지 않게 한다.
+  // 확인 전에 누른 게스트는 각 회원 화면의 로그인 안내(withLogin)를 보게 된다.
+  const isGuest = isAuthChecked && !isLogin;
 
   const menus = isAdmin
     ? [...MENUS, { ...ADMIN_MENU, memberOnly: true }]
@@ -43,7 +56,7 @@ export function SideMenuItems({ pathname }: { pathname: string | null }) {
   return (
     <>
       {menus.map(({ href, label, memberOnly }) =>
-        memberOnly && !isLogin ? (
+        memberOnly && isGuest ? (
           <button
             key={href}
             type="button"
@@ -57,6 +70,7 @@ export function SideMenuItems({ pathname }: { pathname: string | null }) {
           <Link
             key={href}
             href={href}
+            onClick={onNavigate}
             aria-current={isCurrent(pathname, href) ? "page" : undefined}
             className={`${ITEM_CLASS} ${isCurrent(pathname, href) ? "bg-gray-100 font-bold" : ""}`}
           >
@@ -70,6 +84,6 @@ export function SideMenuItems({ pathname }: { pathname: string | null }) {
 
 // usePathname은 주소에 따라 달라지는 값이라, 빌드할 때 미리 그리는 화면(/games/[id] 등)에서는
 // Suspense 안에 있어야 한다. 그래서 주소를 읽는 부분만 이 컴포넌트로 떼어 둔다.
-export default function SideMenu() {
-  return <SideMenuItems pathname={usePathname()} />;
+export default function SideMenu({ onNavigate }: Props) {
+  return <SideMenuItems pathname={usePathname()} onNavigate={onNavigate} />;
 }

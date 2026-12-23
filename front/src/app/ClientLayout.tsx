@@ -40,6 +40,19 @@ function GuestHeaderAction() {
   );
 }
 
+// 넓게 쓰는 화면(로비)의 주소
+const WIDE_PATHS = ["/"];
+
+// 지금 주소가 넓게 쓰는 화면이면 바로 뒤의 <main>(peer-data-[wide])의 폭 제한을 푸는 표시.
+// 화면 안의 요소로 판단하면 안 된다. cacheComponents 설정에서는 링크로 떠난 화면이 지워지지 않고
+// 숨겨진 채 <main> 안에 남아서, 로비를 한 번 거치면 다른 화면에서도 폭 제한이 풀린다.
+// usePathname을 쓰므로 Suspense 안에 둔다. (GuestHeaderAction의 설명 참고)
+function WideMarker() {
+  const isWide = WIDE_PATHS.includes(usePathname());
+
+  return <span hidden className="peer" data-wide={isWide ? "" : undefined} />;
+}
+
 export default function ClientLayout({
   children,
 }: Readonly<{
@@ -63,6 +76,11 @@ export default function ClientLayout({
     setIsMenuOpen(
       (isOpen) => !(isOpen ?? window.matchMedia("(min-width: 768px)").matches),
     );
+  };
+
+  // 좁은 화면에서는 메뉴가 본문 옆자리를 차지하므로, 메뉴로 다른 화면에 가면 다시 접는다.
+  const closeMenuOnNarrowScreen = () => {
+    if (!window.matchMedia("(min-width: 768px)").matches) setIsMenuOpen(null);
   };
 
   const logout = () => {
@@ -118,14 +136,24 @@ export default function ClientLayout({
           aria-label="메뉴"
           className={`${menuVisibility} w-36 shrink-0 flex-col gap-1 border-r border-gray-300 p-2`}
         >
-          <Suspense fallback={<SideMenuItems pathname={null} />}>
-            <SideMenu />
+          <Suspense
+            fallback={
+              <SideMenuItems
+                pathname={null}
+                onNavigate={closeMenuOnNarrowScreen}
+              />
+            }
+          >
+            <SideMenu onNavigate={closeMenuOnNarrowScreen} />
           </Suspense>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
           {/* 대부분의 화면은 모바일 폭을 기준으로 만들어서 가운데에 좁게 둔다.
-              넓게 쓰는 화면(로비)은 맨 바깥 요소에 data-wide를 붙이면 폭 제한이 풀린다. */}
-          <main className="mx-auto flex w-full max-w-md flex-1 flex-col has-[[data-wide]]:max-w-none">
+              넓게 쓰는 화면(WIDE_PATHS)에서만 폭 제한이 풀린다. */}
+          <Suspense fallback={null}>
+            <WideMarker />
+          </Suspense>
+          <main className="mx-auto flex w-full max-w-md flex-1 flex-col peer-data-[wide]:max-w-none">
             {children}
           </main>
           <footer className="p-4 text-center text-xs text-gray-400">

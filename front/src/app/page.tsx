@@ -17,7 +17,7 @@ const FRIEND_COUNT = 12;
 const SECTION_TITLE_CLASS = "text-lg font-bold";
 
 // 메인 화면(로비). 들어오자마자 플레이할 게임을 고를 수 있게 게임 카드를 보여 준다.
-// 맨 바깥의 data-wide는 공통 틀(ClientLayout)의 폭 제한을 푼다.
+// 넓게 쓰는 화면이라 공통 틀(ClientLayout)의 WIDE_PATHS에 주소가 들어 있다.
 export default function Page() {
   const { isLogin } = useAuthContext();
 
@@ -57,11 +57,14 @@ export default function Page() {
 
     return () => {
       ignore = true;
+      // 로그아웃하면 비운다. 이 화면은 떠나도 상태가 남아서, 비우지 않으면 다른 계정으로
+      // 로그인했을 때 새 목록이 오기 전까지 이전 계정의 친구가 보인다.
+      setFriends([]);
     };
   }, [isLogin]);
 
   return (
-    <div data-wide className="flex flex-1 flex-col gap-8 p-6">
+    <div className="flex flex-1 flex-col gap-8 p-6">
       {isLogin && (
         <section aria-label="친구" className="flex gap-4 overflow-x-auto">
           <FriendCircle label="친구 추가">
