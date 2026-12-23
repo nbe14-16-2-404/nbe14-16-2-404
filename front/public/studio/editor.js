@@ -317,7 +317,10 @@ function renderSecrets(secrets) {
     li.innerHTML = `<code></code> <span class="small"></span> <button class="btn small" type="button">삭제</button>`;
     li.querySelector("code").textContent = name;
     const state = li.querySelector("span");
-    state.textContent = usable ? "설정됨" : "값을 다시 저장해 주세요";
+    // 서버에 암호화 키가 없을 때도 usable이 false다. 그때는 다시 저장해도 막히므로 단정하지 않는다
+    state.textContent = usable
+      ? "설정됨"
+      : "사용할 수 없음: 값을 다시 저장해 보세요";
     state.classList.add(usable ? "muted" : "error");
     li.querySelector("button").onclick = async () => {
       if (!confirm(`비밀키 ${name} 을(를) 삭제할까요?`)) return;

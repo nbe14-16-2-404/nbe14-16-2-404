@@ -518,7 +518,7 @@ export interface paths {
         };
         /**
          * 비밀키 이름 목록
-         * @description usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 값을 다시 등록해야 한다. 주인이 아니면 403-3
+         * @description usable이 false면 서버가 값을 풀 수 없어 쓰이지 않는다. 암호화 키가 바뀌었으면 값을 다시 등록해야 하고, 서버에 키가 없으면 키부터 설정해야 한다. 주인이 아니면 403-3
          */
         get: operations["getSecrets"];
         put?: never;
