@@ -3,7 +3,13 @@ import { call } from "@/domain/studio/api";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
+import type { PurchaseOffer } from "./messages";
+
 type WsTicketDto = components["schemas"]["WsTicketDto"];
+type WsTicketReqBody = components["schemas"]["WsTicketReqBody"];
+export type PrivateRoomDto = components["schemas"]["PrivateRoomDto"];
+
+type PurchaseDto = components["schemas"]["PurchaseDto"];
 
 export const playUrl = (gameId: number) => `/play/${gameId}`;
 
@@ -17,23 +23,46 @@ export function issuePlayTicket(
   roomId: string | null = null,
   roomCode: string | null = null,
 ) {
-  // 생성된 타입(schema.d.ts)에 아직 roomId·roomCode가 없어서 직접 넓혀 둔다
-  const body = {
+  // 생성된 타입은 모든 필드를 필수로 만들지만(--properties-required-by-default), 서버는 roomId·roomCode 없이도 받는다.
+  const body: Partial<WsTicketReqBody> = {
     gameAppId,
     draft,
     ...(roomId ? { roomId } : {}),
     ...(roomCode ? { roomCode } : {}),
-  } as {
-    gameAppId: number;
-    draft: boolean;
   };
 
-  return call<WsTicketDto>(() => client.POST("/api/v1/ws-tickets", { body }));
+  return call<WsTicketDto>(() =>
+    client.POST("/api/v1/ws-tickets", { body: body as WsTicketReqBody }),
+  );
 }
 
 // 같이 하기: 친구가 있는 방으로 들어가는 플레이 화면 주소
 export const playWithFriendUrl = (gameId: number, roomId: string) =>
   `/play/${gameId}?room=${encodeURIComponent(roomId)}`;
+
+// POST /api/v1/purchases — 게임 안 상품을 산다. 같은 키로 다시 보내면 한 번만 처리한다.
+// 잔액이 부족하면 400-8, 자기 게임의 상품이면 403-6, 이미 가진 상품이면 409-10.
+export function purchaseProduct(
+  { buyerId, productId }: PurchaseOffer,
+  idempotencyKey: string,
+) {
+  return call<PurchaseDto>(async () => {
+    // 플레이 중에 다른 탭에서 계정을 바꿨으면 그 계정의 코인으로 사게 되므로 막는다.
+    const me = await client.GET("/api/v1/members/me");
+    if (!me.data) return { error: me.error };
+    if (me.data.id !== buyerId)
+      return {
+        error: {
+          msg: "플레이 중인 계정과 로그인한 계정이 달라요. 게임에 다시 들어와 주세요.",
+        },
+      };
+
+    return client.POST("/api/v1/purchases", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body: { productId },
+    });
+  });
+}
 
 // 수업용 비공개 방: 방 코드로 들어가는 플레이 화면 주소. 선생님이 이 링크나 코드를 학생들에게 나눠 준다.
 export const playPrivateRoomUrl = (gameId: number, roomCode: string) =>
@@ -44,19 +73,13 @@ export const ROOM_CODE_LENGTH = 6;
 export const normalizeRoomCode = (raw: string) =>
   raw.replace(/\s+/g, "").toUpperCase();
 
-export type PrivateRoomDto = { roomId: string; roomCode: string };
-
 // POST /api/v1/game-apps/{gameAppId}/rooms — 수업용 비공개 방 만들기. 로그인한 회원이면 누구나 만들 수 있다.
 // 발행된 공개 게임이 아니면 404-1. 같은 게임에 이미 만든 방이 열려 있으면 그 방과 코드를 다시 준다.
 export function createPrivateRoom(gameAppId: number) {
-  // 생성된 타입(schema.d.ts)에 아직 이 경로가 없어서 타입 검사를 건너뛴다
   return call<PrivateRoomDto>(() =>
-    client.POST(
-      "/api/v1/game-apps/{gameAppId}/rooms" as never,
-      {
-        params: { path: { gameAppId } },
-      } as never,
-    ),
+    client.POST("/api/v1/game-apps/{gameAppId}/rooms", {
+      params: { path: { gameAppId } },
+    }),
   );
 }
 

@@ -17,6 +17,7 @@ import {
   ScriptConsole,
   Toast,
 } from "@/domain/play/components/PlayHud";
+import { PurchaseDialog } from "@/domain/play/components/PurchaseDialog";
 import { hudReducer, initialHud } from "@/domain/play/hudState";
 import type { PlaySession } from "@/domain/play/playSession";
 import { Reconnector, isTemporary, withTimeout } from "@/domain/play/reconnect";
@@ -157,6 +158,11 @@ export default function PlayPage() {
     };
   }, [gameId, draft, roomId, roomCode, attempt]);
 
+  const closePurchase = () => {
+    dispatch({ t: "closePurchase" });
+    sessionRef.current?.sendPurchaseClosed();
+  };
+
   return (
     // 게임은 화면 전체를 쓴다. 공통 머리말과 좁은 폭(ClientLayout)을 덮는다.
     <div className="fixed inset-0 z-50 overflow-hidden bg-slate-700">
@@ -240,6 +246,17 @@ export default function PlayPage() {
                 : "W A S D 이동 · Space 점프 · 드래그 카메라 회전 · 휠 줌 · Enter 채팅"}
             </p>
           </div>
+
+          {hud.purchase && (
+            <PurchaseDialog
+              offer={hud.purchase}
+              onBought={() => {
+                dispatch({ t: "msg", text: `${hud.purchase?.name} 구매 완료` });
+                closePurchase();
+              }}
+              onClose={closePurchase}
+            />
+          )}
 
           {draft && hud.isConsoleOpen && (
             <div className="absolute right-3 bottom-3">

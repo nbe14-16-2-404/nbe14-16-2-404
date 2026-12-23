@@ -60,6 +60,8 @@ type Handlers = {
 
 export type PlaySession = {
   sendChat: (text: string) => void;
+  /** 구매 확인 창을 닫았다고 알린다. 알리지 않으면 서버가 창을 다시 띄워 주지 않는다 */
+  sendPurchaseClosed: () => void;
   stop: () => void;
 };
 
@@ -212,8 +214,11 @@ export function startPlaySession(
   window.addEventListener(
     "keydown",
     (e) => {
-      // 채팅 입력 중이거나 버튼을 고른 상태면 캐릭터를 움직이지 않는다.
-      if (e.target instanceof Element && e.target.closest("input, button, a"))
+      // 채팅 입력 중이거나 버튼을 고른 상태, 구매 확인 창이 떠 있는 상태면 캐릭터를 움직이지 않는다.
+      if (
+        e.target instanceof Element &&
+        e.target.closest("input, button, a, dialog")
+      )
         return;
       // Cmd+A 같은 단축키는 keyup이 오지 않기도 해서, 받으면 계속 걸어간다.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -339,5 +344,9 @@ export function startPlaySession(
     view.persp.lookAt(x, y + 2, z);
   }
 
-  return { sendChat: (text) => send({ t: "chat", text }), stop };
+  return {
+    sendChat: (text) => send({ t: "chat", text }),
+    sendPurchaseClosed: () => send({ t: "purchaseClosed" }),
+    stop,
+  };
 }

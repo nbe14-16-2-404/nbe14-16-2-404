@@ -265,7 +265,7 @@ korean.allowedFirstChars('력')     // ['력', '역']
 korean.chosung('사과')             // 'ㅅㄱ'
 const { ok, reason } = await player.saveToVocabulary('사과')  // 게스트면 ok = false
 
-market.hasProduct('상품코드')       // 등록한 상품인지
+market.hasProduct('상품코드')       // 등록한 상품인지 (새 상품은 다시 발행하면 바로 보임)
 market.prompt(player, '상품코드')  // 구매 확인 창 띄우기
 players.onPurchase((player, code) => { })
 player.owns('상품코드')            // 예전에 산 것도 true
@@ -275,6 +275,7 @@ const shop = require('shop')       // 모듈 shop.js 가 return 한 값. 처음 
 broadcast('모두에게')
 after(초, fn)   every(초, fn)   // 취소 함수 반환
 datastore.get(key) / datastore.set(key, 값)
+datastore.remove(key)  // 저장한 값 지우기
 print(...)  // 테스트 플레이 콘솔에 출력
 
 // 제한 (넘으면 오류가 나거나 스크립트가 멈춤)
