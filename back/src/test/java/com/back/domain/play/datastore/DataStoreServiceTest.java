@@ -256,7 +256,7 @@ class DataStoreServiceTest {
         List<Runnable> tasks = new ArrayList<>();
         boolean[] down = {true};
         DataStore[] opened = new DataStore[1];
-        DataStore store = opened[0] = new DataStore(Map.of(), batch -> {
+        DataStore store = opened[0] = new DataStore(Map.of("coins", "1"), batch -> {
             if (!down[0]) return;
             assertThat(opened[0].set("쓰는 중에", "1")).contains("밀려"); // 실패하면 돌아올 것까지 센다
             throw new IllegalStateException("DB 끊김");
@@ -267,6 +267,7 @@ class DataStoreServiceTest {
         }
         assertThatThrownBy(() -> tasks.removeFirst().run()).hasMessage("DB 끊김");
         assertThat(store.set("하나 더", "1")).contains("밀려");
+        assertThat(store.set("coins", "2")).isNull(); // 이미 있는 키의 값은 고칠 수 있다
 
         down[0] = false;
         tasks.removeFirst().run(); // 거절하면서 다시 예약한 저장

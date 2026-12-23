@@ -47,8 +47,10 @@ public final class DataStore {
     public synchronized String set(String key, String json) {
         if (key.isEmpty() || key.length() > MAX_KEY_CHARS) return "키는 1~" + MAX_KEY_CHARS + "자여야 합니다";
         if (json.length() > MAX_VALUE_CHARS) return "값이 너무 큽니다 (최대 " + MAX_VALUE_CHARS + "자)";
-        if (!values.containsKey(key) && values.size() >= MAX_KEYS) return "저장소 키 개수 한도(" + MAX_KEYS + ")를 넘었습니다";
-        if (!dirty.containsKey(key) && dirty.size() + writing >= MAX_UNSAVED) {
+        boolean isNew = !values.containsKey(key);
+        if (isNew && values.size() >= MAX_KEYS) return "저장소 키 개수 한도(" + MAX_KEYS + ")를 넘었습니다";
+        // 이미 있는 키는 MAX_KEYS개뿐이라, 값을 고치게 두어도 밀린 변경이 끝없이 늘지 않는다
+        if (isNew && !dirty.containsKey(key) && dirty.size() + writing >= MAX_UNSAVED) {
             scheduleFlush(); // 앞의 저장이 실패했으면 다시 시도할 계기가 여기뿐일 수 있다
             return "저장이 밀려 있습니다. 잠시 뒤에 다시 저장해 주세요";
         }
