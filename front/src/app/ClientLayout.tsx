@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
+
+import SideMenu, { SideMenuItems } from "./SideMenu";
 
 const loginLink = (
   <Link
@@ -38,6 +40,19 @@ function GuestHeaderAction() {
   );
 }
 
+// 넓게 쓰는 화면(로비)의 주소
+const WIDE_PATHS = ["/"];
+
+// 지금 주소가 넓게 쓰는 화면이면 바로 뒤의 <main>(peer-data-[wide])의 폭 제한을 푸는 표시.
+// 화면 안의 요소로 판단하면 안 된다. cacheComponents 설정에서는 링크로 떠난 화면이 지워지지 않고
+// 숨겨진 채 <main> 안에 남아서, 로비를 한 번 거치면 다른 화면에서도 폭 제한이 풀린다.
+// usePathname을 쓰므로 Suspense 안에 둔다. (GuestHeaderAction의 설명 참고)
+function WideMarker() {
+  const isWide = WIDE_PATHS.includes(usePathname());
+
+  return <span hidden className="peer" data-wide={isWide ? "" : undefined} />;
+}
+
 export default function ClientLayout({
   children,
 }: Readonly<{
@@ -50,16 +65,40 @@ export default function ClientLayout({
     logout: _logout,
   } = useAuthContext();
   const router = useRouter();
+  // 왼쪽 메뉴를 펼칠지. 버튼을 누르기 전(null)에는 넓은 화면에서만 펼친다.
+  const [isMenuOpen, setIsMenuOpen] = useState<boolean | null>(null);
+
+  const menuVisibility =
+    isMenuOpen === null ? "hidden md:flex" : isMenuOpen ? "flex" : "hidden";
+
+  // 버튼을 처음 누를 때는 지금 보이는 상태(넓은 화면이면 펼침)의 반대로 바꾼다.
+  const toggleMenu = () => {
+    setIsMenuOpen(
+      (isOpen) => !(isOpen ?? window.matchMedia("(min-width: 768px)").matches),
+    );
+  };
+
+  // 좁은 화면에서는 메뉴가 본문 옆자리를 차지하므로, 메뉴로 다른 화면에 가면 다시 접는다.
+  const closeMenuOnNarrowScreen = () => {
+    if (!window.matchMedia("(min-width: 768px)").matches) setIsMenuOpen(null);
+  };
 
   const logout = () => {
     _logout(() => router.replace("/"));
   };
 
   return (
-    // 모바일 화면 폭을 기준으로 만든 화면이라, 넓은 화면에서도 가운데에 같은 폭으로 보여 준다.
-    <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
-      <header className="flex items-center justify-between border-b border-dashed border-gray-300 p-4">
-        <Link href="/" className="text-lg font-bold">
+    <div className="flex flex-1 flex-col">
+      <header className="flex items-center gap-3 border-b border-gray-300 px-4 py-3">
+        <button
+          type="button"
+          onClick={toggleMenu}
+          aria-label="메뉴 열기·닫기"
+          className="rounded px-2 py-1 hover:bg-gray-100"
+        >
+          ☰
+        </button>
+        <Link href="/" className="mr-auto text-lg font-bold">
           어의없네
         </Link>
         {/* 로그인 확인 전에는 버튼을 숨긴다. 로그인한 사용자에게 "로그인" 버튼이 깜빡이지 않게 하되, 자리는 지켜서 머리말 높이가 변하지 않게 한다. */}
@@ -92,12 +131,38 @@ export default function ClientLayout({
           </div>
         )}
       </header>
-      <main className="flex flex-1 flex-col">{children}</main>
-      <footer className="p-4 text-center text-xs text-gray-400">
-        <Link href="/privacy" className="hover:underline">
-          개인정보처리방침
-        </Link>
-      </footer>
+      <div className="flex flex-1">
+        <nav
+          aria-label="메뉴"
+          className={`${menuVisibility} w-36 shrink-0 flex-col gap-1 border-r border-gray-300 p-2`}
+        >
+          <Suspense
+            fallback={
+              <SideMenuItems
+                pathname={null}
+                onNavigate={closeMenuOnNarrowScreen}
+              />
+            }
+          >
+            <SideMenu onNavigate={closeMenuOnNarrowScreen} />
+          </Suspense>
+        </nav>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* 대부분의 화면은 모바일 폭을 기준으로 만들어서 가운데에 좁게 둔다.
+              넓게 쓰는 화면(WIDE_PATHS)에서만 폭 제한이 풀린다. */}
+          <Suspense fallback={null}>
+            <WideMarker />
+          </Suspense>
+          <main className="mx-auto flex w-full max-w-md flex-1 flex-col peer-data-[wide]:max-w-none">
+            {children}
+          </main>
+          <footer className="p-4 text-center text-xs text-gray-400">
+            <Link href="/privacy" className="hover:underline">
+              개인정보처리방침
+            </Link>
+          </footer>
+        </div>
+      </div>
     </div>
   );
 }

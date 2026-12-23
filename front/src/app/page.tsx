@@ -1,111 +1,175 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
+import { useEffect, useState } from "react";
+
+import { getFriends } from "@/domain/friend/api";
+import type { FriendDto } from "@/domain/friend/types";
+import { type GameAppDto, getPublicGames } from "@/domain/gameApp/api";
+import GameCard from "@/domain/gameApp/components/GameCard";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
-const FEATURES = [
-  "기다림 없이 봇과 1:1",
-  "표준국어대사전으로 검증",
-  "마음에 드는 단어는 단어장에 저장",
-];
+// 로비에 보여 줄 수. 더 보려면 각각 게임 목록(/game-apps), 친구 화면(/friends)으로 간다.
+const GAME_COUNT = 12;
+const FRIEND_COUNT = 12;
 
-// 하단 메뉴. memberOnly 메뉴는 게스트에게 자물쇠를 보여 주고, 누르면 로그인 화면으로 안내한다.
-const MENUS = [
-  { href: "/games", label: "게임", memberOnly: false },
-  { href: "/game-apps", label: "둘러보기", memberOnly: false },
-  { href: "/vocabularies", label: "단어장", memberOnly: true },
-  { href: "/rankings", label: "랭킹", memberOnly: true },
-  { href: "/friends", label: "친구", memberOnly: true },
-  { href: "/studio", label: "만들기", memberOnly: true },
-];
+const SECTION_TITLE_CLASS = "text-lg font-bold";
 
-// 메인 화면(①)
+// 메인 화면(로비). 들어오자마자 플레이할 게임을 고를 수 있게 게임 카드를 보여 준다.
+// 넓게 쓰는 화면이라 공통 틀(ClientLayout)의 WIDE_PATHS에 주소가 들어 있다.
 export default function Page() {
-  const router = useRouter();
-  const { isLogin, isAdmin, loginMember } = useAuthContext();
+  const { isLogin } = useAuthContext();
 
-  const guideLogin = () => {
-    alert("회원만 이용할 수 있어요. 로그인 화면으로 이동할게요.");
-    router.push("/members/login");
-  };
+  const [games, setGames] = useState<GameAppDto[] | null>(null);
+  const [gamesErrorMsg, setGamesErrorMsg] = useState("");
+  // "다시 시도"를 누를 때마다 올려서 게임 목록을 다시 불러온다.
+  const [retryCount, setRetryCount] = useState(0);
+
+  const [friends, setFriends] = useState<FriendDto[]>([]);
+
+  useEffect(() => {
+    let ignore = false;
+
+    getPublicGames(1, GAME_COUNT).then((res) => {
+      if (ignore) return;
+
+      if (res.ok) setGames(res.data.content);
+      setGamesErrorMsg(res.ok ? "" : res.msg);
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, [retryCount]);
+
+  useEffect(() => {
+    if (!isLogin) return;
+
+    let ignore = false;
+
+    // 친구 줄은 곁들이는 정보라, 불러오지 못하면 오류를 띄우지 않고 "친구 추가"만 보여 준다.
+    getFriends(1, FRIEND_COUNT).then((res) => {
+      if (ignore) return;
+
+      setFriends(res.data?.content ?? []);
+    });
+
+    return () => {
+      ignore = true;
+      // 로그아웃하면 비운다. 이 화면은 떠나도 상태가 남아서, 비우지 않으면 다른 계정으로
+      // 로그인했을 때 새 목록이 오기 전까지 이전 계정의 친구가 보인다.
+      setFriends([]);
+    };
+  }, [isLogin]);
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
-      <div className="flex h-36 items-center justify-center rounded-lg bg-gray-200 text-gray-500">
-        로고 / 일러스트
-      </div>
-
-      <div className="text-center">
-        <p className="font-bold">&quot;어의없게 지지 마세요&quot;</p>
-        <p className="text-sm text-gray-500">
-          봇과 끝말잇기하며 모르는 단어를 단어장에 모아요
-        </p>
-      </div>
-
-      {isLogin ? (
-        <>
-          <p className="text-center text-sm">
-            {loginMember.name}님, 한 판 어때요?
-          </p>
-          <Link
-            href="/games"
-            className="rounded bg-gray-700 p-3 text-center text-white hover:bg-gray-800"
-          >
-            대전 시작
-          </Link>
-        </>
-      ) : (
-        <>
-          <Link
-            href="/games"
-            className="rounded bg-gray-700 p-3 text-center text-white hover:bg-gray-800"
-          >
-            게스트로 바로 시작
-          </Link>
-          <Link
-            href="/members/login"
-            className="rounded border border-gray-700 p-3 text-center hover:bg-gray-100"
-          >
-            로그인하고 시작
-          </Link>
-        </>
+    <div className="flex flex-1 flex-col gap-8 p-6">
+      {isLogin && (
+        <section aria-label="친구" className="flex gap-4 overflow-x-auto">
+          <FriendCircle label="친구 추가">
+            <span className="text-2xl text-gray-500">+</span>
+          </FriendCircle>
+          {friends.map((friend) => (
+            <FriendCircle
+              key={friend.friendshipId}
+              label={friend.nickname}
+              // 친구가 방에 들어가 있으면 플레이 중인 게임 제목
+              description={friend.playingGame?.gameTitle}
+            >
+              <img
+                src={friend.profileImgUrl}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </FriendCircle>
+          ))}
+        </section>
       )}
 
-      <ul className="rounded-lg border border-gray-300 p-3 text-sm text-gray-500">
-        {FEATURES.map((feature) => (
-          <li key={feature}>✔ {feature}</li>
-        ))}
-      </ul>
-
-      <nav className="mt-auto flex justify-around pt-4 text-sm text-gray-500">
-        {MENUS.map(({ href, label, memberOnly }) =>
-          memberOnly && !isLogin ? (
-            <button
-              key={href}
-              onClick={guideLogin}
-              className="rounded p-2 hover:bg-gray-100"
-              aria-label={`${label} (회원 전용)`}
-            >
-              {label} 🔒
-            </button>
-          ) : (
-            <Link
-              key={href}
-              href={href}
-              className="rounded p-2 hover:bg-gray-100"
-            >
-              {label}
-            </Link>
-          ),
-        )}
-        {isAdmin && (
-          <Link href="/adm/games" className="rounded p-2 hover:bg-gray-100">
-            게임 관리
+      <section className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between">
+          <h2 className={SECTION_TITLE_CLASS}>새로 나온 게임</h2>
+          <Link href="/game-apps" className="text-sm text-gray-500 underline">
+            전체 보기
           </Link>
+        </div>
+
+        {gamesErrorMsg && (
+          <div className="flex items-center gap-2">
+            <p className="text-red-600">{gamesErrorMsg}</p>
+            <button
+              type="button"
+              onClick={() => setRetryCount((count) => count + 1)}
+              className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-gray-100"
+            >
+              다시 시도
+            </button>
+          </div>
         )}
-      </nav>
+
+        {!games && !gamesErrorMsg && (
+          <p className="text-gray-500">불러오는 중</p>
+        )}
+
+        {games && games.length === 0 && (
+          <p className="py-10 text-center text-gray-500">
+            아직 공개된 게임이 없어요.
+          </p>
+        )}
+
+        {games && games.length > 0 && (
+          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            {games.map((game) => (
+              <li key={game.id} className="min-w-0">
+                <GameCard game={game} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className={SECTION_TITLE_CLASS}>주목할 게임</h2>
+        <Link
+          href="/games"
+          className="flex flex-col gap-1 rounded-lg border border-gray-300 bg-gray-100 p-6 hover:border-gray-700"
+        >
+          <span className="font-bold">봇과 끝말잇기</span>
+          <span className="text-sm text-gray-500">
+            기다림 없이 봇과 1:1. 표준국어대사전으로 검증하고, 마음에 드는
+            단어는 단어장에 저장해요.
+          </span>
+        </Link>
+      </section>
     </div>
+  );
+}
+
+// 친구 줄의 동그라미 하나. 누르면 친구 화면으로 간다.
+function FriendCircle({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href="/friends"
+      className="flex w-16 shrink-0 flex-col items-center gap-1 text-center"
+    >
+      <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border border-gray-300 bg-gray-100">
+        {children}
+      </span>
+      <span className="w-full truncate text-xs">{label}</span>
+      {description && (
+        <span className="w-full truncate text-xs text-gray-500">
+          {description}
+        </span>
+      )}
+    </Link>
   );
 }

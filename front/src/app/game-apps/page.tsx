@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import {
   type GameAppPage,
   formatPublishedAt,
-  gameAppUrl,
+  gameAppUrlFromList,
   getPublicGames,
 } from "@/domain/gameApp/api";
 import Pagination from "@/domain/vocabulary/components/Pagination";
@@ -75,7 +75,7 @@ export default function Page() {
           {games.content.map((game) => (
             <li key={game.id}>
               <Link
-                href={gameAppUrl(game.id)}
+                href={gameAppUrlFromList(game.id)}
                 className="flex flex-col gap-1 p-3 hover:bg-gray-100"
               >
                 <div className="flex items-baseline gap-2">

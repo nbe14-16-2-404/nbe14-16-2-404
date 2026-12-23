@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 
 import { useEffect, useState } from "react";
 
 import {
+  FROM_LIST,
   type GameAppDto,
   formatPublishedAt,
   getPublicGame,
@@ -24,6 +25,8 @@ const NOT_FOUND_MSG = "게임을 찾을 수 없어요.";
 // 공개 게임 상세. 게임 설명을 보고 플레이 화면으로 들어간다. 로그인 없이 볼 수 있다.
 export default function GameAppPage() {
   const gameId = toGameId(useParams().id);
+  // 게임 목록에서 들어왔으면 목록으로, 그 밖에는(로비, 주소로 바로 들어옴) 홈으로 돌아간다.
+  const isFromList = useSearchParams().get("from") === FROM_LIST;
   const [game, setGame] = useState<GameAppDto | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -54,8 +57,11 @@ export default function GameAppPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
-      <Link href="/game-apps" className="text-sm text-gray-500 underline">
-        ← 게임 목록
+      <Link
+        href={isFromList ? "/game-apps" : "/"}
+        className="text-sm text-gray-500 underline"
+      >
+        {isFromList ? "← 게임 목록" : "← 홈"}
       </Link>
 
       {shownErrorMsg && <p className="text-red-600">{shownErrorMsg}</p>}
