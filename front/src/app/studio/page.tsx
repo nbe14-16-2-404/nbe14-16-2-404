@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState } from "react";
 
+import { playUrl } from "@/domain/play/api";
 import {
   type GameAppDto,
   type GameAppPage,
@@ -166,6 +169,14 @@ export default withLogin(function Page() {
                   {game.dimension.toUpperCase()} · {statusLabel(game)}
                 </p>
               </div>
+              {game.publishedVersion > 0 && game.status !== "HIDDEN" && (
+                <Link
+                  href={playUrl(game.id)}
+                  className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
+                >
+                  플레이
+                </Link>
+              )}
               <a
                 href={editorUrl(game.id)}
                 className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"

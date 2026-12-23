@@ -385,9 +385,9 @@ class PlaySocketTest {
         long id = gameAppService.create(owner, "메모리 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
-        Client a = join(id, "하준");
+        Client a = join(id, true, owner, "하준"); // 스크립트 오류는 테스트 플레이 방에만 온다
         a.next("init");
-        Client b = join(id, "민재");
+        Client b = join(id, true, owner, "민재");
         b.next("init");
 
         a.chat("하나");
@@ -403,7 +403,8 @@ class PlaySocketTest {
         }
         waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").equals("셋")));
         assertThat(a.messages).noneMatch(m -> m.path("t").asString().equals("msg"));
-        assertThat(roomManager.playerCount(id)).isEqualTo(2);
+        assertThat(a.closeStatus).isNotDone();
+        assertThat(b.closeStatus).isNotDone();
     }
 
     @Test
@@ -417,7 +418,7 @@ class PlaySocketTest {
         long id = gameAppService.create(owner, "시간 방", "", place).getId();
         createdGameIds.add(id);
         gameAppService.publish(owner, id);
-        Client a = join(id, "하준");
+        Client a = join(id, true, owner, "하준"); // 스크립트 오류는 테스트 플레이 방에만 온다
 
         JsonNode stats = a.next("stats").path("rows").get(0).path("stats");
         assertThat(stats.path("긴값").asString()).isEqualTo("가".repeat(50));
@@ -875,6 +876,69 @@ class PlaySocketTest {
         assertThat(a.closeStatus).isNotDone();
         join(gameId, true, owner, "하준").next("init");
         assertThat(join(gameId, "서연").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("테스트 플레이 방에서는 스크립트가 시작할 때 남긴 print와 오류를 첫 사람이 들어온 뒤에 받는다")
+    void t38() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "print('시작'); players.onChat((p) => { print('채팅'); p.message('끝'); }); 없는함수();";
+        long id = gameAppService.create(owner, "시작 오류", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        Client a = join(id, true, owner, "하준");
+        a.next("init");
+        assertThat(a.next("log").path("text").asString()).isEqualTo("시작");
+        JsonNode error = a.next("log");
+        assertThat(error.path("level").asString()).isEqualTo("error");
+        assertThat(error.path("text").asString()).contains("없는함수");
+
+        // 나중에 들어온 사람에게 또 보내지 않는다
+        Client b = join(id, true, owner, "민재");
+        assertThat(typesBefore("chat", b)).doesNotContain("log");
+        assertThat(b.next("log").path("text").asString()).isEqualTo("채팅");
+
+        // 공개 방에는 시작할 때 것도, 플레이하는 중의 것도 보내지 않는다. 만든 사람만 봐야 한다
+        Client live = join(id, "서연");
+        assertThat(typesBefore("msg", live)).doesNotContain("log");
+    }
+
+    @Test
+    @DisplayName("print를 아주 많이 해도 그 뒤에 난 오류는 콘솔에 온다")
+    void t39() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onChat(() => { for (let i = 0; i < 30; i++) print('채팅' + i); 없는함수(); });
+                for (let i = 0; i < 60; i++) print('시작' + i);
+                없는함수();
+                """;
+        long id = gameAppService.create(owner, "로그 많은 방", "", place).getId();
+        createdGameIds.add(id);
+
+        Client a = join(id, true, owner, "하준");
+        for (int i = 0; i < Room.MAX_EARLY_LOGS; i++) {
+            assertThat(a.next("log").path("text").asString()).isEqualTo("시작" + i);
+        }
+        assertThat(a.next("log").path("level").asString()).isEqualTo("error");
+
+        a.chat("안녕");
+        for (int i = 0; i < Room.MAX_LOGS_PER_SEC; i++) {
+            assertThat(a.next("log").path("text").asString()).isEqualTo("채팅" + i);
+        }
+        assertThat(a.next("log").path("level").asString()).isEqualTo("error");
+    }
+
+    /** 채팅을 보내고, last 종류의 메시지가 올 때까지 받은 메시지의 종류 */
+    List<String> typesBefore(String last, Client client) throws Exception {
+        client.chat("안녕");
+        List<String> types = new ArrayList<>();
+        while (true) {
+            JsonNode m = client.messages.poll(5, TimeUnit.SECONDS);
+            assertThat(m).as(last + " 메시지가 와야 한다").isNotNull();
+            if (m.path("t").asString().equals(last)) return types;
+            types.add(m.path("t").asString());
+        }
     }
 
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */

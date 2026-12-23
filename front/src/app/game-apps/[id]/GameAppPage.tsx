@@ -11,6 +11,7 @@ import {
   formatPublishedAt,
   getPublicGame,
 } from "@/domain/gameApp/api";
+import { playUrl } from "@/domain/play/api";
 
 // 주소의 게임 번호. 숫자가 아니면(예: /game-apps/abc) null
 const toGameId = (raw: string | string[] | undefined) => {
@@ -93,14 +94,12 @@ export default function GameAppPage() {
             {game.description || "설명이 없어요."}
           </p>
 
-          {/* 플레이 화면이 아직 없어 누를 수 없게 둔다. 화면이 생기면 그 주소로 가는 링크로 바꾼다. */}
-          <button
-            type="button"
-            disabled
-            className="rounded bg-gray-300 p-3 text-center text-gray-500"
+          <Link
+            href={playUrl(game.id)}
+            className="rounded bg-gray-700 p-3 text-center text-white hover:bg-gray-800"
           >
-            플레이 (준비 중)
-          </button>
+            플레이
+          </Link>
         </>
       )}
     </div>

@@ -62,6 +62,9 @@ public class Room implements HostApi.Target {
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_LOGS_PER_SEC = 20;
+    static final int MAX_EARLY_LOGS = 50;
+    /** print 가 위의 한도를 다 채워도 오류는 보이게, 오류만 더 쓸 수 있는 자리 */
+    static final int EXTRA_ERROR_LOGS = 10;
     static final int MAX_PENDING_FETCHES = 10;
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
@@ -108,6 +111,8 @@ public class Room implements HostApi.Target {
     private int partSeq;
     private long logWindowStart;
     private int logsInWindow;
+    /** 테스트 플레이 방에서, 첫 사람이 들어오기 전에 스크립트가 남긴 로그. 스크립트가 먼저 실행되므로, 모아 두지 않으면 시작할 때 난 오류를 만드는 사람이 못 본다 */
+    private final List<ObjectNode> earlyLogs = new ArrayList<>();
 
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
     int pendingJoins;
@@ -196,6 +201,8 @@ public class Room implements HostApi.Target {
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
+        earlyLogs.forEach(log -> send(p, log));
+        earlyLogs.clear();
 
         ObjectNode joined = mapper.createObjectNode();
         joined.put("t", "join");
@@ -476,16 +483,28 @@ public class Room implements HostApi.Target {
         return store.set(key, valueJson); // DB 저장은 DataStore 가 다른 스레드에서 한다
     }
 
-    /** 스크립트의 print / 오류. 데모에서는 방 안 모든 사람의 콘솔 패널에 보여준다 (원래는 제작자에게만). */
+    /** 스크립트의 print / 오류. 만드는 사람이 보는 것이라 테스트 플레이 방에만 보낸다. 공개 방에 보내면 다른 플레이어가 브라우저에서 볼 수 있다. */
     @Override
     public void log(String level, String text) {
+        if (!draft) return;
+        int extra = "error".equals(level) ? EXTRA_ERROR_LOGS : 0;
+        if (players.isEmpty()) {
+            // 시작 스크립트는 1초 안에 끝나므로 초당 제한을 걸지 않고 전체 개수만 제한한다
+            if (earlyLogs.size() < MAX_EARLY_LOGS + extra) earlyLogs.add(logJson(level, text));
+            return;
+        }
         long t = now();
         if (t - logWindowStart > 1000) {
             logWindowStart = t;
             logsInWindow = 0;
         }
-        if (++logsInWindow > MAX_LOGS_PER_SEC) return;
-        broadcast(mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500)));
+        if (logsInWindow >= MAX_LOGS_PER_SEC + extra) return;
+        logsInWindow++;
+        broadcast(logJson(level, text));
+    }
+
+    private ObjectNode logJson(String level, String text) {
+        return mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500));
     }
 
     @Override
