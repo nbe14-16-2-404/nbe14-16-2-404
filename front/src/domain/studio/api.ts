@@ -70,7 +70,7 @@ export function createGame(title: string, startFrom: StartFrom) {
   );
 }
 
-// DELETE /api/v1/game-apps/{id}. 발행 전 게임만. 발행했거나 상품이 있거나 테스트 플레이 중이면 409-7.
+// DELETE /api/v1/game-apps/{id}. 발행 전 게임만. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-7.
 export function deleteGame(id: number) {
   return call<null>(() =>
     client.DELETE("/api/v1/game-apps/{id}", { params: { path: { id } } }),

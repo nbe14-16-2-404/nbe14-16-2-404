@@ -60,6 +60,12 @@ export default withLogin(function Page() {
     getMyGames(page, PAGE_SIZE).then((res) => {
       if (ignore) return;
 
+      // 마지막 쪽의 게임을 모두 지우면 그 쪽이 없어진다. 남은 마지막 쪽으로 옮긴다.
+      if (res.ok && page > 1 && res.data.content.length === 0) {
+        setPage(Math.max(1, res.data.pageable.totalPages));
+        return;
+      }
+
       setGames(res.ok ? res.data : null);
       setErrorMsg(res.ok ? "" : res.msg);
     });
@@ -118,8 +124,7 @@ export default withLogin(function Page() {
     if (!res.ok) alert(res.msg);
 
     // 실패했어도 다른 탭에서 발행했거나 지웠을 수 있으므로 목록을 다시 읽는다.
-    if (res.ok && games?.content.length === 1 && page > 1) setPage(page - 1);
-    else setReloadCount((count) => count + 1);
+    setReloadCount((count) => count + 1);
   };
 
   return (

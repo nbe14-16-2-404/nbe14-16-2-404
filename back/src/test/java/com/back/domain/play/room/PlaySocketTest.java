@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.concurrent.BlockingQueue;
@@ -57,6 +58,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -1037,6 +1039,22 @@ class PlaySocketTest {
         assertThat(join(id, true, owner, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
         assertThat(roomManager.roomCount()).isZero();
         assertThat(dataStoreService.isOpen(id)).isFalse();
+    }
+
+    @Test
+    @DisplayName("게임을 지우는 도중에 온 발행 요청은 기다렸다가, 지워진 뒤 없는 게임으로 끝난다")
+    void t44() {
+        long id = createGame(false);
+
+        CompletableFuture<Void> publish = new TransactionTemplate(transactionManager).execute(status -> {
+            gameAppService.delete(owner, id); // 아직 커밋되지 않았다
+            CompletableFuture<Void> request = CompletableFuture.runAsync(() -> gameAppService.publish(owner, id));
+            assertThatThrownBy(() -> request.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+            return request;
+        });
+
+        assertThatThrownBy(() -> publish.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> gameAppService.findDraft(owner, id)).isInstanceOf(NoSuchElementException.class);
     }
 
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
