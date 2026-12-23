@@ -122,7 +122,7 @@ players.onJoin((player) => shop.open(player));
 | 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
 | 4 | `engine.js` | 블록을 그리고 충돌을 계산하는 부분. 플레이 화면도 이 파일을 쓴다 |
 | 5 | `history.js` | 맵 편집 되돌리기·다시 실행의 기록 |
-| 6 | `script-files.js` | `server.js`와 모듈 목록. 추가·이름 바꾸기·삭제·파일 바꾸기 |
+| 6 | `script-files.js`, `script-search.js` | `server.js`와 모듈 목록. 추가·이름 바꾸기·삭제·파일 바꾸기, 모든 파일에서 찾기(Ctrl+Shift+F) |
 | 7 | `script-errors.js` | 공개 게임에서 난 스크립트 오류 목록 |
 | 8 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
 

@@ -210,6 +210,13 @@
         <button id="module-rename" class="btn small" hidden>이름 바꾸기</button>
         <button id="module-delete" class="btn small" hidden>모듈 삭제</button>
         <span id="script-kind" class="script-name"></span>
+        <button
+          id="search-toggle"
+          class="btn small toggle"
+          title="모든 파일에서 찾기 (Ctrl+Shift+F)"
+        >
+          전체 찾기
+        </button>
         <button id="font-down" class="btn small" title="글자 작게">가−</button>
         <button id="font-up" class="btn small" title="글자 크게">가＋</button>
         <button id="help-toggle" class="btn small toggle">API 도움말</button>
@@ -218,6 +225,18 @@
       <div id="script-error"></div>
       <div class="script-body">
         <textarea id="script" spellcheck="false" wrap="off"></textarea>
+        <div id="script-search" class="script-search" hidden>
+          <input
+            id="script-search-text"
+            maxlength="200"
+            placeholder="모든 파일에서 찾기"
+            aria-label="모든 파일에서 찾기"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <div id="script-search-info" class="muted" role="status"></div>
+          <ul id="script-search-list"></ul>
+        </div>
         <div id="cheatsheet" class="cheatsheet" hidden>
           <b>스크립트 API</b>
           <pre>

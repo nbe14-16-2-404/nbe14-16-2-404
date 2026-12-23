@@ -55,7 +55,8 @@ export function renderScriptError(element, message) {
   element.prepend(button, " ");
 }
 
-function openAt(name, line) {
+/** 그 파일의 그 줄을 연다. 오류나 검색 결과가 나온 뒤에 코드가 바뀌어 없으면 알려 준다 */
+export function openAt(name, line) {
   // 모듈 이름은 server 일 수 없어 겹치지 않는다
   const file = files().find((f) => f.name === name);
   if (!file) {
@@ -69,7 +70,7 @@ function openAt(name, line) {
   focusCode();
   if (!found)
     alert(
-      `${name}.js 에 ${line}번째 줄이 없습니다. 오류가 난 뒤에 코드가 바뀌었습니다.`,
+      `${name}.js 에 ${line}번째 줄이 없습니다. 그 사이에 코드가 바뀌었습니다.`,
     );
 }
 

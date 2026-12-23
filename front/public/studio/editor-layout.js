@@ -1,6 +1,7 @@
 // 에디터 화면 배치: 코드·맵 크게 보기, 코드 칸 높이·글자 크기, API 도움말 여닫기.
 // 게임 데이터는 건드리지 않는다. 고른 값은 이 브라우저(localStorage)에만 기억한다.
 import { focusCode, setCodeFontSize } from "./code-editor.js";
+import { mountScriptSearch } from "./script-search.js";
 
 const $ = (id) => document.getElementById(id);
 const body = document.body;
@@ -51,6 +52,9 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape") maximize(null);
 });
 addEventListener("resize", apply);
+mountScriptSearch(() => {
+  if (body.classList.contains("max-view")) maximize(null);
+});
 
 // 코드 칸 위쪽 경계를 끌어 높이를 바꾼다
 const handle = $("script-resize");
