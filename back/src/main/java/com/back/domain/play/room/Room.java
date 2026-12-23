@@ -8,6 +8,7 @@ import com.back.domain.play.script.HostApi;
 import com.back.domain.play.script.ServerScript;
 import java.io.IOException;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
+import com.back.domain.shop.product.entity.Product;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,6 +24,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
@@ -69,6 +71,8 @@ public class Room implements HostApi.Target {
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
+    /** 구매 창을 닫은 뒤 다시 띄울 수 있을 때까지. 닿을 때마다 부르는 스크립트가 구매 창으로 화면을 도배하지 못하게 한다 */
+    static final int PURCHASE_GAP_MS = 3000;
     /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
     static final int SHUTDOWN_GRACE_SECONDS = 3;
     /** 짝이 없는 서로게이트. 짝이 맞는 이모지는 한 글자로 읽혀 걸리지 않는다 */
@@ -87,8 +91,8 @@ public class Room implements HostApi.Target {
     private final HttpGateway gateway;
     private final HttpGateway.Grant grant;
     private final PlayVocabularyService vocabularyService;
-    /** 이 게임에 등록된 상품의 코드. 방을 열 때 읽은 값이라, 그 뒤에 등록한 상품은 다음에 여는 방부터 보인다 */
-    private final Set<String> productCodes;
+    /** 상품 코드 → 이 게임에 등록된 상품. 방을 열 때 읽은 값이라, 그 뒤에 등록한 상품은 다음에 여는 방부터 보인다 */
+    private final Map<String, Product> products;
     private int pendingFetches;
     private int pendingSaves;
     /**
@@ -129,7 +133,7 @@ public class Room implements HostApi.Target {
 
     Room(String key, String title, boolean draft, Place place, Object managerLock, Runnable onClosed,
          ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
-         PlayVocabularyService vocabularyService, Set<String> productCodes) {
+         PlayVocabularyService vocabularyService, List<Product> products) {
         this.key = key;
         this.title = title;
         this.draft = draft;
@@ -142,7 +146,7 @@ public class Room implements HostApi.Target {
         this.gateway = gateway;
         this.grant = grant;
         this.vocabularyService = vocabularyService;
-        this.productCodes = productCodes;
+        this.products = products.stream().collect(Collectors.toUnmodifiableMap(Product::getCode, product -> product));
         for (Part p : place.parts) parts.put(p.id, p.copy());
         this.loop = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "room-" + key);
@@ -172,13 +176,14 @@ public class Room implements HostApi.Target {
         return draft;
     }
 
-    void enqueueJoin(WebSocketSession session, String name, long memberId) {
+    /** @param owned 들어오는 회원이 가진 이 게임 상품의 코드 */
+    void enqueueJoin(WebSocketSession session, String name, long memberId, Set<String> owned) {
         sessions.put(session.getId(), session);
         loop.execute(() -> {
             synchronized (managerLock) {
                 pendingJoins--;
             }
-            join(session, name, memberId);
+            join(session, name, memberId, owned);
         });
     }
 
@@ -195,7 +200,22 @@ public class Room implements HostApi.Target {
         }
     }
 
-    private void join(WebSocketSession raw, String name, long memberId) {
+    /** 회원이 이 게임의 상품을 샀다. 탭을 여러 개 열었으면 모두에 알린다. 이 방에 없는 회원이면 아무 일도 하지 않는다 */
+    void enqueuePurchase(long memberId, String code) {
+        try {
+            loop.execute(() -> {
+                for (PlayerState p : List.copyOf(players.values())) {
+                    if (memberIds.get(p.id) != memberId) continue;
+                    p.owned.add(code);
+                    dispatch("purchase", mapper.createObjectNode().put("playerId", p.id).put("code", code));
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // 그 사이 방이 닫힘. 다시 들어오면 가진 것으로 나온다
+        }
+    }
+
+    private void join(WebSocketSession raw, String name, long memberId, Set<String> owned) {
         if (!raw.isOpen()) {
             // 들어오기 전에 연결이 끊겼으면 잡아 둔 자리를 돌려준다
             synchronized (managerLock) {
@@ -236,7 +256,10 @@ public class Room implements HostApi.Target {
         broadcastExcept(p.id, joined);
 
         statsDirty = true;
-        dispatch("join", mapper.createObjectNode().put("id", p.id).put("name", p.name));
+        p.owned.addAll(owned);
+        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name);
+        owned.forEach(e.putArray("owned")::add);
+        dispatch("join", e);
     }
 
     private void leave(String sessionId) {
@@ -267,6 +290,7 @@ public class Room implements HostApi.Target {
         switch (m.path("t").asString("")) {
             case "pos" -> onPosition(p, m);
             case "chat" -> onChat(p, m.path("text").asString(""));
+            case "purchaseClosed" -> onPurchaseClosed(p);
             default -> {
             }
         }
@@ -309,6 +333,13 @@ public class Room implements HostApi.Target {
         }
         p.pos = np;
         p.yaw = m.path("r").asDouble(0);
+    }
+
+    /** 플레이어가 구매 확인 창을 닫았다. 사고 닫은 것인지는 묻지 않는다. 산 것은 구매 API 쪽에서만 알려 준다 */
+    private void onPurchaseClosed(PlayerState p) {
+        if (!p.purchaseOpen) return;
+        p.purchaseOpen = false;
+        p.nextPurchaseAt = now() + PURCHASE_GAP_MS;
     }
 
     // ------------------------------------------------------------------ 틱
@@ -598,13 +629,22 @@ public class Room implements HostApi.Target {
 
     @Override
     public boolean hasProduct(String code) {
-        return productCodes.contains(code);
+        return products.containsKey(code);
     }
 
-    /** 구매 API(WORD-92)가 아직 없어 확인 창을 띄우지 않고 이유만 알린다. */
+    /** 돌려주는 이유는 스크립트가 플레이어에게 그대로 보여 주는 문구다. */
     @Override
     public String promptPurchase(String playerId, String code) {
-        return "아직 구매할 수 없습니다";
+        PlayerState p = players.get(playerId);
+        Product product = products.get(code);
+        if (p == null || product == null) return "구매할 수 없습니다";
+        if (p.owned.contains(code)) return "이미 가진 상품입니다";
+        if (p.purchaseOpen) return "구매 창이 이미 열려 있습니다";
+        if (now() < p.nextPurchaseAt) return "잠시 뒤에 다시 시도해 주세요";
+        p.purchaseOpen = true;
+        send(p, mapper.createObjectNode().put("t", "purchase")
+                .put("productId", product.getId()).put("name", product.getName()).put("price", product.getPrice()));
+        return null;
     }
 
     // ------------------------------------------------------------------ 도우미
@@ -749,6 +789,11 @@ public class Room implements HostApi.Target {
         long lastChatAt;
         Set<String> touching = new HashSet<>();
         Map<String, JsonNode> stats = new LinkedHashMap<>();
+        /** 가진 이 게임 상품의 코드 */
+        final Set<String> owned = new HashSet<>();
+        /** 화면에 구매 확인 창이 떠 있는지 */
+        boolean purchaseOpen;
+        long nextPurchaseAt = Long.MIN_VALUE;
     }
 
     static final class Timer {

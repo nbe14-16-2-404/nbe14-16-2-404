@@ -1,5 +1,5 @@
 // 게임 위에 글자로 보여 주는 것(제목, 순위표, 채팅, 알림, 스크립트 콘솔)의 상태.
-import type { ServerMessage, StatRow } from "./messages";
+import type { PurchaseOffer, ServerMessage, StatRow } from "./messages";
 
 const MAX_CHAT_LINES = 8;
 const MAX_LOG_LINES = 200;
@@ -22,6 +22,8 @@ export type HudState = {
   toasts: { key: number; text: string }[];
   logs: { key: number; level: string; text: string }[];
   isConsoleOpen: boolean;
+  /** 구매 확인 창에 보여 줄 상품. 창이 닫혀 있으면 null */
+  purchase: PurchaseOffer | null;
   /** 목록에 붙일 다음 key */
   nextKey: number;
 };
@@ -32,6 +34,7 @@ export type HudAction =
   | { t: "fail"; reason: string; needsLogin?: boolean }
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
+  | { t: "closePurchase" }
   | ServerMessage;
 
 export const initialHud: HudState = {
@@ -47,6 +50,7 @@ export const initialHud: HudState = {
   toasts: [],
   logs: [],
   isConsoleOpen: false,
+  purchase: null,
   nextKey: 1,
 };
 
@@ -72,6 +76,17 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       };
     case "closeConsole":
       return { ...state, isConsoleOpen: false };
+    case "purchase":
+      return {
+        ...state,
+        purchase: {
+          productId: action.productId,
+          name: action.name,
+          price: action.price,
+        },
+      };
+    case "closePurchase":
+      return { ...state, purchase: null };
     case "init":
       return {
         ...state,

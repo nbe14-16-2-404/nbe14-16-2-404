@@ -12,7 +12,11 @@ import com.back.domain.play.game.service.GameAppService;
 import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.secret.GameSecretService;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
+import com.back.domain.shop.product.entity.Product;
 import com.back.domain.shop.product.service.ProductService;
+import com.back.domain.shop.purchase.event.ProductPurchasedEvent;
+import com.back.domain.shop.purchase.service.PurchaseService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
@@ -43,6 +47,7 @@ import java.util.Set;
  * 전체 방 수 상한(WORD-105)은 아직 없다.
  */
 @Component
+@Slf4j
 public class RoomManager {
 
     static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("운영자가 이 게임을 비공개로 바꿨습니다");
@@ -60,10 +65,12 @@ public class RoomManager {
     private final ObjectMapper mapper;
     private final PlayVocabularyService vocabularyService;
     private final ProductService productService;
+    private final PurchaseService purchaseService;
 
     public RoomManager(GameAppService gameAppService, GameAppRepository gameAppRepository, GameSecretService gameSecretService,
                        DataStoreService dataStoreService, HttpGateway gateway, ObjectMapper mapper,
-                       PlayVocabularyService vocabularyService, ProductService productService) {
+                       PlayVocabularyService vocabularyService, ProductService productService,
+                       PurchaseService purchaseService) {
         this.gameAppService = gameAppService;
         this.gameAppRepository = gameAppRepository;
         this.gameSecretService = gameSecretService;
@@ -72,6 +79,7 @@ public class RoomManager {
         this.mapper = mapper;
         this.vocabularyService = vocabularyService;
         this.productService = productService;
+        this.purchaseService = purchaseService;
     }
 
     /**
@@ -79,13 +87,17 @@ public class RoomManager {
      * 누가 어느 게임에 들어가는지는 입장권에서 꺼낸 값이다. 초안 방은 입장권을 발급할 때 게임 주인인지 확인했다.
      *
      * @param draft    테스트 플레이(초안) 방이면 true
-     * @param memberId 들어오는 회원. 방에서 단어장을 저장할 때 쓴다
+     * @param memberId 들어오는 회원. 방에서 단어장을 저장하고 구매를 알릴 때 쓴다
      * @throws java.util.NoSuchElementException 없는 게임이거나, (초안이 아닌데) 발행 전이거나 비공개 처리된 게임
      */
     public Room join(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId) {
+        Set<String> owned = purchaseService.findOwnedProductCodes(memberId, gameAppId);
         while (true) {
-            Room room = tryJoin(gameAppId, draft, session, name, memberId);
-            if (room != null) return room;
+            Room room = tryJoin(gameAppId, draft, session, name, memberId, owned);
+            if (room != null) {
+                sendMissedPurchases(room, memberId, owned);
+                return room;
+            }
         }
     }
 
@@ -100,12 +112,29 @@ public class RoomManager {
     public Room joinRoom(long gameAppId, String roomId, WebSocketSession session, String name, long memberId) {
         // DB를 읽으므로 락 밖에서 한다
         int maxPlayers = gameAppService.findPublished(gameAppId).getMaxPlayers();
+        Set<String> owned = purchaseService.findOwnedProductCodes(memberId, gameAppId);
 
+        Room room;
         synchronized (this) {
-            Room room = rooms.get(roomId);
+            room = rooms.get(roomId);
             if (!isOpenPublicRoom(room, gameAppId)) throw new RoomGoneException();
             if (room.seats >= maxPlayers) throw new RoomFullException();
-            return enter(room, session, name, memberId);
+            enter(room, session, name, memberId, owned);
+        }
+        sendMissedPurchases(room, memberId, owned);
+        return room;
+    }
+
+    /**
+     * 가진 상품(owned)을 읽은 뒤 방에 들어가기 전에 끝난 구매를 알린다. 그 구매의 알림은 아직 방에 없던 회원을 찾지 못했다.
+     * 이미 방에 들어갔으므로, 여기서 실패해도 입장은 그대로 둔다. (다시 들어오면 가진 것으로 나온다)
+     */
+    private void sendMissedPurchases(Room room, long memberId, Set<String> owned) {
+        try {
+            for (String code : purchaseService.findOwnedProductCodes(memberId, room.gameAppId()))
+                if (!owned.contains(code)) room.enqueuePurchase(memberId, code);
+        } catch (RuntimeException e) {
+            log.warn("입장하는 사이에 산 상품을 확인하지 못했습니다: room={}, member={}", room.key, memberId, e);
         }
     }
 
@@ -143,7 +172,8 @@ public class RoomManager {
     }
 
     /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
-    private Room tryJoin(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId) {
+    private Room tryJoin(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId,
+                         Set<String> owned) {
         int hideCountBefore;
         synchronized (this) {
             hideCountBefore = hideCount;
@@ -159,7 +189,7 @@ public class RoomManager {
 
         synchronized (this) {
             Room room = findVacantRoom(keyPrefix, maxPlayers);
-            if (room != null) return enter(room, session, name, memberId);
+            if (room != null) return enter(room, session, name, memberId, owned);
         }
 
         // 방을 새로 연다. 맵·비밀키·상품·저장소도 DB를 읽으므로 락 밖에서 준비한다.
@@ -167,7 +197,7 @@ public class RoomManager {
         Place place = gameAppService.loadPlace(gameAppId, version);
         List<String> allowedHosts = gameAppService.findAllowedHosts(gameAppId, version);
         HttpGateway.Grant grant = new HttpGateway.Grant(gameAppId, allowedHosts, gameSecretService.decryptAll(gameAppId));
-        Set<String> productCodes = productService.findGameProductCodes(gameAppId);
+        List<Product> products = productService.findGameProducts(gameAppId);
         DataStore store = dataStoreService.open(gameAppId, scope);
         if (draft) {
             // 준비하는 사이 주인이 게임을 지웠을 수 있다. 저장소를 연 뒤에 확인해야, 그 뒤의 삭제는 열린 저장소를 보고 거절된다.
@@ -188,7 +218,7 @@ public class RoomManager {
             Room existing = findVacantRoom(keyPrefix, maxPlayers);
             if (existing != null) {
                 dataStoreService.close(gameAppId, scope);
-                return enter(existing, session, name, memberId);
+                return enter(existing, session, name, memberId, owned);
             }
 
             String key = keyPrefix + (++roomSeq);
@@ -197,7 +227,7 @@ public class RoomManager {
             try {
                 room = new Room(key, gameApp.getTitle(), draft, place, this,
                         () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
-                        productCodes);
+                        products);
             } catch (RuntimeException e) {
                 // 방을 만들지 못하면 아무도 저장소를 돌려주지 않으므로 여기서 돌려준다. (열린 채 남지 않게)
                 dataStoreService.close(gameAppId, scope);
@@ -205,7 +235,7 @@ public class RoomManager {
             }
             holder[0] = room;
             rooms.put(key, room);
-            return enter(room, session, name, memberId);
+            return enter(room, session, name, memberId, owned);
         }
     }
 
@@ -280,10 +310,10 @@ public class RoomManager {
      * 락 안에서만 부른다. pendingJoins 를 먼저 올려야, 입장 처리 전에 방이 빈 줄 알고 닫히지 않는다.
      * 자리(seats)도 여기서 바로 잡아야, 동시에 여러 명이 와도 방 인원 상한을 넘지 않는다.
      */
-    private Room enter(Room room, WebSocketSession session, String name, long memberId) {
+    private Room enter(Room room, WebSocketSession session, String name, long memberId, Set<String> owned) {
         room.pendingJoins++;
         room.seats++;
-        room.enqueueJoin(session, name, memberId);
+        room.enqueueJoin(session, name, memberId, owned);
         return room;
     }
 
@@ -305,6 +335,19 @@ public class RoomManager {
             });
         }
         targets.forEach(room -> room.shutdown(GAME_HIDDEN));
+    }
+
+    /**
+     * 구매가 DB에 커밋된 뒤, 그 게임의 방에 알린다. 산 회원이 어느 방에 있는지는 방이 안다.
+     * 구매 요청을 처리하는 스레드에서 불리므로 방 루프를 기다리지 않는다.
+     */
+    @TransactionalEventListener
+    public void sendPurchase(ProductPurchasedEvent event) {
+        List<Room> targets;
+        synchronized (this) {
+            targets = rooms.values().stream().filter(room -> room.gameAppId() == event.gameAppId()).toList();
+        }
+        targets.forEach(room -> room.enqueuePurchase(event.buyerId(), event.productCode()));
     }
 
     /** 방이 닫힐 때 방 루프에서 불린다. */
