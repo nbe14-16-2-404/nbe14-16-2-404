@@ -309,6 +309,22 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("상품 기능이 생기기 전(WORD-113)까지, 스크립트의 market.prompt는 등록되지 않은 상품이라고 알린다")
+    void t30() throws Exception {
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin((p) => {
+                  try { market.prompt(p, 'CHECKPOINT'); } catch (e) { p.message(e.message); }
+                });
+                """;
+        long id = gameAppService.create(owner, "상품 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        assertThat(connect("/ws/play?game=" + id).next("msg").path("text").asString()).isEqualTo("이 게임에 등록되지 않은 상품입니다: CHECKPOINT");
+    }
+
+    @Test
     @DisplayName("여러 명이 동시에 들어왔다 모두 나가면, 저장소를 연 횟수만큼 돌려준다 (열린 저장소가 남지 않는다)")
     void t9() throws Exception {
         List<CompletableFuture<Client>> joins = new ArrayList<>();

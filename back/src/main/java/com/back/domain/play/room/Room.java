@@ -548,6 +548,18 @@ public class Room implements HostApi.Target {
         return null;
     }
 
+    /** 상품(WORD-113)이 아직 없어 모두 false 다. 그래서 market.prompt 는 "등록되지 않은 상품"이라고 알린다. */
+    @Override
+    public boolean hasProduct(String code) {
+        return false;
+    }
+
+    /** 구매 확인 창(WORD-92)이 아직 없다. */
+    @Override
+    public String promptPurchase(String playerId, String code) {
+        return "아직 구매할 수 없습니다";
+    }
+
     // ------------------------------------------------------------------ 도우미
 
     private void dispatch(String type, ObjectNode payload) {
