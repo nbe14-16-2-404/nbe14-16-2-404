@@ -7,9 +7,12 @@ import com.back.domain.shop.product.entity.Product;
 import com.back.domain.shop.product.repository.ProductRepository;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -51,8 +54,27 @@ public class ProductService {
             // 그때는 유니크 제약이 막는다. 제약 위반을 바로 알 수 있게 여기서 DB에 보낸다.
             return productRepository.saveAndFlush(product);
         } catch (DataIntegrityViolationException e) {
-            throw duplicateCode();
+            // 코드 유니크 제약 위반일 때만 409-6으로 바꾸고, 다른 무결성 오류는 그대로 올린다.
+            // 모두 409-6으로 바꾸면 다른 문제(NOT NULL, 길이 초과 등)가 "중복 코드"로 가려진다.
+            if (isCodeUniqueViolation(e)) throw duplicateCode();
+            throw e;
         }
+    }
+
+    /**
+     * 예외 원인 중에 (game_app_id, code) 유니크 제약 위반이 있는지 확인한다.
+     * DB마다 제약 이름 표기가 달라(H2는 대문자와 인덱스 정보를 덧붙임) 대소문자 무시 포함 여부로 본다.
+     * (VocabularyService.isMemberWordUniqueViolation과 같은 방식)
+     */
+    static boolean isCodeUniqueViolation(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ConstraintViolationException cve
+                    && cve.getConstraintName() != null
+                    && cve.getConstraintName().toLowerCase(Locale.ROOT).contains(Product.UK_GAME_APP_CODE))
+                return true;
+        }
+
+        return false;
     }
 
     private static ServiceException duplicateCode() {
