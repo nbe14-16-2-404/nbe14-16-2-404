@@ -2,7 +2,7 @@
 //
 //  - 가운데: 3D/2D 뷰. 블록 클릭으로 선택, 기즈모(화살표)로 이동·크기 조절
 //  - 왼쪽: 탐색기(블록 목록 + 서버 스크립트), 오른쪽: 속성 패널, 아래: 스크립트 편집기
-//  - 저장 = 초안 저장, 발행 = 초안을 공개 버전으로 복사. 테스트 플레이는 입장권(WORD-88)이 생기면 /play/게임번호?draft=1 로 연결한다
+//  - 저장 = 초안 저장, 발행 = 초안을 공개 버전으로 복사. 테스트 플레이 = 저장하고 /play/게임번호?draft=1 로 이동
 //
 // 에디터는 렌더링을 engine.js 의 SceneView 와 함께 쓴다. 그래서 에디터에서 보이는 모습 = 플레이 화면 모습.
 import * as THREE from "three";
@@ -438,6 +438,15 @@ async function save() {
 }
 
 $("save").onclick = save;
+
+// 문법 오류가 있어도 막지 않는다. 플레이 화면의 스크립트 콘솔에 오류가 나온다.
+$("test").onclick = async () => {
+  $("test").disabled = true;
+  await save();
+  $("test").disabled = false; // 뒤로 가기로 돌아왔을 때 잠겨 있지 않게
+  // 저장에 실패했거나 저장하는 동안 또 고쳤으면 떠나지 않는다
+  if (!dirty) location.href = `/play/${game.id}?draft=1`;
+};
 
 $("publish").onclick = async () => {
   $("publish").disabled = true; // 두 번 눌러 버전이 두 개 생기지 않게

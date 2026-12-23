@@ -10,6 +10,8 @@ export type HudState = {
   phase: "connecting" | "playing" | "failed";
   /** phase가 failed일 때 보여 줄 이유 */
   failure: string;
+  /** 로그인하지 않아서 실패했는지. 로그인 버튼을 보여 준다 */
+  needsLogin: boolean;
   title: string;
   /** 운영자가 만든 공식 게임인지 */
   official: boolean;
@@ -27,7 +29,7 @@ export type HudState = {
 export type HudAction =
   | { t: "start" }
   | { t: "game"; title: string; official: boolean }
-  | { t: "fail"; reason: string }
+  | { t: "fail"; reason: string; needsLogin?: boolean }
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
   | ServerMessage;
@@ -35,6 +37,7 @@ export type HudAction =
 export const initialHud: HudState = {
   phase: "connecting",
   failure: "",
+  needsLogin: false,
   title: "",
   official: false,
   dimension: "3d",
@@ -56,7 +59,12 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
     case "game":
       return { ...state, title: action.title, official: action.official };
     case "fail":
-      return { ...state, phase: "failed", failure: action.reason };
+      return {
+        ...state,
+        phase: "failed",
+        failure: action.reason,
+        needsLogin: action.needsLogin ?? false,
+      };
     case "removeToast":
       return {
         ...state,

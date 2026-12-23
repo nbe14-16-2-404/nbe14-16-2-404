@@ -62,6 +62,7 @@ public class Room implements HostApi.Target {
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_LOGS_PER_SEC = 20;
+    static final int MAX_EARLY_LOGS = 50;
     static final int MAX_PENDING_FETCHES = 10;
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
@@ -108,6 +109,8 @@ public class Room implements HostApi.Target {
     private int partSeq;
     private long logWindowStart;
     private int logsInWindow;
+    /** 첫 사람이 들어오기 전에 스크립트가 남긴 로그. 스크립트가 먼저 실행되므로, 모아 두지 않으면 시작할 때 난 오류를 아무도 못 본다 */
+    private final List<ObjectNode> earlyLogs = new ArrayList<>();
 
     /** RoomManager 의 락 안에서만 읽고 쓴다 */
     int pendingJoins;
@@ -195,6 +198,8 @@ public class Room implements HostApi.Target {
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
+        earlyLogs.forEach(log -> send(p, log));
+        earlyLogs.clear();
 
         ObjectNode joined = mapper.createObjectNode();
         joined.put("t", "join");
@@ -484,7 +489,9 @@ public class Room implements HostApi.Target {
             logsInWindow = 0;
         }
         if (++logsInWindow > MAX_LOGS_PER_SEC) return;
-        broadcast(mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500)));
+        ObjectNode log = mapper.createObjectNode().put("t", "log").put("level", level).put("text", clip(text, 500));
+        if (!players.isEmpty()) broadcast(log);
+        else if (earlyLogs.size() < MAX_EARLY_LOGS) earlyLogs.add(log);
     }
 
     @Override

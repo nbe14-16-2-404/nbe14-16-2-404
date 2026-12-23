@@ -764,6 +764,32 @@ class PlaySocketTest {
         assertThat(roomManager.seatsByRoom(gameId)).containsExactly(1);
     }
 
+    @Test
+    @DisplayName("스크립트가 시작할 때 남긴 print와 오류를 첫 사람이 들어온 뒤에 받는다")
+    void t31() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "print('시작'); 없는함수();";
+        long id = gameAppService.create(owner, "시작 오류", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        Client a = connect("/ws/play?game=" + id + "&name=하준");
+        a.next("init");
+        assertThat(a.next("log").path("text").asString()).isEqualTo("시작");
+        JsonNode error = a.next("log");
+        assertThat(error.path("level").asString()).isEqualTo("error");
+        assertThat(error.path("text").asString()).contains("없는함수");
+
+        // 나중에 들어온 사람에게 또 보내지 않는다. 채팅이 올 때까지 온 메시지에 로그가 없어야 한다
+        Client b = connect("/ws/play?game=" + id + "&name=민재");
+        b.next("init");
+        b.chat("안녕");
+        List<String> types = new ArrayList<>();
+        JsonNode m;
+        while (!"chat".equals((m = b.messages.poll(5, TimeUnit.SECONDS)).path("t").asString())) types.add(m.path("t").asString());
+        assertThat(types).doesNotContain("log");
+    }
+
     /** 이 테스트의 게임 방 인원 상한을 바꾼다. 아직 바꾸는 API가 없어 DB를 직접 고친다 */
     void setMaxPlayers(int maxPlayers) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status ->

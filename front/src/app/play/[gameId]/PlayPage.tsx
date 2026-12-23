@@ -5,11 +5,8 @@ import { useParams, useSearchParams } from "next/navigation";
 
 import { useEffect, useReducer, useRef, useState } from "react";
 
-import {
-  getPublicGame,
-  issuePlayTicket,
-  playSocketUrl,
-} from "@/domain/play/api";
+import { gameAppUrl, getPublicGame } from "@/domain/gameApp/api";
+import { issuePlayTicket, playSocketUrl } from "@/domain/play/api";
 import {
   ChatInput,
   Leaderboard,
@@ -47,6 +44,10 @@ export default function PlayPage() {
       dispatch({ t: "start" });
       setIsChatOpen(false);
 
+      // 주소의 게임 번호가 잘못됨(예: /play/abc)
+      if (!Number.isInteger(gameId))
+        return dispatch({ t: "fail", reason: "게임을 찾을 수 없어요." });
+
       // 초안은 공개 상세에 없으므로 건너뛴다. 주인인지는 입장권을 줄 때 서버가 확인한다.
       if (!draft) {
         const game = await getPublicGame(gameId);
@@ -58,7 +59,14 @@ export default function PlayPage() {
 
       const issued = await issuePlayTicket(gameId, draft);
       if (ignore || !containerRef.current) return;
-      if (!issued.ok) return dispatch({ t: "fail", reason: issued.msg });
+      if (!issued.ok) {
+        const needsLogin = issued.resultCode?.startsWith("401") ?? false;
+        return dispatch({
+          t: "fail",
+          reason: needsLogin ? "로그인하면 플레이할 수 있어요." : issued.msg,
+          needsLogin,
+        });
+      }
 
       sessionRef.current = startPlaySession(
         containerRef.current,
@@ -96,11 +104,15 @@ export default function PlayPage() {
             ← 에디터로
           </a>
         ) : (
-          <Link href="/" className={HUD_BUTTON}>
+          <Link href={gameAppUrl(gameId)} className={HUD_BUTTON}>
             ← 나가기
           </Link>
         )}
-        <h1 className="font-bold text-white drop-shadow">{hud.title}</h1>
+        {hud.title && (
+          <h1 className="rounded bg-black/50 px-3 py-1 text-sm font-bold text-white">
+            {hud.title}
+          </h1>
+        )}
         {hud.official && (
           <span className="rounded-full bg-sky-200 px-2 text-xs text-sky-900">
             공식
@@ -173,7 +185,15 @@ export default function PlayPage() {
           <p role="status" className="text-lg">
             {hud.phase === "connecting" ? "연결 중..." : hud.failure}
           </p>
-          {hud.phase === "failed" && (
+          {hud.needsLogin && (
+            <Link
+              href="/members/login"
+              className={`${HUD_BUTTON} pointer-events-auto text-black`}
+            >
+              로그인
+            </Link>
+          )}
+          {hud.phase === "failed" && !hud.needsLogin && (
             <button
               className={`${HUD_BUTTON} pointer-events-auto text-black`}
               onClick={() => setAttempt((n) => n + 1)}
