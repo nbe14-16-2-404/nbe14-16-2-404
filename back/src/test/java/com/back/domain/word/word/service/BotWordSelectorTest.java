@@ -37,7 +37,8 @@ import static org.mockito.Mockito.doReturn;
 @ActiveProfiles("test")
 @Transactional // 테스트가 끝나면 롤백해서 다른 테스트에 대전·턴이 남지 않게 한다
 // 개발자 PC의 .env에 사전 API 키가 있어도 가짜 사전으로 검사하도록 값을 비운다.
-@TestPropertySource(properties = "custom.dictionary.apiKey=")
+// 봇이 세 단어를 낸 쉬움 대전에서는 항상 포기하게 한다. 그보다 짧은 대전을 쓰는 다른 테스트에는 영향이 없다.
+@TestPropertySource(properties = {"custom.dictionary.apiKey=", "custom.bot.easyGiveUpProbability=1"})
 public class BotWordSelectorTest {
     @Autowired
     private BotWordSelector botWordSelector;
@@ -340,6 +341,43 @@ public class BotWordSelectorTest {
 
         // DB를 다시 보지 않으면 여기서 사용자 승리로 끝나 버린다.
         assertThat(picked).map(DictionaryEntry::name).contains("과일");
+        assertThat(game.isFinished()).isFalse();
+    }
+
+    /**
+     * 봇이 이미 세 단어를 냈고 사용자가 "사과"를 낸 대전. 봇이 이을 쉬운 단어("과자")도 있다.
+     */
+    private Game gameWithThreeBotWords(GameDifficulty difficulty) {
+        Game game = gameService.startForGuest("guest-token-for-bot-test", null, difficulty);
+        addTurn(game, "T-1", "나무", PlayerType.USER);
+        addTurn(game, "T-2", "무기", PlayerType.BOT);
+        addTurn(game, "T-3", "기차", PlayerType.USER);
+        addTurn(game, "T-4", "차표", PlayerType.BOT);
+        addTurn(game, "T-5", "표지", PlayerType.USER);
+        addTurn(game, "T-6", "지도", PlayerType.BOT);
+        addTurn(game, "T-7", "사과", PlayerType.USER);
+        // 쉬운 단어가 없어서 진 것과 구분하려고, 봇이 낼 수 있는 쉬운 단어를 후보로 준다.
+        doReturn(List.of(EASY_WORD)).when(dictionaryService).findNounsStartingWith('과');
+
+        return game;
+    }
+
+    @Test
+    @DisplayName("쉬움 봇이 포기하면 이을 쉬운 단어가 있어도 사용자 승리(NO_WORD)로 끝낸다.")
+    void t19() {
+        Game game = gameWithThreeBotWords(GameDifficulty.EASY);
+
+        assertThat(select(game)).isEmpty();
+        assertThat(game.getResult()).isEqualTo(GameResult.WIN);
+        assertThat(game.getEndReason()).isEqualTo(GameEndReason.NO_WORD);
+    }
+
+    @Test
+    @DisplayName("어려움 봇은 포기하지 않고 단어를 낸다.")
+    void t20() {
+        Game game = gameWithThreeBotWords(GameDifficulty.HARD);
+
+        assertThat(select(game)).map(DictionaryEntry::name).contains("과자");
         assertThat(game.isFinished()).isFalse();
     }
 }

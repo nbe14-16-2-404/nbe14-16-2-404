@@ -21,7 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * 봇이 낼 단어를 고르는 클래스.
  * 고른 단어를 턴으로 저장하지는 않는다. 저장은 호출하는 쪽 (단어 제출) 이 한다.
- * 난이도에 맞는 단어가 없으면 대전을 사용자 승리로 끝낸다.
+ * 난이도에 맞는 단어가 없거나 쉬움 봇이 포기하면(BotGiveUpPolicy) 대전을 사용자 승리로 끝낸다.
  * <p>
  * 두 단계로 나눈다: 사전에서 후보 받기(fetchCandidates, 트랜잭션 밖)와 후보 중 고르기(selectOrFinish, 트랜잭션 안).
  * 사전 조회는 외부 HTTP 호출이라, 트랜잭션 안에서 부르면 응답을 기다리는 동안 DB 연결과 대전 행 잠금을 붙잡는다. (WORD-59)
@@ -33,6 +33,7 @@ public class BotWordSelector {
     private final DictionaryService dictionaryService;
     private final GameService gameService;
     private final WordRepository wordRepository;
+    private final BotGiveUpPolicy botGiveUpPolicy;
 
     /**
      * 주어진 글자 뒤에 이을 수 있는 봇 후보를 사전에서 받는다. 대전과 상관없는 조건(글자 수, 한글 음절)만 걸러 둔다.
@@ -65,7 +66,7 @@ public class BotWordSelector {
      *
      * @param game       봇이 단어를 내는 대전. 사용자의 턴이 하나 이상 있어야 한다.
      * @param candidates fetchCandidates로 받은 후보. 마지막 단어 뒤에 이을 수 없는 후보는 여기서 다시 거른다.
-     * @return 봇이 낼 단어의 사전 항목. 낼 단어가 없어 대전을 끝냈으면 빈 Optional.
+     * @return 봇이 낼 단어의 사전 항목. 낼 단어가 없거나 봇이 포기해 대전을 끝냈으면 빈 Optional.
      * @throws IllegalStateException 이미 끝난 대전이거나, 아직 턴이 없는 대전이면 (사용자가 먼저 내는 규칙)
      */
     // 호출하는 쪽에 트랜잭션이 있으면 거기에 참여한다. 마지막 턴의 단어를 꺼낼 때 지연 로딩이 일어나므로 트랜잭션이 필요하다.
@@ -84,6 +85,17 @@ public class BotWordSelector {
 
         // 후보마다 db에 묻지 않도록 쓴 단어를 한 번에 가져온다.
         Set<String> usedNames = gameService.findUsedWordNames(game);
+
+        // 사용자가 먼저 내고 번갈아 내므로, 봇 차례에 쓴 단어는 항상 홀수 개(사용자 n개, 봇 n-1개)다.
+        // 정수 나눗셈으로 소수점이 버려져 봇이 낸 수가 나온다. 이미 가져온 값이라 쿼리가 늘지 않는다.
+        int botWordCount = usedNames.size() / 2;
+
+        // 쉬움 봇은 이을 단어가 있어도 가끔 포기한다. (WORD-131)
+        if (botGiveUpPolicy.shouldGiveUp(game.getDifficulty(), botWordCount)) {
+            gameService.finish(game, GameResult.WIN, GameEndReason.NO_WORD);
+
+            return Optional.empty();
+        }
 
         List<DictionaryEntry> playable = filterPlayable(candidates, lastChar, usedNames, game.getDifficulty());
 
