@@ -157,7 +157,7 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @DisplayName("만들기·내 게임 목록·초안 조회: 비로그인 401-1")
+    @DisplayName("만들기·내 게임 목록·최근 플레이한 게임·초안 조회: 비로그인 401-1")
     @WithAnonymousUser
     void createRequiresLogin() throws Exception {
         mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
@@ -165,6 +165,9 @@ class ApiV1GameAppControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.resultCode").value("401-1"));
         mvc.perform(get(URL + "/mine")).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL + "/recent"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.resultCode").value("401-1"));
         mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(status().isUnauthorized());
     }
 
@@ -622,6 +625,33 @@ class ApiV1GameAppControllerTest {
 
         mvc.perform(get(URL + "/" + gameId)).andExpect(jsonPath("$.data.plays").doesNotExist());
         mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[0].plays").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("최근 플레이한 게임: 내가 플레이한 공개 게임만 마지막 플레이 시각 순으로 6개까지 준다. 비공개 게임이 자리를 차지하지 않는다")
+    @WithUserDetails("user2")
+    void recentGames() throws Exception {
+        mvc.perform(get(URL + "/recent")).andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+
+        var owner = memberService.findByUsername("user1").get();
+        long playerId = memberService.findByUsername("user2").get().getId();
+        LocalDateTime start = LocalDateTime.of(2026, 1, 1, 12, 0);
+        for (int i = 1; i <= 8; i++) {
+            long id = gameAppService.create(owner, "게임" + i, "", Place.template("3d")).getId();
+            gameAppService.publish(owner, id);
+            // 먼저 만든 게임일수록 나중에 플레이했다
+            gamePlayRepository.save(new GamePlay(id, playerId, start.minusDays(i)));
+            if (i == 1) gameAppService.hide(id);
+        }
+        gameAppService.publish(owner, gameId);
+        gamePlayRepository.save(new GamePlay(gameId, memberService.findByUsername("user3").get().getId(), start));
+
+        mvc.perform(get(URL + "/recent"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultCode").value("200-1"))
+                .andExpect(jsonPath("$.data[*].title", contains("게임2", "게임3", "게임4", "게임5", "게임6", "게임7")))
+                .andExpect(jsonPath("$.data[0].ownerName").value(owner.getName()))
+                .andExpect(jsonPath("$.data[0].playingCount").value(0));
     }
 
     @Test

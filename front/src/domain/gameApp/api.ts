@@ -1,4 +1,4 @@
-// 공개 게임(회원이 만들어 발행한 게임) 둘러보기용 API 호출. 로그인 없이 부를 수 있다.
+// 공개 게임(회원이 만들어 발행한 게임) 둘러보기용 API 호출. 최근 플레이한 게임만 빼고 로그인 없이 부를 수 있다.
 // 화면 컴포넌트는 client를 직접 쓰지 않고 이 함수들만 쓴다.
 // 게임 정보의 모양과 응답 처리(call)는 게임 제작 쪽(domain/studio/api.ts)과 같아서 그대로 가져다 쓴다.
 import { type GameAppDto, type GameAppPage, call } from "@/domain/studio/api";
@@ -23,6 +23,11 @@ export function getPublicGames(page: number, pageSize: number, kw = "") {
       params: { query: { kw, page, pageSize } },
     }),
   );
+}
+
+// GET /api/v1/game-apps/recent. 내가 플레이한 공개 게임을 마지막 플레이 시각 순으로 6개까지. 로그인해야 부를 수 있다.
+export function getRecentGames() {
+  return call<PublicGameAppDto[]>(() => client.GET("/api/v1/game-apps/recent"));
 }
 
 // GET /api/v1/game-apps/{id}. 발행 전이거나 비공개인 게임은 404-1.

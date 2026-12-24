@@ -1,16 +1,19 @@
 package com.back.domain.play.playcount;
 
+import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.repository.GameAppRepository;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,6 +24,7 @@ import java.util.stream.Collectors;
 
 /**
  * 발행한 게임이 몇 번, 몇 명에게 플레이됐는지 센다. 게임 주인만 내 게임 목록에서 본다.
+ * 같은 기록으로 회원이 최근에 플레이한 게임도 찾는다.
  * <p>
  * 참고용 숫자라 게임을 방해하지 않는 것이 먼저다. 다른 스레드에서 저장하고, 실패하면 로그만 남기고 버린다.
  */
@@ -33,6 +37,7 @@ public class PlayCountService {
      * 신호 없이 끊긴 사람이 서버가 알아채기 전에 돌아오면 나간 때를 아직 몰라 마지막 입장부터 잰다. 드물어서 그대로 둔다.
      */
     static final Duration REENTRY_WINDOW = Duration.ofMinutes(10);
+    static final int MAX_RECENT_GAMES = 6;
     /** 서버를 내릴 때 밀린 기록을 기다리는 시간. DB가 느려도 종료가 오래 걸리지 않게 한다 */
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(5);
 
@@ -90,6 +95,12 @@ public class PlayCountService {
                 .collect(Collectors.toMap(Function.identity(), id -> new PlayCount(id, 0, 0)));
         gamePlayRepository.countByGameAppIds(gameAppIds).forEach(count -> counts.put(count.gameAppId(), count));
         return counts;
+    }
+
+    /** 회원이 최근에 플레이한 공개 게임. 마지막 플레이 시각 순으로 {@value #MAX_RECENT_GAMES}개까지 */
+    @Transactional(readOnly = true)
+    public List<GameApp> findRecentGames(long memberId) {
+        return gamePlayRepository.findRecentPublishedGames(memberId, Limit.of(MAX_RECENT_GAMES));
     }
 
     @PreDestroy

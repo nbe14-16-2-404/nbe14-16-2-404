@@ -7,25 +7,32 @@ import { useEffect, useState } from "react";
 
 import {
   GAME_KW_MAX_LENGTH,
+  type PublicGameAppDto,
   type PublicGameAppPage,
   formatPublishedAt,
   gameAppUrlFromList,
   gameListUrl,
   getPublicGames,
+  getRecentGames,
   readGameListParams,
 } from "@/domain/gameApp/api";
+import GameCard from "@/domain/gameApp/components/GameCard";
 import Pagination from "@/domain/vocabulary/components/Pagination";
+import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
 const PAGE_SIZE = 10;
 
 // 공개 게임 목록. 회원들이 만들어 발행한 게임을 둘러보고 이름으로 찾는다. 로그인 없이 볼 수 있다.
 export default function GameListPage() {
   const { kw, page } = readGameListParams(useSearchParams());
+  const { isLogin, loginMember } = useAuthContext();
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">게임 둘러보기</h1>
       <SearchForm kw={kw} />
+      {/* 다른 계정으로 로그인하면 이전 계정의 기록을 지우고 새로 불러온다. */}
+      {isLogin && !kw && page === 1 && <RecentGames key={loginMember.id} />}
       {/* 검색어가 바뀌면 앞의 결과를 지우고 새로 불러온다. 쪽만 바뀌면 받을 때까지 앞의 쪽을 보여 준다. */}
       <GameList key={kw} kw={kw} page={page} />
     </div>
@@ -65,6 +72,41 @@ function SearchForm({ kw }: { kw: string }) {
         검색
       </button>
     </form>
+  );
+}
+
+// 최근 플레이한 게임. 곁들이는 정보라, 기록이 없거나 불러오지 못하면 아무것도 보여 주지 않는다.
+function RecentGames() {
+  const [games, setGames] = useState<PublicGameAppDto[] | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+
+    getRecentGames().then((res) => {
+      if (!ignore) setGames(res.ok ? res.data : []);
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  // 받는 동안 한 줄 높이만큼 비워 둔다. 늦게 나타나면서 아래 목록을 밀어내지 않게 한다.
+  if (!games) return <div className="h-[150px]" />;
+  if (games.length === 0) return null;
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="font-bold">최근 플레이한 게임</h2>
+      {/* 개수가 달라도 높이가 같게 한 줄로 두고, 넘치면 옆으로 넘겨 본다. */}
+      <ul className="flex gap-3 overflow-x-auto">
+        {games.map((game) => (
+          <li key={game.id} className="w-28 shrink-0">
+            <GameCard game={game} href={gameAppUrlFromList(game.id, "", 1)} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
