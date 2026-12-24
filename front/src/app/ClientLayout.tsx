@@ -125,13 +125,14 @@ export default function ClientLayout({
           )}
         </button>
         <Link href="/" className="mr-auto shrink-0">
-          {/* width와 height는 원본 크기. 비율을 미리 알려 줘서, 이미지가 늦게 와도 머리말이 밀리지 않는다 */}
+          {/* width와 height는 원본 크기. 비율을 미리 알려 줘서, 이미지가 늦게 와도 머리말이 밀리지 않는다.
+              좁은 화면에서는 로고를 줄여, 로그인한 사용자의 닉네임이 들어갈 자리를 남긴다 */}
           <img
             src="/brand/logo.png"
             alt="어의없네"
             width={338}
             height={108}
-            className="h-9 w-auto"
+            className="h-7 w-auto md:h-9"
           />
         </Link>
         {/* 로그인 확인 전에는 버튼을 숨긴다. 로그인한 사용자에게 "로그인" 버튼이 깜빡이지 않게 하되, 자리는 지켜서 머리말 높이가 변하지 않게 한다. */}
@@ -142,22 +143,23 @@ export default function ClientLayout({
           </Suspense>
         )}
         {isLogin && (
-          <div className="flex items-center gap-2 text-sm">
+          // flex 안의 요소는 내용보다 작아지지 않으므로, min-w-0을 줘야 긴 닉네임이 말줄임(truncate)된다
+          <div className="flex min-w-0 items-center gap-2 text-sm">
             <Link
               href="/members/me"
-              className="flex items-center gap-2 rounded p-1 hover:bg-gray-100"
+              className="flex min-w-0 items-center gap-2 rounded p-1 hover:bg-gray-100"
             >
               <img
                 src={loginMember.profileImgUrl}
                 width="24"
                 alt=""
-                className="aspect-[1/1] rounded-full object-cover"
+                className="aspect-[1/1] shrink-0 rounded-full object-cover"
               />
-              <span>{loginMember.name}님</span>
+              <span className="truncate">{loginMember.name}님</span>
             </Link>
             <button
               onClick={logout}
-              className="rounded border border-gray-300 px-3 py-1 hover:bg-gray-100"
+              className="shrink-0 rounded border border-gray-300 px-3 py-1 hover:bg-gray-100"
             >
               로그아웃
             </button>

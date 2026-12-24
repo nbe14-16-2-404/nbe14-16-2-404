@@ -67,7 +67,7 @@ export default function Page() {
 
   return (
     <div className="flex-grow flex flex-col items-center justify-center gap-4 p-4">
-      <h1 className="text-xl font-bold">봇과 끝말잇기</h1>
+      <h1 className="text-xl font-bold">세종 봇과 끝말잇기</h1>
       <p className="text-gray-500">
         진행 중인 대전이 있으면 기권패로 정리되고 새 대전이 시작돼요.
       </p>
