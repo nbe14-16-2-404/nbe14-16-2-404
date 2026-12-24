@@ -112,6 +112,8 @@ export class SceneView {
     const t = part.transparency || 0;
     const base = mesh.userData.base;
     base.color.set(part.color);
+    // 불투명한 재질의 셰이더는 opacity 를 무시한다. 투명과 불투명 사이를 오가면 셰이더를 다시 고르게 해야 한다
+    if (base.transparent !== t > 0) base.needsUpdate = true;
     base.transparent = t > 0;
     base.opacity = 1 - t;
     base.depthWrite = t < 0.5;
