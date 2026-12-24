@@ -12,6 +12,9 @@ import type { GameAppDto, GameAppPage } from "@/domain/studio/api";
 import Pagination from "@/domain/vocabulary/components/Pagination";
 import withAdmin from "@/global/auth/hoc/withAdmin";
 
+import ReportedGames from "./ReportedGames";
+import { getHideQuestion } from "./hideQuestion";
+
 const PAGE_SIZE = 20;
 
 const TABS = [
@@ -26,6 +29,8 @@ const TABS = [
     label: "비공개",
     emptyMsg: "비공개로 바꾼 게임이 없어요.",
   },
+  // 목록의 모양이 달라 ReportedGames가 따로 불러온다
+  { key: "reported", label: "신고됨", emptyMsg: "" },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -44,12 +49,10 @@ function getQuestion(tab: TabKey, game: GameAppDto) {
     return isUnpublishedByOwner(game)
       ? `'${game.title}'의 비공개를 풀까요?\n제작자가 공개를 내려 둔 게임이라 바로 공개되지는 않습니다. 제작자가 다시 공개하거나 발행할 수 있게 됩니다.`
       : `'${game.title}'을(를) 다시 공개할까요?`;
-  if (tab === "unpublished")
-    return `'${game.title}'을(를) 비공개로 바꿀까요?\n제작자가 다시 공개하거나 발행할 수 없게 됩니다.`;
-  return `'${game.title}'을(를) 비공개로 바꿀까요?\n목록에서 빠지고 새로 들어올 수 없으며, 제작자가 다시 발행할 수도 없습니다. 지금 플레이 중인 사람도 모두 나가게 됩니다.`;
+  return getHideQuestion(game);
 }
 
-// 운영자용 게임 관리. 문제 있는 게임을 목록·상세·새 입장에서 내리고, 다시 공개한다.
+// 운영자용 게임 관리. 문제 있는 게임을 목록·상세·새 입장에서 내리고, 다시 공개한다. 신고된 게임도 본다.
 export default withAdmin(function Page() {
   const [query, setQuery] = useState<Query>({ tab: "public", page: 1 });
   const [games, setGames] = useState<GameAppPage | null>(null);
@@ -57,6 +60,8 @@ export default withAdmin(function Page() {
   const [pendingId, setPendingId] = useState<number | null>(null);
 
   useEffect(() => {
+    if (query.tab === "reported") return;
+
     let ignore = false;
 
     getGames(query).then((res) => {
@@ -79,10 +84,12 @@ export default withAdmin(function Page() {
   }, [query]);
 
   const isHiddenTab = query.tab === "hidden";
+  const isReportedTab = query.tab === "reported";
 
   const selectTab = (tab: TabKey) => {
     if (tab === query.tab) return;
     setGames(null); // 다른 탭의 목록에 새 탭의 버튼이 붙어 보이지 않게 비운다
+    setErrorMsg("");
     setQuery({ tab, page: 1 });
   };
 
@@ -120,9 +127,13 @@ export default withAdmin(function Page() {
         ))}
       </div>
 
+      {isReportedTab && <ReportedGames />}
+
       {errorMsg && <p className="text-red-600">{errorMsg}</p>}
 
-      {!games && !errorMsg && <p className="text-gray-500">불러오는 중</p>}
+      {!games && !errorMsg && !isReportedTab && (
+        <p className="text-gray-500">불러오는 중</p>
+      )}
 
       {games && games.content.length === 0 && (
         <p className="py-10 text-center text-gray-500">

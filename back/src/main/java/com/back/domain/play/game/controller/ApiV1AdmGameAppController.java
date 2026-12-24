@@ -56,7 +56,7 @@ public class ApiV1AdmGameAppController {
 
     @PostMapping("/{id}/hide")
     @Transactional
-    @Operation(summary = "게임 비공개 처리", description = "목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.")
+    @Operation(summary = "게임 비공개 처리", description = "목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다. 처리되지 않은 신고는 처리됨으로 바뀐다.")
     public RsData<GameAppDto> hide(@PathVariable long id) {
         return new RsData<>("200-1", "게임을 비공개로 바꿨습니다.", new GameAppDto(gameAppService.hide(id)));
     }

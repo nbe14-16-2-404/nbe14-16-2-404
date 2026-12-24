@@ -22,6 +22,7 @@ import {
   playPrivateRoomUrl,
   playUrl,
 } from "@/domain/play/api";
+import ReportButton from "@/domain/report/components/ReportButton";
 import { loginUrl } from "@/global/auth/nextPath";
 
 // 플레이 링크 복사. 받은 사람이 링크를 열면 바로 그 게임의 플레이 화면으로 간다.
@@ -313,6 +314,8 @@ export default function GameAppPage() {
           <ShareLinkButton gameId={game.id} />
 
           <PrivateRoomPanel gameId={game.id} maxPlayers={game.maxPlayers} />
+
+          <ReportButton game={game} />
         </>
       )}
     </div>
