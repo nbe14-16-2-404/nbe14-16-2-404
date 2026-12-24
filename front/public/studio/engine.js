@@ -111,6 +111,12 @@ export class SceneView {
     return mesh;
   }
 
+  /** 블록의 자리만 옮긴다. 움직이는 블록을 매 프레임 옮길 때 쓴다 */
+  movePart(id, position) {
+    this.parts.get(id).position = position;
+    this.meshes.get(id).position.set(...position);
+  }
+
   /** text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 내용이 바뀔 때만 다시 그린다 */
   applyText(mesh, part) {
     const text = part.text || "";

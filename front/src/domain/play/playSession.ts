@@ -27,6 +27,7 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
+import { PartMotion, moveWithParts } from "./partMotion";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
@@ -70,6 +71,7 @@ export function startPlaySession(
   { onMessage, onClose, onOpenChat }: Handlers,
 ): PlaySession {
   let view: SceneView | null = null;
+  let motion: PartMotion | null = null;
   let me: Me | null = null;
   const others = new Map<string, Other>();
   const keys = new Set<string>();
@@ -150,8 +152,10 @@ export function startPlaySession(
             other.yaw = p.r;
           }
         }
-        for (const part of m.parts ?? []) view?.upsertPart(part);
+        for (const part of m.parts ?? [])
+          motion?.update(part, performance.now());
         for (const id of m.removed ?? []) {
+          motion?.remove(id);
           view?.removePart(id);
           clickable.delete(id);
         }
@@ -185,6 +189,7 @@ export function startPlaySession(
       onClose("이 브라우저에서 3D 화면을 열 수 없어요.", false);
       return;
     }
+    motion = new PartMotion(view);
     for (const part of m.parts) view.upsertPart(part);
     // 백엔드가 아직 옛 버전이면 clickable이 없다.
     for (const id of m.clickable ?? []) clickable.add(id);
@@ -310,6 +315,7 @@ export function startPlaySession(
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
 
+    moveParts(view, now);
     if (me) {
       stepMe(view, me, dt);
       updateCamera(view, me);
@@ -340,6 +346,13 @@ export function startPlaySession(
   /** a를 누르면 1, b를 누르면 -1, 둘 다면 0 */
   const axis = (a: string[], b: string[]) =>
     Number(a.some((c) => keys.has(c))) - Number(b.some((c) => keys.has(c)));
+
+  function moveParts(view: SceneView, now: number) {
+    if (!motion) return;
+    if (!me) return void motion.advance(now);
+    const is2d = view.dimension === "2d";
+    moveWithParts(me.pos, me.grounded, motion, view.parts, now, is2d);
+  }
 
   function stepMe(view: SceneView, me: Me, dt: number) {
     const is2d = view.dimension === "2d";
