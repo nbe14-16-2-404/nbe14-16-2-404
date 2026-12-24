@@ -24,7 +24,6 @@ import { SceneView, UNIT_EDGES } from "./engine.js";
 import { focus2d, focus3d } from "./focus-view.js";
 import { MapHistory } from "./history.js";
 import {
-  SNAP,
   centerOf,
   copyDistance,
   hasBlock,
@@ -33,7 +32,7 @@ import {
   setField,
   sharedValue,
 } from "./multi-edit.js";
-import { nudgeDelta } from "./nudge.js";
+import { dragDelta, dragSize, nudgeDelta, readStep } from "./nudge.js";
 import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
@@ -53,13 +52,20 @@ let view, orbit, gizmo, grid;
 let dimension = "3d";
 let selected = new Set(); // 고른 블록의 id
 const pivot = new THREE.Object3D(); // 여러 개를 골랐을 때 이동 손잡이를 붙이는, 보이지 않는 점
-let movedTo = [0, 0, 0]; // 고른 블록들을 pivot 의 어느 자리까지 옮겼는지
+let drag = null; // 손잡이를 끌기 시작한 때의 자리와 크기, 그동안 블록들을 옮긴 거리
 let gizmoMode = "translate";
+// 블록을 옮기고 키우는 간격. 게임 데이터가 아니라 이 브라우저에만 기억한다
+const STEP_KEY = "studioStep";
+let step = readStep(null);
+try {
+  step = readStep(localStorage.getItem(STEP_KEY));
+} catch {
+  /* 저장소를 못 쓰면 기본값을 쓴다 */
+}
 let dirty = false;
 let backupTimer = null; // 편집을 보관할 예약
 let edits = 0; // 고친 횟수. 저장하는 동안 또 고쳤는지 알아내는 데 쓴다
 
-const round = (v) => Math.round(v * 100) / 100;
 function newId() {
   // 많은 블록을 한꺼번에 복제하면 같은 번호가 나올 수 있다
   for (;;) {
@@ -207,12 +213,17 @@ function setupControls() {
   }
 
   gizmo = new TransformControls(view.camera, dom);
-  gizmo.setTranslationSnap(SNAP);
-  gizmo.setScaleSnap(0.5);
   gizmo.showZ = !is2d;
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
-    if (!e.value) recordEdit(); // 끄는 동안이 아니라 손을 뗄 때 한 번만 기록한다
+    if (e.value) {
+      const { position, scale } = gizmo.object;
+      drag = {
+        position: position.toArray(),
+        size: scale.toArray(),
+        moved: [0, 0, 0],
+      };
+    } else recordEdit(); // 끄는 동안이 아니라 손을 뗄 때 한 번만 기록한다
   });
   gizmo.addEventListener("objectChange", onGizmoChange);
   view.scene.add(gizmo.getHelper());
@@ -257,39 +268,32 @@ function attachGizmo() {
   $("mode-scale").disabled = isMany;
   if (hasLocked(selectedParts())) gizmo.detach();
   else if (isMany) {
-    movedTo = centerOf(selectedParts());
-    pivot.position.set(...movedTo);
+    pivot.position.set(...centerOf(selectedParts()));
     gizmo.attach(pivot);
   } else if (selected.size) gizmo.attach(view.meshes.get([...selected][0]));
   else gizmo.detach();
 }
 
-/** 기즈모로 끌 때: 메시의 위치·크기(scale)를 블록 데이터에 반영 */
+/** 기즈모로 끌 때: 끌기 시작한 때부터 간격만큼씩 블록 데이터를 옮기거나 키운다 */
 function onGizmoChange() {
-  if (gizmo.object === pivot) return moveSelected();
-  const [part] = selectedParts();
-  const mesh = gizmo.object;
-  if (!part || !mesh) return;
-  part.position = mesh.position.toArray().map(round);
-  part.size = mesh.scale
-    .toArray()
-    .map((v) => Math.max(0.5, round(Math.abs(v))));
-  if (dimension === "2d") part.position[2] = 0;
-  upsert(part);
-  fillPlacement(part);
-  markDirty();
-}
-
-function moveSelected() {
   const parts = selectedParts();
-  if (dimension === "2d") pivot.position.z = 0;
-  const from = movedTo;
-  movedTo = pivot.position.toArray();
-  moveAll(
-    parts,
-    movedTo.map((v, axis) => v - from[axis]),
-  );
+  const { object } = gizmo;
+  if (!parts.length || !object) return;
+  if (gizmo.mode === "scale") {
+    parts[0].size = dragSize(drag.size, object.scale.toArray(), step);
+  } else {
+    const delta = dragDelta(drag.position, object.position.toArray(), step);
+    if (dimension === "2d") delta[2] = 0;
+    moveAll(
+      parts,
+      delta.map((v, axis) => v - drag.moved[axis]),
+    );
+    drag.moved = delta;
+    // 손잡이도 간격에 맞는 자리에 둔다
+    object.position.set(...drag.position.map((v, axis) => v + delta[axis]));
+  }
   for (const part of parts) upsert(part);
+  if (parts.length === 1) fillPlacement(parts[0]);
   markDirty();
 }
 
@@ -307,6 +311,7 @@ function nudge(e) {
   const delta = nudgeDelta(e.key, {
     dimension,
     right: right.toArray(),
+    step,
     isBig: e.shiftKey,
   });
   if (!delta) return;
@@ -685,6 +690,23 @@ $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("mode-move").onclick = () => setMode("translate");
 $("mode-scale").onclick = () => setMode("scale");
+
+const stepSelect = $("step");
+stepSelect.value = step;
+let isStepClicked = false;
+stepSelect.onpointerdown = () => (isStepClicked = true);
+stepSelect.onblur = () => (isStepClicked = false);
+stepSelect.onchange = () => {
+  step = readStep(stepSelect.value);
+  // 마우스로 골랐으면 바로 화살표 키로 블록을 옮길 수 있게 포커스를 뺀다.
+  // 키보드로 고를 때는 화살표를 누를 때마다 change 가 올 수 있어, 빼면 더 고를 수 없다
+  if (isStepClicked) stepSelect.blur();
+  try {
+    localStorage.setItem(STEP_KEY, step);
+  } catch {
+    /* 저장 공간이 없으면 이 화면에서만 쓴다 */
+  }
+};
 
 $("dimension").onchange = (e) => {
   const next = e.target.value;

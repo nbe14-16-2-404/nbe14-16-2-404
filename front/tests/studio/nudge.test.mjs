@@ -2,10 +2,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { nudgeDelta } from "../../public/studio/nudge.js";
+import { moveAll } from "../../public/studio/multi-edit.js";
+import {
+  dragDelta,
+  dragSize,
+  nudgeDelta,
+  readStep,
+} from "../../public/studio/nudge.js";
 
 const nudge = (key, right = [1, 0, 0], options = {}) =>
-  nudgeDelta(key, { dimension: "3d", right, isBig: false, ...options });
+  nudgeDelta(key, {
+    dimension: "3d",
+    right,
+    step: 0.5,
+    isBig: false,
+    ...options,
+  });
 
 test("2D: ←→ 는 x, ↑↓ 는 y 로 0.5씩 옮긴다. 높이 키는 쓰지 않는다", () => {
   const move = (key) => nudge(key, [1, 0, 0], { dimension: "2d" });
@@ -53,12 +65,39 @@ test("3D: 카메라를 돌려도 화면에서 누른 쪽으로 옮긴다", () =>
   }
 });
 
-test("3D 높이는 PageUp/PageDown 이고, Shift 를 누르면 5씩 옮긴다", () => {
+test("3D 높이는 PageUp/PageDown 이고, Shift 를 누르면 간격의 10배씩 옮긴다", () => {
   assert.deepEqual(nudge("PageUp"), [0, 0.5, 0]);
   assert.deepEqual(nudge("PageDown"), [0, -0.5, 0]);
   assert.deepEqual(nudge("PageUp", [1, 0, 0], { isBig: true }), [0, 5, 0]);
+  const options = { step: 0.1, isBig: true };
+  assert.deepEqual(nudge("PageUp", [1, 0, 0], options), [0, 1, 0]);
 });
 
 test("옮기는 키가 아니면 null 이다", () => {
   for (const key of ["a", "Home", "Enter"]) assert.equal(nudge(key), null, key);
+});
+
+test("간격 0.1로 여러 번 옮겨도 소수 오차가 남지 않는다", () => {
+  const part = { position: [0, 0.25, 0] };
+  const delta = nudge("ArrowRight", [1, 0, 0], { step: 0.1 });
+  for (let i = 0; i < 3; i++) moveAll([part], delta);
+  assert.deepEqual(part.position, [0.3, 0.25, 0]);
+  assert.equal(dragDelta([0], [0.31], 0.1)[0], 0.3);
+});
+
+test("손잡이로 끌면 간격의 배수가 아닌 자리에서도 튀지 않고 간격만큼씩 옮긴다", () => {
+  const move = (x) => 3 + dragDelta([3], [x], 5)[0];
+  assert.deepEqual([3.1, 5.4, 5.6, 0.4].map(move), [3, 3, 8, -2]);
+});
+
+test("크기는 처음 크기에서 간격만큼씩 바뀌고 0.1보다 작아지기 전에 멈춘다", () => {
+  assert.deepEqual(dragSize([1, 4, 0.1], [1.2, 9, 0.1], 5), [1, 9, 0.1]);
+  assert.deepEqual(dragSize([4, 1, 0.3], [-3, 0, 0.3], 0.5), [0.5, 0.5, 0.3]);
+  assert.deepEqual(dragSize([0.3, 1, 4], [0, 0, 0], 0.1), [0.1, 0.1, 0.1]);
+});
+
+test("기억해 둔 간격이 고를 수 없는 값이면 0.5로 본다", () => {
+  for (const saved of [null, "", "abc", "0", "-1", "2"])
+    assert.equal(readStep(saved), 0.5, String(saved));
+  assert.equal(readStep("0.1"), 0.1);
 });

@@ -34,6 +34,7 @@ public class Place {
         base.position = new double[]{0, -0.5, 0};
         base.size = new double[]{80, 1, is2d ? 8 : 80};
         base.color = "#5b8c3a";
+        base.locked = true; // 다른 블록을 고르려다 바닥을 끌지 않게
 
         Part spawn = new Part();
         spawn.id = "spawn";
