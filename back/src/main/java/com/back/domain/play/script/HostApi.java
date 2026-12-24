@@ -60,6 +60,9 @@ public final class HostApi {
 
         void message(String playerId, String text);
 
+        /** 캐릭터의 색. "#rrggbb" */
+        void setPlayerColor(String playerId, String color);
+
         void broadcast(String text);
 
         void setStat(String playerId, String key, String valueJson);
@@ -195,6 +198,11 @@ public final class HostApi {
     @HostAccess.Export
     public void message(String playerId, String text) {
         target.message(playerId, text);
+    }
+
+    @HostAccess.Export
+    public void setPlayerColor(String playerId, String color) {
+        target.setPlayerColor(playerId, color);
     }
 
     @HostAccess.Export

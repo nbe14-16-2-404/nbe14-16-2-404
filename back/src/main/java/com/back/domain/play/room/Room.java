@@ -164,6 +164,8 @@ public class Room implements HostApi.Target {
     private final Map<String, String> keyLabels = new HashMap<>();
     private boolean keyLabelsDirty;
     private final InputRest inputRest = new InputRest();
+    /** 색이 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
+    private final Set<String> recoloredPlayers = new LinkedHashSet<>();
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -355,7 +357,7 @@ public class Room implements HostApi.Target {
 
         statsDirty = true;
         p.owned.addAll(owned);
-        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name);
+        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name).put("color", p.color);
         owned.forEach(e.putArray("owned")::add);
         dispatch("join", e);
     }
@@ -588,6 +590,14 @@ public class Room implements HostApi.Target {
                 ArrayNode offset = on.putArray("o");
                 for (double v : p.riding.offset) offset.add(Math.round(v * 100) / 100.0);
             }
+        }
+        if (!recoloredPlayers.isEmpty()) {
+            ArrayNode colors = msg.putArray("colors");
+            for (String id : recoloredPlayers) {
+                PlayerState p = players.get(id);
+                if (p != null) colors.addObject().put("id", id).put("color", p.color);
+            }
+            recoloredPlayers.clear();
         }
         if (!dirtyParts.isEmpty()) {
             ArrayNode changed = msg.putArray("parts");
@@ -858,6 +868,15 @@ public class Room implements HostApi.Target {
     private void respawn(PlayerState p) {
         teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition());
         p.respawned = true;
+    }
+
+    @Override
+    public void setPlayerColor(String playerId, String color) {
+        PlayerState p = players.get(playerId);
+        // 스크립트가 내장 함수를 바꿔 runtime.js 의 검사를 피해도 색이 아닌 값을 보내지 않는다
+        if (p == null || !color.matches("#[0-9a-fA-F]{6}") || color.equals(p.color)) return;
+        p.color = color;
+        recoloredPlayers.add(playerId);
     }
 
     /** @param positionJson null 이면 시작 지점으로 되돌린다 */

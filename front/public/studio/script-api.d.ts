@@ -67,6 +67,9 @@ interface Player {
   walkSpeed: number;
   /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
   jumpPower: number;
+  /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null. 예: player.color = '#ff0000' */
+  get color(): string | null;
+  set color(value: string);
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
   /** 화면에 질문과 버튼(1~6개)을 띄우고 누른 선택지를 돌려준다. 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10) */
