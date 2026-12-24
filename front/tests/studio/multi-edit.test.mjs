@@ -6,6 +6,7 @@ import {
   centerOf,
   copyDistance,
   moveAll,
+  setField,
   sharedValue,
 } from "../../public/studio/multi-edit.js";
 
@@ -46,4 +47,57 @@ test("값이 모두 같을 때만 그 값을 준다", () => {
   const [on, off] = [{ canCollide: true }, { canCollide: false }];
   assert.equal(sharedValue([off, off], read), false);
   assert.equal(sharedValue([on, off], read), null);
+});
+
+test("고친 칸만 모든 블록에 들어가고 나머지 값은 그대로다", () => {
+  const parts = [
+    { name: "벽", color: "#111111", transparency: 0.5 },
+    { name: "문", color: "#222222", transparency: 0 },
+  ];
+
+  setField(parts, "color", "#ffffff", structuredClone(parts));
+
+  assert.deepEqual(parts, [
+    { name: "벽", color: "#ffffff", transparency: 0.5 },
+    { name: "문", color: "#ffffff", transparency: 0 },
+  ]);
+});
+
+test("값이 서로 다른 칸에 쳤다가 다시 비우면 원래 값으로 돌아간다", () => {
+  const parts = [
+    { name: "벽", text: "안녕", transparency: 0.5 },
+    { name: "문", text: "", transparency: 0 },
+  ];
+  const shown = structuredClone(parts);
+
+  for (const [field, typed] of [
+    ["name", "a"],
+    ["text", "a"],
+    ["transparency", "1"],
+  ]) {
+    setField(parts, field, typed, shown);
+    assert.equal(
+      sharedValue(parts, (p) => String(p[field])),
+      typed,
+    );
+    setField(parts, field, "", shown);
+  }
+
+  assert.deepEqual(parts, shown);
+});
+
+test("값이 같던 칸을 비우면 빈 값으로 바뀐다", () => {
+  const parts = [
+    { name: "벽", text: "안녕" },
+    { name: "벽", text: "안녕" },
+  ];
+  const shown = structuredClone(parts);
+
+  setField(parts, "text", "", shown);
+  setField(parts, "name", "", shown);
+
+  assert.deepEqual(parts, [
+    { name: "Part", text: "" },
+    { name: "Part", text: "" },
+  ]);
 });

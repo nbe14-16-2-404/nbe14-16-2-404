@@ -14,7 +14,13 @@ import { mountCodeEditor } from "./code-editor.js";
 import { DraftSaver } from "./draft-saver.js";
 import { SceneView, UNIT_EDGES } from "./engine.js";
 import { MapHistory } from "./history.js";
-import { centerOf, copyDistance, moveAll, sharedValue } from "./multi-edit.js";
+import {
+  centerOf,
+  copyDistance,
+  moveAll,
+  setField,
+  sharedValue,
+} from "./multi-edit.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
   getScripts,
@@ -313,11 +319,13 @@ const MIXED = "여러 값";
 // 색 칸은 비워 둘 수 없다. 고를 일이 없는 색으로 두어야, 고른 블록 중 하나의 색으로 모두 맞출 때도 바뀐 것으로 알아챈다
 const MIXED_COLOR = "#fefeff";
 const TEXT_PLACEHOLDER = form.text.placeholder;
+let shownParts = []; // 속성 칸에 마지막으로 보여 준 때의 블록들
 
 function showProps() {
   const parts = selectedParts();
   $("props").hidden = !parts.length;
   $("props-empty").hidden = !!parts.length;
+  shownParts = structuredClone(parts);
   if (!parts.length) return;
 
   const isMany = parts.length > 1;
@@ -355,35 +363,11 @@ function fillPlacement(p) {
   form.pz.disabled = dimension === "2d";
 }
 
-const number = (v, fallback) =>
-  Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
-
-/** 칸 이름 → 그 칸의 값을 블록에 넣는 함수. 고친 칸만 넣어야 여러 개를 골랐을 때 나머지 값이 똑같아지지 않는다 */
-const setters = {
-  name: (p) => (p.name = form.name.value || "Part"),
-  kind: (p) => (p.kind = form.kind.value),
-  color: (p) => (p.color = form.color.value),
-  transparency: (p) =>
-    (p.transparency = Math.min(
-      1,
-      Math.max(0, number(form.transparency.value, 0)),
-    )),
-  canCollide: (p) => (p.canCollide = form.canCollide.checked),
-  text: (p) => (p.text = form.text.value),
-};
-["px", "py", "pz"].forEach((k, i) => {
-  setters[k] = (p) => (p.position[i] = number(form[k].value, p.position[i]));
-});
-["sx", "sy", "sz"].forEach((k, i) => {
-  setters[k] = (p) =>
-    (p.size[i] = Math.max(0.1, number(form[k].value, p.size[i])));
-});
-
 form.addEventListener("input", (e) => {
-  for (const p of selectedParts()) {
-    setters[e.target.name](p);
-    upsert(p);
-  }
+  const { name, type, value, checked } = e.target;
+  const parts = selectedParts();
+  setField(parts, name, type === "checkbox" ? checked : value, shownParts);
+  for (const part of parts) upsert(part);
   renderTree();
   markDirty();
   $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게
@@ -421,7 +405,7 @@ function addPart(kind) {
 }
 
 function duplicate() {
-  if (!selected.size) return;
+  if (!selected.size || gizmo.dragging) return;
   // 고른 순서가 아니라 탐색기에 보이는 순서로 복제한다
   const sources = [...view.parts.values()].filter((p) => selected.has(p.id));
   const distance = copyDistance(sources);
@@ -647,7 +631,8 @@ addEventListener("keydown", (e) => {
   } else if (isSelectAll(e)) {
     e.preventDefault();
     // 코드를 크게 보는 동안에는 맵이 가려져, 고른 줄 모르고 모두 지울 수 있다
-    if (!document.body.classList.contains("max-script"))
+    // 손잡이를 끄는 동안에 바꾸면 손잡이 자리가 바뀌어 블록이 튄다
+    if (!document.body.classList.contains("max-script") && !gizmo.dragging)
       select(view.parts.keys());
   } else if (e.key === "Delete" || e.key === "Backspace") {
     // 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다

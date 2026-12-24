@@ -37,6 +37,40 @@ export function copyDistance(parts) {
   return round(max - min) + 1;
 }
 
+const number = (v, fallback) =>
+  Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
+
+/** 속성 칸 이름 → 그 칸의 값을 블록에 넣는 함수 */
+const setters = {
+  name: (p, v) => (p.name = v || "Part"),
+  kind: (p, v) => (p.kind = v),
+  color: (p, v) => (p.color = v),
+  transparency: (p, v) =>
+    (p.transparency = Math.min(1, Math.max(0, number(v, 0)))),
+  canCollide: (p, v) => (p.canCollide = v),
+  text: (p, v) => (p.text = v),
+};
+["px", "py", "pz"].forEach((field, i) => {
+  setters[field] = (p, v) => (p.position[i] = number(v, p.position[i]));
+});
+["sx", "sy", "sz"].forEach((field, i) => {
+  setters[field] = (p, v) => (p.size[i] = Math.max(0.1, number(v, p.size[i])));
+});
+
+/**
+ * 고친 칸 하나의 값만 모든 블록에 넣는다. 다른 칸까지 넣으면 나머지 값도 똑같아진다.
+ * 값이 서로 달라 비어 있던 칸을 다시 비우면 고치지 않은 것으로 보고 원래 값으로 돌려놓는다.
+ * @param shownParts 칸에 값을 보여 준 때의 블록들. parts 와 순서가 같다
+ */
+export function setField(parts, field, value, shownParts) {
+  const isRestored =
+    value === "" && sharedValue(shownParts, (p) => p[field]) === null;
+  parts.forEach((part, i) => {
+    if (isRestored) part[field] = shownParts[i][field];
+    else setters[field](part, value);
+  });
+}
+
 /** @returns 모든 블록의 값이 같으면 그 값, 하나라도 다르면 null */
 export function sharedValue(parts, read) {
   const first = read(parts[0]);
