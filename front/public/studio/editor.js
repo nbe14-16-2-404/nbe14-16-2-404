@@ -17,6 +17,7 @@ import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
   getScripts,
+  openFromAddress,
   openScripts,
   renderScriptError,
   replaceScripts,
@@ -72,6 +73,7 @@ if (game.publishedVersion > 0) showPublished(game.publishedVersion);
   view.render();
   requestAnimationFrame(loop);
 })();
+openFromAddress();
 
 /** 맵과 스크립트가 아닌 것: 이름, 설명, 허용 도메인 */
 function showInfo({ game, allowedHosts }) {
