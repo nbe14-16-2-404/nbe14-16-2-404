@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import {
   FROM_LIST,
-  type GameAppDto,
+  type PublicGameAppDto,
   formatPublishedAt,
   gameAppUrl,
   getPublicGame,
@@ -224,7 +224,7 @@ export default function GameAppPage() {
   const gameId = toGameId(useParams().id);
   // 게임 목록에서 들어왔으면 목록으로, 그 밖에는(로비, 주소로 바로 들어옴) 홈으로 돌아간다.
   const isFromList = useSearchParams().get("from") === FROM_LIST;
-  const [game, setGame] = useState<GameAppDto | null>(null);
+  const [game, setGame] = useState<PublicGameAppDto | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
@@ -285,6 +285,14 @@ export default function GameAppPage() {
             </dd>
             <dt className="text-gray-500">한 방 최대 인원</dt>
             <dd>{game.maxPlayers}명</dd>
+            {game.playingCount > 0 && (
+              <>
+                <dt className="text-gray-500">플레이 중</dt>
+                <dd className="font-bold text-green-700">
+                  {game.playingCount}명
+                </dd>
+              </>
+            )}
           </dl>
 
           <p className="text-sm break-words whitespace-pre-wrap">

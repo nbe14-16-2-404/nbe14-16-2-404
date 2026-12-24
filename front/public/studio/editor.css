@@ -164,6 +164,7 @@ textarea#script {
 .tree-item {
   padding: 3px 10px 3px 20px;
   cursor: pointer;
+  user-select: none; /* Shift+클릭으로 글자가 선택되지 않게 */
   font-size: 13px;
 }
 .tree-item:hover {
@@ -510,6 +511,24 @@ textarea#script {
   font-size: 16px;
 }
 .blocked div {
+  display: flex;
+  gap: 8px;
+}
+
+.lost-draft {
+  max-width: 420px;
+  padding: 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+.lost-draft::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.lost-draft p {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+.lost-draft div {
   display: flex;
   gap: 8px;
 }

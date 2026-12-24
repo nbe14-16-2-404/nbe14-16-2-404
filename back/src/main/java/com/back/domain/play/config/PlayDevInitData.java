@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * 개발 환경에서 데모의 샘플 게임 3개를 admin의 게임으로 넣고 발행한다. 같은 제목이 있으면 건너뛴다.
+ * 개발 환경에서 데모의 샘플 게임 4개를 admin의 게임으로 넣고 발행한다. 같은 제목이 있으면 건너뛴다.
  * 오비 게임이 파는 체크포인트 이용권도 등록한다. 게임이 이미 있는 DB에도 상품만 따로 들어간다.
  * 회원 샘플(NotProdInitData의 ApplicationRunner)이 먼저 들어가야 해서, 그 뒤에 오는 ApplicationReadyEvent에서 실행한다.
  */
@@ -27,7 +27,7 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class PlayDevInitData {
-    private static final List<String> SAMPLES = List.of("fade-obby", "coin-jump-2d", "word-chain");
+    private static final List<String> SAMPLES = List.of("fade-obby", "coin-jump-2d", "word-chain", "lava-jump");
     /** fade-obby.server.js 의 PASS 와 같아야 한다 */
     private static final String CHECKPOINT_PASS = "CHECKPOINT";
 

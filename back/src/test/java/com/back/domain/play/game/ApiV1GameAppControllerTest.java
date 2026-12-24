@@ -177,6 +177,24 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("템플릿으로 만들기: 3D 점프맵도 목록에 나오고, 만들면 스크립트 오류가 없다")
+    @WithUserDetails("user1")
+    void createFromLavaJump() throws Exception {
+        mvc.perform(get(URL + "/templates"))
+                .andExpect(jsonPath("$.data[?(@.name == 'lava-jump')].title").value("용암 점프맵"));
+
+        String created = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "우리 반 점프맵", "template": "lava-jump"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.dimension").value("3d"))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(get(URL + "/" + JsonPath.<Integer>read(created, "$.data.id") + "/draft"))
+                .andExpect(jsonPath("$.data.place.parts.length()").value(gameSampleService.load("lava-jump").place().parts.size()))
+                .andExpect(jsonPath("$.data.scriptError").doesNotExist());
+    }
+
+    @Test
     @DisplayName("템플릿으로 만들기: 설명을 비우면 템플릿 설명을 쓰고, 적으면 적은 설명을 쓴다")
     @WithUserDetails("user1")
     void createFromTemplateDescription() throws Exception {
@@ -324,6 +342,27 @@ class ApiV1GameAppControllerTest {
 
         mvc.perform(post(URL + "/" + gameId + "/publish")).andExpect(jsonPath("$.data.publishedVersion").value(2));
         assertThat(gameAppService.loadPlace(gameId, 1).script).isEqualTo("print('v1');");
+    }
+
+    ResultActions publishFrom(String savedAt) throws Exception {
+        return mvc.perform(post(URL + "/" + gameId + "/publish").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"baseSavedAt\": \"%s\"}".formatted(savedAt)));
+    }
+
+    @Test
+    @DisplayName("발행: 저장한 뒤 다른 곳에서 또 저장했으면 409-11이고 발행 버전이 그대로다. 지금 초안의 savedAt이면 발행된다")
+    @WithUserDetails("user1")
+    void publishConflict() throws Exception {
+        String mine = savedAt(save("print('내 것');"));
+        publishFrom(mine).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(1));
+
+        String other = savedAt(save("print('다른 탭');"));
+        publishFrom(mine)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-11"));
+        mvc.perform(get(URL + "/" + gameId)).andExpect(jsonPath("$.data.publishedVersion").value(1));
+
+        publishFrom(other).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(2));
     }
 
     @Test

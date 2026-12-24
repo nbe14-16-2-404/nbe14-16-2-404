@@ -35,6 +35,8 @@ interface Part extends Required<PartProps> {
   readonly alive: boolean;
   /** 플레이어가 이 블록에 닿으면 실행 */
   onTouched(fn: (player: Player, part: Part) => any): void;
+  /** 플레이어가 이 블록을 마우스로 클릭하면 실행. 너무 멀거나 다른 블록에 가려 있으면 클릭되지 않는다 */
+  onClicked(fn: (player: Player, part: Part) => any): void;
   /** 블록을 없앤다 */
   destroy(): void;
 }
@@ -50,6 +52,10 @@ interface Player {
   respawn(): void;
   /** 원하는 위치로 순간이동 */
   teleport(position: Vec3): void;
+  /** 걷는 속도. 0~50, 처음 값은 16. 0이면 걷지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
+  walkSpeed: number;
+  /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
+  jumpPower: number;
   /** 이 플레이어 화면에만 메시지를 보여 준다 */
   message(text: any): void;
   /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */

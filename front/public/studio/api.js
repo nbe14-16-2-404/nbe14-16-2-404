@@ -39,7 +39,9 @@ async function call(method, path, body) {
 
 export const getDraft = () => call("GET", "/draft");
 export const saveDraft = (draft) => call("PUT", "/draft", draft);
-export const publish = () => call("POST", "/publish");
+/** @param baseSavedAt 발행하려는 초안의 savedAt. 그사이 다른 곳에서 저장했으면 409-11 */
+export const publish = (baseSavedAt) =>
+  call("POST", "/publish", { baseSavedAt });
 export const getVersions = () => call("GET", "/versions");
 export const getVersion = (version) => call("GET", `/versions/${version}`);
 export const getSecrets = () => call("GET", "/secrets");

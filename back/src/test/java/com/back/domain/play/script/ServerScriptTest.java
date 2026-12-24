@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
+import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.ScriptModule;
 import com.back.standard.util.DueumRule;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,8 +35,10 @@ class ServerScriptTest {
         public void setPart(String id, String key, String v) { calls.add("setPart " + id + " " + key + " " + v); }
         public String createPart(String json) { calls.add("create " + json); return json.replace("{", "{\"id\":\"s1\","); }
         public void destroyPart(String id) { calls.add("destroy " + id); }
+        public void setClickable(String id) { calls.add("clickable " + id); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
+        public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
@@ -85,6 +89,60 @@ class ServerScriptTest {
                 "respawn u1",
                 "setPart a color \"#00ff00\"");
         assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void 속도와_점프를_바꿀_수_있고_범위를_벗어나면_오류가_난다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                let first;
+                const attempt = (fn) => { try { fn(); } catch (e) { print(e.message); } };
+                players.onJoin((player) => {
+                  first ??= player;
+                  print(player.walkSpeed, player.jumpPower);
+                  player.walkSpeed = 0;
+                  player.jumpPower = 60;
+                  attempt(() => { player.walkSpeed = 50.1; });
+                  attempt(() => { player.walkSpeed = NaN; });
+                  attempt(() => { player.jumpPower = '30'; });
+                  print(player.walkSpeed, player.jumpPower);
+                });
+                players.onChat(() => { first.walkSpeed = 30; print('나간 뒤 ' + first.walkSpeed); });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            assertThat(r.calls).containsExactly(
+                    "log info 16 22",
+                    "movement u1 0.0 22.0",
+                    "movement u1 0.0 60.0",
+                    "log info walkSpeed 는 0~50 숫자여야 합니다",
+                    "log info walkSpeed 는 0~50 숫자여야 합니다",
+                    "log info jumpPower 는 0~60 숫자여야 합니다",
+                    "log info 0 60");
+
+            // 나간 플레이어를 들고 있다가 바꿔도 오류가 나지 않는다
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            r.calls.clear();
+            s.dispatch("chat", "{\"playerId\":\"u2\",\"text\":\"안녕\"}");
+            assertThat(r.calls).containsExactly("log info 나간 뒤 16");
+        }
+    }
+
+    @Test
+    void 블록을_클릭하면_onClicked가_실행되고_지운_블록은_실행하지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const lava = workspace.find('Lava');
+                lava.onClicked((player, part) => player.message(part.name));
+                lava.onClicked((player, part) => part.destroy());
+                lava.onClicked((player) => player.message('지운 뒤'));
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("touch", "{\"playerId\":\"u1\",\"partId\":\"a\"}"); // 닿은 것은 클릭이 아니다
+            s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+            s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly("clickable a", "message u1 Lava", "destroy a");
     }
 
     @Test
@@ -521,9 +579,92 @@ class ServerScriptTest {
     }
 
     private static ServerScript fadeObby(Recorder r) {
+        return sample("fade-obby", r);
+    }
+
+    private static ServerScript sample(String name, Recorder r) {
         JsonMapper json = JsonMapper.builder().build();
-        GameSample sample = new GameSampleService(json).load("fade-obby");
+        GameSample sample = new GameSampleService(json).load(name);
         return new ServerScript(sample.place().script, sample.place().modules, json.writeValueAsString(sample.place().parts), r);
+    }
+
+    @Test
+    void 점프맵_샘플_용암에_닿으면_자기_체크포인트로_돌아가고_안내는_한_번만_나온다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("lava-jump", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            touch(s, "u1", "checkpoint");
+            r.calls.clear();
+            for (String id : List.of("u1", "u1", "u2")) touch(s, id, "lava");
+        }
+        assertThat(r.calls).containsExactly(
+                "teleport u1 [0,8.6,-66]",
+                "message u1 🔥 앗 뜨거워! 체크포인트에서 다시 시작해요",
+                "teleport u1 [0,8.6,-66]",
+                "respawn u2",
+                "message u2 🔥 앗 뜨거워! 처음부터 다시 시작해요");
+    }
+
+    @Test
+    void 점프맵_샘플_골인하면_기록을_남기고_처음부터_다시_한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("lava-jump", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            touch(s, "u1", "checkpoint");
+            touch(s, "u1", "goal");
+            touch(s, "u1", "goal"); // 골 위에서 또 닿아도 한 번만 센다
+            assertThat(r.calls).filteredOn(c -> c.startsWith("broadcast 🎉 철수 님 골인!")).hasSize(1);
+            assertThat(r.calls).anyMatch(c -> c.startsWith("stat u1 최고 기록(초) "))
+                    .anyMatch(c -> c.startsWith("setPart record text \"서버 최고 기록\\n철수 "));
+            assertThat(r.store.get("best")).contains("철수");
+
+            // 기다리는 동안 나간 사람은 건너뛰고, 남은 사람은 체크포인트 없이 처음부터
+            touch(s, "u2", "goal");
+            s.dispatch("leave", "{\"id\":\"u2\"}");
+            r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
+            assertThat(r.calls).contains("respawn u1").doesNotContain("respawn u2")
+                    .noneMatch(c -> c.startsWith("log error"));
+            r.calls.clear();
+            touch(s, "u1", "lava");
+            assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
+            touch(s, "u1", "goal"); // 새 판도 다시 골인할 수 있다
+            assertThat(r.calls).anyMatch(c -> c.startsWith("broadcast 🎉 철수"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 점프맵_샘플_골인할_때마다_다른_방의_새_기록도_전광판에_쓴다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("lava-jump", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            r.store.put("best", "{\"name\":\"영희\",\"seconds\":-1}"); // 다른 방에서 저장했다. 철수는 깰 수 없다
+            touch(s, "u1", "goal");
+        }
+        assertThat(r.calls).contains("setPart record text \"서버 최고 기록\\n영희 -1초\"")
+                .noneMatch(c -> c.startsWith("broadcast 🏆"));
+    }
+
+    @Test
+    void 점프맵_샘플_전광판을_지웠거나_기록을_저장하지_못해도_다시_시작한다() {
+        JsonMapper json = JsonMapper.builder().build();
+        GameSample sample = new GameSampleService(json).load("lava-jump");
+        List<Part> withoutSign = sample.place().parts.stream().filter(p -> !p.name.equals("RecordSign")).toList();
+        for (String storeError : Arrays.asList(null, "저장이 밀렸습니다")) {
+            Recorder r = new Recorder() {
+                @Override
+                public String storeSet(String key, String v) { return storeError == null ? super.storeSet(key, v) : storeError; }
+            };
+            try (ServerScript s = new ServerScript(sample.place().script, sample.place().modules, json.writeValueAsString(withoutSign), r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+                touch(s, "u1", "goal");
+                assertThat(r.calls).filteredOn(c -> c.startsWith("log error")).hasSize(storeError == null ? 0 : 1);
+                r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
+            }
+            assertThat(r.calls).contains("respawn u1");
+        }
     }
 
     @Test
