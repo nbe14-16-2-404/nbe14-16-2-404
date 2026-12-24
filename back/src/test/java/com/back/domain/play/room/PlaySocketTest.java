@@ -949,9 +949,13 @@ class PlaySocketTest {
 
         // 플레이하는 중에 새로 받게 된 블록은 tick 으로 알린다
         a.send(Map.of("t", "chat", "text", "추가"));
-        // 첫 틱보다 먼저 들어왔으면 init 으로 받은 블록이 틱에 한 번 더 온다. 새 블록이 올 때까지 읽는다
-        String later;
-        do later = a.next("tick").path("clickable").path(0).asString(""); while (List.of("", near, far).contains(later));
+        // 첫 틱보다 먼저 들어왔으면 init 으로 받은 블록이 틱에 한 번 더 온다. 새 블록과 같은 틱에 올 수도 있다
+        String later = null;
+        while (later == null) {
+            for (JsonNode part : a.next("tick").path("clickable")) {
+                if (!List.of(near, far).contains(part.asString())) later = part.asString();
+            }
+        }
         Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
         a.send(Map.of("t", "click", "id", later));
         assertThat(a.nextText()).isEqualTo("나중 " + later);
