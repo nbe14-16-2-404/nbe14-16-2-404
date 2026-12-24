@@ -25,16 +25,24 @@ const PAGE_SIZE = 10;
 // 공개 게임 목록. 회원들이 만들어 발행한 게임을 둘러보고 이름으로 찾는다. 로그인 없이 볼 수 있다.
 export default function GameListPage() {
   const { kw, page } = readGameListParams(useSearchParams());
-  const { isLogin, loginMember } = useAuthContext();
+  const { isAuthChecked, isLogin, loginMember } = useAuthContext();
+  const isFirstPage = !kw && page === 1;
+  const recentGames = useRecentGames(
+    isLogin && isFirstPage ? loginMember.id : null,
+  );
+  // 최근 플레이한 게임이 나중에 나타나거나 사라지면 목록이 움직여 다른 게임을 누르게 된다. 있는지 알 때까지 목록도 기다린다.
+  const isWaiting =
+    isFirstPage && (!isAuthChecked || (isLogin && !recentGames));
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">게임 둘러보기</h1>
       <SearchForm kw={kw} />
-      {/* 다른 계정으로 로그인하면 이전 계정의 기록을 지우고 새로 불러온다. */}
-      {isLogin && !kw && page === 1 && <RecentGames key={loginMember.id} />}
+      {recentGames && recentGames.length > 0 && (
+        <RecentGames games={recentGames} />
+      )}
       {/* 검색어가 바뀌면 앞의 결과를 지우고 새로 불러온다. 쪽만 바뀌면 받을 때까지 앞의 쪽을 보여 준다. */}
-      <GameList key={kw} kw={kw} page={page} />
+      <GameList key={kw} kw={kw} page={page} isWaiting={isWaiting} />
     </div>
   );
 }
@@ -75,26 +83,33 @@ function SearchForm({ kw }: { kw: string }) {
   );
 }
 
-// 최근 플레이한 게임. 곁들이는 정보라, 기록이 없거나 불러오지 못하면 아무것도 보여 주지 않는다.
-function RecentGames() {
-  const [games, setGames] = useState<PublicGameAppDto[] | null>(null);
+// 최근 플레이한 게임을 불러온다. 아직 모르면 null. 곁들이는 정보라, 불러오지 못하면 없는 것으로 본다.
+function useRecentGames(memberId: number | null) {
+  const [recent, setRecent] = useState<{
+    memberId: number;
+    games: PublicGameAppDto[];
+  } | null>(null);
 
   useEffect(() => {
+    if (memberId === null) return;
     let ignore = false;
 
     getRecentGames().then((res) => {
-      if (!ignore) setGames(res.ok ? res.data : []);
+      if (!ignore) setRecent({ memberId, games: res.ok ? res.data : [] });
     });
 
     return () => {
       ignore = true;
+      // 이 화면은 떠나도 상태가 남는다. 기록이 없던 회원이 플레이하고 돌아오면 새로 생긴 줄이 목록을 밀어내므로 다시 기다리게 한다.
+      setRecent((prev) => (prev?.games.length ? prev : null));
     };
-  }, []);
+  }, [memberId]);
 
-  // 받는 동안 한 줄 높이만큼 비워 둔다. 늦게 나타나면서 아래 목록을 밀어내지 않게 한다.
-  if (!games) return <div className="h-[150px]" />;
-  if (games.length === 0) return null;
+  // 다른 계정으로 로그인했으면 이전 계정의 기록은 보여 주지 않는다.
+  return recent?.memberId === memberId ? recent.games : null;
+}
 
+function RecentGames({ games }: { games: PublicGameAppDto[] }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="font-bold">최근 플레이한 게임</h2>
@@ -110,7 +125,16 @@ function RecentGames() {
   );
 }
 
-function GameList({ kw, page }: { kw: string; page: number }) {
+function GameList({
+  kw,
+  page,
+  isWaiting,
+}: {
+  kw: string;
+  page: number;
+  /** true면 목록을 받아 두기만 하고 보여 주지 않는다 */
+  isWaiting: boolean;
+}) {
   const router = useRouter();
   const [games, setGames] = useState<PublicGameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -132,6 +156,8 @@ function GameList({ kw, page }: { kw: string; page: number }) {
       ignore = true;
     };
   }, [page, kw, retryCount]);
+
+  if (isWaiting) return <p className="text-gray-500">불러오는 중</p>;
 
   return (
     <>
