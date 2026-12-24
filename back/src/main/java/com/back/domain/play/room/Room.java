@@ -11,6 +11,7 @@ import java.io.IOException;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
 import com.back.domain.shop.product.entity.Product;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -70,6 +71,8 @@ public class Room implements HostApi.Target {
     static final int MAX_PARTS = 3000;
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
+    static final int MAX_SCREEN_TEXT_CHARS = 100;
+    static final int MAX_SCREEN_TEXT_LINES = 5;
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_EARLY_LOGS = 50;
     /** print 가 위의 한도를 다 채워도 오류는 보이게, 오류만 더 쓸 수 있는 자리 */
@@ -516,9 +519,14 @@ public class Room implements HostApi.Target {
         broadcast(msg);
 
         for (PlayerState p : players.values()) {
-            if (p.newMovement == null) continue;
-            send(p, p.newMovement);
-            p.newMovement = null;
+            if (p.newMovement != null) {
+                send(p, p.newMovement);
+                p.newMovement = null;
+            }
+            if (!p.screenText.equals(p.sentScreenText)) {
+                send(p, mapper.createObjectNode().put("t", "screenText").put("text", p.screenText));
+                p.sentScreenText = p.screenText;
+            }
         }
         if (statsDirty) {
             statsDirty = false;
@@ -659,6 +667,16 @@ public class Room implements HostApi.Target {
     public void setMovement(String playerId, double walkSpeed, double jumpPower) {
         PlayerState p = players.get(playerId);
         if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower);
+    }
+
+    /** 매 틱 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값이 보낸 값과 다를 때만 보낸다 */
+    @Override
+    public String setScreenText(String playerId, String text) {
+        String shown = Arrays.stream(clip(text, MAX_SCREEN_TEXT_CHARS).split("\n", -1))
+                .limit(MAX_SCREEN_TEXT_LINES).collect(Collectors.joining("\n"));
+        PlayerState p = players.get(playerId);
+        if (p != null) p.screenText = shown;
+        return shown;
     }
 
     @Override
@@ -984,6 +1002,9 @@ public class Room implements HostApi.Target {
         long nextChatAt = Long.MIN_VALUE;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
+        /** 화면 위쪽에 떠 있는 글자와, 그중 마지막으로 화면에 보낸 값 */
+        String screenText = "";
+        String sentScreenText = "";
         long nextClickAt = Long.MIN_VALUE;
         /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
         int missedPings;

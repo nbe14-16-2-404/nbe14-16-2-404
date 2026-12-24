@@ -1,4 +1,4 @@
-// 게임 위에 글자로 보여 주는 것(제목, 순위표, 채팅, 알림, 스크립트 콘솔)의 상태.
+// 게임 위에 글자로 보여 주는 것(제목, 순위표, 화면 글자, 채팅, 알림, 스크립트 콘솔)의 상태.
 import type { PurchaseOffer, ServerMessage, StatRow } from "./messages";
 
 const MAX_CHAT_LINES = 8;
@@ -18,6 +18,8 @@ export type HudState = {
   dimension: "2d" | "3d";
   myId: string;
   rows: StatRow[];
+  /** 스크립트가 player.screenText로 정한 글자. 없으면 빈 문자열 */
+  screenText: string;
   chat: { key: number; name: string; text: string }[];
   toasts: { key: number; text: string }[];
   logs: { key: number; level: string; text: string }[];
@@ -47,6 +49,7 @@ export const initialHud: HudState = {
   dimension: "3d",
   myId: "",
   rows: [],
+  screenText: "",
   chat: [],
   toasts: [],
   logs: [],
@@ -111,6 +114,8 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       };
     case "stats":
       return { ...state, rows: action.rows };
+    case "screenText":
+      return { ...state, screenText: action.text };
     case "msg":
       return {
         ...state,

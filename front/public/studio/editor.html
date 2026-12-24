@@ -361,6 +361,7 @@ players.onLeave((player) => { })
 player.name / player.position
 player.respawn()
 player.message('텍스트')
+player.screenText = '남은 시간 30초'  // 화면 위쪽에 계속 떠 있는 글자. ''로 지움
 player.setStat('코인', 3) / player.getStat('코인')
 player.teleport([x, y, z])
 player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16

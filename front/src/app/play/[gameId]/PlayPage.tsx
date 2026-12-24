@@ -209,17 +209,22 @@ export default function PlayPage() {
             <Leaderboard rows={hud.rows} myId={hud.myId} />
           </div>
 
-          <div
-            role="status"
-            className="pointer-events-none absolute inset-x-0 top-16 flex flex-col items-center gap-2"
-          >
-            {hud.toasts.map((toast) => (
-              <Toast
-                key={toast.key}
-                text={toast.text}
-                onDone={() => dispatch({ t: "removeToast", key: toast.key })}
-              />
-            ))}
+          <div className="pointer-events-none absolute inset-x-0 top-16 flex flex-col items-center gap-2">
+            {/* 매초 바뀔 수 있어서, 화면 낭독기가 계속 읽지 않게 role="status" 밖에 둔다 */}
+            {hud.screenText && (
+              <p className="max-w-1/3 rounded-lg bg-black/55 px-4 py-2 text-center text-lg font-bold break-words whitespace-pre-wrap text-white">
+                {hud.screenText}
+              </p>
+            )}
+            <div role="status" className="flex flex-col items-center gap-2">
+              {hud.toasts.map((toast) => (
+                <Toast
+                  key={toast.key}
+                  text={toast.text}
+                  onDone={() => dispatch({ t: "removeToast", key: toast.key })}
+                />
+              ))}
+            </div>
           </div>
 
           <div className="pointer-events-none absolute bottom-3 left-3 flex w-96 max-w-[calc(100%-1.5rem)] flex-col gap-1 text-sm text-white">
