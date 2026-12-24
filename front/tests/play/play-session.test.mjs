@@ -339,6 +339,21 @@ test("천장이 낮으면 커지지 않고, 벗어나면 커진다", () => {
   assert.deepEqual(shape("하준").slice(0, 2), [2, 0]);
 });
 
+test("커진 채 천장이 낮은 자리로 순간이동하면, 지붕에 올라가지 않고 처음 크기로 선다", () => {
+  const roof = {
+    ...block("roof", 20),
+    position: [20, 5.5, 0],
+    size: [6, 1, 6],
+  };
+  enter({ parts: [FLOOR, roof] });
+  receive({ t: "scale", scale: 2 });
+  runFrames(2);
+  receive({ t: "teleport", p: [20, 2.05, 0], n: 2 });
+  runFrames(10);
+  assert.deepEqual(look("하준").p, [20, 2, 0]);
+  assert.deepEqual(shape("하준").slice(0, 2), [1, 0]);
+});
+
 test("커진 채 낀 자리로 순간이동하면, 발을 처음 크기에 맞춰 놓고 다시 커진다", () => {
   enter();
   receive({ t: "scale", scale: 2 });
