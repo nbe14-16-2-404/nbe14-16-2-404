@@ -37,15 +37,16 @@ function checkRules(word) {
   return null;
 }
 
-/** 봇이 낼 단어. 이을 단어가 없으면 null. 사전이 고장 나면 예외 */
-async function botFindWord() {
+/** 봇이 낼 단어. 이을 단어가 없으면 null. 사전이 고장 나면 예외. 기다리는 동안 게임이 끝날 수 있어 g 를 받는다 */
+async function botFindWord(g) {
   // 봇은 늘 사람 다음 차례라 앞 단어가 있다. 혹시 없으면 아무 글자로 시작한다
-  const starts = game.lastWord ? korean.allowedFirstChars(game.lastWord) : ['가'];
+  const starts = g.lastWord ? korean.allowedFirstChars(g.lastWord) : ['가'];
   for (const ch of starts.sort(() => Math.random() - 0.5)) {
     for (let i = 0; i < BOT_PICK_TRIES; i++) {
       const word = await korean.randomNoun({ startsWith: ch });
+      if (game !== g) return null; // 그 사이 시간 초과로 게임이 끝났다
       if (word === null) break; // 이 글자로 시작하는 명사가 없다
-      if (!game.used.has(word)) return word;
+      if (!g.used.has(word)) return word;
     }
   }
   return null;
@@ -165,20 +166,21 @@ async function submit(player, word) {
 }
 
 async function botMove() {
-  if (!game || !current().isBot) return;
+  if (!game || !current().isBot || game.botThinking) return;
   const g = game;
-  g.busy = true;
+  // 봇이 고르는 동안에는 시간을 멈추지 않는다. 사전이 느리거나 고장 나도 봇 차례는 20초 안에 끝난다
+  g.botThinking = true;
   let word;
   try {
-    word = await botFindWord();
+    word = await botFindWord(g);
   } catch (e) {
     print('봇 단어 고르기 실패:', e.message);
   }
-  if (game !== g) return;
-  g.busy = false;
+  g.botThinking = false;
+  if (game !== g || !current().isBot) return; // 그 사이 시간 초과로 끝났다
   if (word === undefined) {
     // 사전이 잠깐 안 되면 다시 고른다. 그동안 시간은 흐르므로 계속 안 되면 시간 초과로 진다
-    if (current().isBot) after(2, botMove);
+    after(2, botMove);
     return;
   }
   if (word) accept(BOT, word);

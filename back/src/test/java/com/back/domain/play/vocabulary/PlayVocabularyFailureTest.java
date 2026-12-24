@@ -354,4 +354,17 @@ class PlayVocabularyFailureTest {
         assertThat(randomNoun(1, '가').word()).isIn(saved);
         verify(wordService, times(1)).findNounsStartingWith('가');
     }
+
+    @Test
+    @DisplayName("단어 고르기: DB에 단어가 넉넉해도 maxLength에 맞는 것이 없으면 사전을 본다")
+    void randomNounAsksDictionaryWhenNoneFits() throws Exception {
+        List<String> saved = List.of("가나다", "가나라", "가나마", "가나바", "가나사", "가나아", "가나자", "가나차", "가나카", "가나타");
+        when(wordService.findSavedNounNamesStartingWith('가')).thenReturn(saved);
+        when(wordService.findNounsStartingWith('가')).thenReturn(List.of(entry("가나다"), entry("가방")));
+
+        CompletableFuture<PlayVocabularyService.RandomNoun> result = new CompletableFuture<>();
+        service.randomNoun(1, '가', 2, result::complete);
+        assertThat(result.get(3, TimeUnit.SECONDS).word()).isEqualTo("가방");
+        verify(wordService, times(1)).findNounsStartingWith('가');
+    }
 }

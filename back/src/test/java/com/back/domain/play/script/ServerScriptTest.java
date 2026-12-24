@@ -667,6 +667,30 @@ class ServerScriptTest {
     }
 
     @Test
+    void 끝말잇기_샘플_봇이_고르는_동안에도_시간은_흘러_사전이_답하지_않으면_20초_뒤에_진다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            chat(s, "u1", "!시작");
+            int tick = r.calls.stream().filter(c -> c.matches("timer \\d+ 1000 true")).map(c -> Integer.parseInt(c.split(" ")[1])).findFirst().orElseThrow();
+            chat(s, "u1", "사과");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+
+            fireTimers(s, r, 1500);
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 2 과 100");
+            // 사전이 답하지 않아도 봇 차례 시간은 흐른다
+            for (int i = 0; i < 20; i++) s.dispatch("timer", "{\"id\":" + tick + "}");
+            assertThat(r.calls).contains("broadcast 🤖 봇 탈락! (시간 초과)", "stat u1 승리 1");
+
+            // 늦게 온 결과는 무시한다
+            r.calls.clear();
+            s.dispatch("randomNoun", "{\"id\":2,\"word\":\"과자\"}");
+            assertThat(r.calls).noneMatch(c -> c.startsWith("broadcast") || c.startsWith("randomNoun"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
     void 끝말잇기_샘플_봇은_사전이_안_되면_다시_고르고_이을_단어가_없으면_진다() {
         Recorder r = new Recorder();
         try (ServerScript s = sample("word-chain", r)) {

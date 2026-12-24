@@ -213,10 +213,11 @@ public class PlayVocabularyService {
         try {
             List<String> saved = withDb(() -> wordService.findSavedNounNamesStartingWith(firstChar));
             List<String> names = fitting(saved, maxLength);
-            // 넉넉한지는 maxLength로 거르기 전 개수로 본다. 사전 조회도 그 글자를 이미 받아 DB에 넣었으면 사전을 부르지 않으므로,
-            // 거른 뒤 개수로 보면 좁은 조건에서 사전도 부르지 않으면서 사전 자리와 하루 한도만 쓴다.
+            // DB에 단어가 넉넉하고 조건에 맞는 것이 있으면 사전 자리와 하루 한도를 쓰지 않는다.
             // 봇은 차례마다 부르므로 매번 한도를 세면 모든 게임이 함께 쓰는 하루 한도가 금방 바닥난다.
-            if (saved.size() >= ENOUGH_SAVED_NOUNS) return pick(names);
+            // 넉넉한지는 maxLength로 거르기 전 개수로 본다. 거른 뒤 개수로 보면 좁은 조건에서 매번 한도를 쓴다.
+            // 거른 뒤 하나도 없으면 사전에 맞는 단어가 있을 수 있으므로 사전을 본다.
+            if (saved.size() >= ENOUGH_SAVED_NOUNS && !names.isEmpty()) return pick(names);
 
             String failure = null;
             if (!acquireDictionary()) {
