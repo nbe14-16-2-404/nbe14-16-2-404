@@ -1191,6 +1191,7 @@ export interface components {
             transparency: number;
             canCollide: boolean;
             text: string;
+            locked: boolean;
         };
         Place: {
             dimension: string;

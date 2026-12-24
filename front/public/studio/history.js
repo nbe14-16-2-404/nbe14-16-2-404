@@ -7,7 +7,13 @@ const MAX_STEPS = 100;
 const MERGE_MS = 1000; // 같은 칸을 이 시간 안에 이어서 바꾸면 한 단계로 묶는다
 
 // 문자열로 비교하므로, 나중에 채워진 속성도 늘 같은 자리에 오게 맨 앞에 둔다
-const DEFAULTS = { kind: "Part", transparency: 0, canCollide: true, text: "" };
+const DEFAULTS = {
+  kind: "Part",
+  transparency: 0,
+  canCollide: true,
+  text: "",
+  locked: false,
+};
 
 /** 값을 안 적은 것과 기본값을 적은 것을 같게 본다. 속성 칸을 건드리면 기본값이 채워지는데, 그것만으로 기록이 생기지 않게 */
 const serialize = (part) =>
@@ -18,6 +24,7 @@ const serialize = (part) =>
     transparency: part.transparency || DEFAULTS.transparency,
     canCollide: part.canCollide !== false,
     text: part.text || DEFAULTS.text,
+    locked: part.locked || DEFAULTS.locked,
   });
 
 /** @returns {{ dimension: string, parts: Map<string, string> }} parts 는 블록 id → JSON. 순서는 탐색기에 보이는 순서 */

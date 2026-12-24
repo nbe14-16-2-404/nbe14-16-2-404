@@ -45,3 +45,14 @@ test("모두 고르기는 목록에 보이는 블록만 고르고, 탐색기가 
   assert.deepEqual(targets("door", true), ["p0", "p1", "p2", "p3"]);
   assert.deepEqual(targets("", false), ["p0", "p1", "p2", "p3"]);
 });
+
+test("모두 고르기는 잠긴 블록을 뺀다", () => {
+  const [door, ...others] = parts;
+  assert.deepEqual(
+    selectAllTargets([{ ...door, locked: true }, ...others], {
+      query: "door",
+      isTreeHidden: false,
+    }),
+    [parts[2]],
+  );
+});

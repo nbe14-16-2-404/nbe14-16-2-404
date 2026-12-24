@@ -287,7 +287,7 @@ class ApiV1GameAppControllerTest {
     @WithUserDetails("user1")
     void saveAndLoadDraft() throws Exception {
         save("print(1);", """
-                [{"id": "a", "name": "Lava", "position": [0, 1, 2], "size": [4, 1, 4], "color": "#ff0000"},
+                [{"id": "a", "name": "Lava", "position": [0, 1, 2], "size": [4, 1, 4], "color": "#ff0000", "locked": true},
                  {"id": "a", "name": "같은 id", "position": [99999, 0, 0]}, null]""", "[\"https://API.example.com/v1\"]")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.scriptError").doesNotExist());
@@ -298,6 +298,8 @@ class ApiV1GameAppControllerTest {
                 .andExpect(jsonPath("$.data.place.script").value("print(1);"))
                 .andExpect(jsonPath("$.data.place.parts.length()").value(2))
                 .andExpect(jsonPath("$.data.place.parts[0].color").value("#ff0000"))
+                .andExpect(jsonPath("$.data.place.parts[0].locked").value(true))
+                .andExpect(jsonPath("$.data.place.parts[1].locked").value(false)) // 잠금이 생기기 전의 맵에는 값이 없다
                 .andExpect(jsonPath("$.data.place.parts[1].id").value(not("a")))
                 .andExpect(jsonPath("$.data.place.parts[1].position[0]").value(5000.0))
                 .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));
@@ -442,7 +444,7 @@ class ApiV1GameAppControllerTest {
             mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                             {"title": "게임", "description": "", "allowedHosts": [],
                              "place": {"dimension": "3d", "script": "// %1$s",
-                                       "parts": [{"id": "%1$s-part", "name": "%1$s-part", "kind": "Part", "position": [1, 2, 3], "size": [4, 5, 6]}],
+                                       "parts": [{"id": "%1$s-part", "name": "%1$s-part", "kind": "Part", "position": [1, 2, 3], "size": [4, 5, 6], "locked": true}],
                                        "modules": [{"name": "%1$s-module", "code": "// %1$s-module"}]}}
                             """.formatted(name)))
                     .andExpect(status().isOk());
@@ -458,6 +460,7 @@ class ApiV1GameAppControllerTest {
                     .andExpect(jsonPath("$.data.place.parts.length()").value(1))
                     .andExpect(jsonPath("$.data.place.parts[0].name").value(name + "-part"))
                     .andExpect(jsonPath("$.data.place.parts[0].size[2]").value(6))
+                    .andExpect(jsonPath("$.data.place.parts[0].locked").value(true))
                     .andExpect(jsonPath("$.data.place.modules.length()").value(1))
                     .andExpect(jsonPath("$.data.place.modules[0].name").value(name + "-module"))
                     .andExpect(jsonPath("$.data.place.modules[0].code").value("// " + name + "-module"));

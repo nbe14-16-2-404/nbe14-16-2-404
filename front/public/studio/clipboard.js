@@ -14,8 +14,17 @@ const isVector = (v) =>
 
 /** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매긴다 */
 function cleanPart(part) {
-  const { name, kind, position, size, color, transparency, canCollide, text } =
-    part;
+  const {
+    name,
+    kind,
+    position,
+    size,
+    color,
+    transparency,
+    canCollide,
+    text,
+    locked,
+  } = part;
   return {
     name:
       (typeof name === "string" && name.trim() && name.slice(0, 50)) || "Part",
@@ -29,6 +38,7 @@ function cleanPart(part) {
     transparency: Number.isFinite(transparency) ? clamp(transparency, 0, 1) : 0,
     canCollide: canCollide !== false,
     text: typeof text === "string" ? text.slice(0, 80) : "",
+    locked: locked === true,
   };
 }
 

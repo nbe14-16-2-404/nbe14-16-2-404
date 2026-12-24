@@ -17,6 +17,7 @@ const wall = {
   transparency: 0.5,
   canCollide: false,
   text: "안녕\n하세요",
+  locked: true,
 };
 const read = (...parts) => readParts(JSON.stringify(parts));
 const at = (...position) => ({ position, size: [4, 1, 4] });
@@ -43,6 +44,7 @@ test("이상한 값은 서버와 같은 기본값과 범위로 맞춘다", () =>
     color: ["#123456"], // 정규식은 배열도 글자로 바꿔 통과시킨다
     transparency: "1",
     text: ["<img>"],
+    locked: "false",
   });
   assert.deepEqual(part, {
     name: "Part",
@@ -53,6 +55,7 @@ test("이상한 값은 서버와 같은 기본값과 범위로 맞춘다", () =>
     transparency: 0,
     canCollide: true,
     text: "",
+    locked: false,
   });
   assert.equal(read({ ...wall, color: "red" })[0].color, "#a3a3a3");
   const [long] = read({

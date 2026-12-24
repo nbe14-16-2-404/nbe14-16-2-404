@@ -320,7 +320,8 @@ public class Room implements HostApi.Target {
         init.put("title", title);
         init.put("draft", draft);
         init.put("dimension", dimension);
-        init.set("parts", mapper.valueToTree(parts.values()));
+        ArrayNode partList = init.putArray("parts");
+        for (Part part : parts.values()) partList.add(partJson(part));
         clickableParts.forEach(init.putArray("clickable")::add);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
@@ -538,7 +539,7 @@ public class Room implements HostApi.Target {
             ArrayNode changed = msg.putArray("parts");
             for (String id : dirtyParts) {
                 Part part = parts.get(id);
-                if (part != null) changed.add(mapper.valueToTree(part));
+                if (part != null) changed.add(partJson(part));
             }
             dirtyParts.clear();
         }
@@ -631,6 +632,13 @@ public class Room implements HostApi.Target {
 
     private void dispatchTouch(String type, PlayerState p, String partId) {
         dispatch(type, mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
+    }
+
+    /** 플레이 화면에 보낼 블록. 에디터에서만 쓰는 값은 뺀다 */
+    private ObjectNode partJson(Part part) {
+        ObjectNode json = mapper.valueToTree(part);
+        json.remove("locked");
+        return json;
     }
 
     private static boolean overlaps(double[] center, Part part, double margin) {

@@ -28,6 +28,8 @@ public class Part {
     public boolean canCollide = true;
     /** 블록 앞뒷면에 쓰이는 글자 (전광판, 이름표). 로블록스의 SurfaceGui + TextLabel 을 단순화한 것. \n 으로 줄바꿈 */
     public String text = "";
+    /** 에디터에서 실수로 고르거나 옮기지 않게 잠근 블록. 플레이에는 영향이 없다 */
+    public boolean locked = false;
 
     public Part copy() {
         Part p = new Part();
@@ -40,6 +42,7 @@ public class Part {
         p.transparency = transparency;
         p.canCollide = canCollide;
         p.text = text;
+        p.locked = locked;
         return p;
     }
 

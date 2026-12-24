@@ -24,12 +24,15 @@ import { SceneView, UNIT_EDGES } from "./engine.js";
 import { focus2d, focus3d } from "./focus-view.js";
 import { MapHistory } from "./history.js";
 import {
+  SNAP,
   centerOf,
   copyDistance,
+  hasLocked,
   moveAll,
   setField,
   sharedValue,
 } from "./multi-edit.js";
+import { nudgeDelta } from "./nudge.js";
 import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
@@ -203,7 +206,7 @@ function setupControls() {
   }
 
   gizmo = new TransformControls(view.camera, dom);
-  gizmo.setTranslationSnap(0.5);
+  gizmo.setTranslationSnap(SNAP);
   gizmo.setScaleSnap(0.5);
   gizmo.showZ = !is2d;
   gizmo.addEventListener("dragging-changed", (e) => {
@@ -251,7 +254,8 @@ function attachGizmo() {
   $("mode-move").classList.toggle("on", mode === "translate");
   $("mode-scale").classList.toggle("on", mode === "scale");
   $("mode-scale").disabled = isMany;
-  if (isMany) {
+  if (hasLocked(selectedParts())) gizmo.detach();
+  else if (isMany) {
     movedTo = centerOf(selectedParts());
     pivot.position.set(...movedTo);
     gizmo.attach(pivot);
@@ -288,6 +292,40 @@ function moveSelected() {
   markDirty();
 }
 
+/** 화살표 키로 옮기기. 화면을 클릭한 뒤처럼 아무 칸에도 포커스가 없을 때만 한다 */
+function nudge(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.activeElement !== document.body) return;
+  if (!selected.size || !canEditMap()) return;
+  const right = new THREE.Vector3().setFromMatrixColumn(
+    view.camera.matrixWorld,
+    0,
+  );
+  const delta = nudgeDelta(e.key, {
+    dimension,
+    right: right.toArray(),
+    isBig: e.shiftKey,
+  });
+  if (!delta) return;
+  e.preventDefault(); // 방금 클릭한 탐색기나 속성 칸이 함께 스크롤되지 않게
+  const parts = selectedParts();
+  if (hasLocked(parts)) return warnLocked("옮기지");
+  moveAll(parts, delta);
+  for (const part of parts) upsert(part);
+  attachGizmo(); // 여러 개일 때 손잡이도 따라가게
+  if (parts.length === 1) fillPlacement(parts[0]);
+  markDirty();
+  recordEdit(`${[...selected]}.nudge`); // 이어서 누르면 한 단계로 묶는다
+}
+
+function warnLocked(action) {
+  setStatus(
+    (dirty ? "저장 안 됨 · " : "") +
+      `${action} 못함: 고른 블록 중에 잠긴 것이 있습니다`,
+    "error",
+  );
+}
+
 // 클릭으로 선택 (드래그로 카메라를 돌린 경우는 제외)
 let downAt = null;
 view.renderer.domElement.addEventListener("pointerdown", (e) => {
@@ -304,7 +342,11 @@ view.renderer.domElement.addEventListener("pointerup", (e) => {
   );
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, view.camera);
-  const hit = ray.intersectObjects([...view.meshes.values()], false)[0];
+  // 잠긴 블록은 없는 것처럼 지나쳐 뒤의 블록을 고른다
+  const targets = [...view.meshes.values()].filter(
+    (mesh) => !view.parts.get(mesh.userData.partId).locked,
+  );
+  const hit = ray.intersectObjects(targets, false)[0];
   if (hit) pick(hit.object.userData.partId, e);
   else if (!e.shiftKey) select([]);
 });
@@ -335,11 +377,11 @@ const outlineMaterial = new THREE.LineBasicMaterial({
 });
 let outlines = [];
 
-/** 여러 개를 골랐을 때는 손잡이가 하나뿐이라, 고른 블록마다 테두리를 그려 보여 준다 */
+/** 여러 개를 골랐을 때는 손잡이가 하나뿐이고 잠긴 블록에는 손잡이가 없어서, 고른 블록마다 테두리를 그려 보여 준다 */
 function renderOutlines() {
   for (const outline of outlines) outline.removeFromParent();
   outlines = [];
-  if (selected.size < 2) return;
+  if (selected.size < 2 && !hasLocked(selectedParts())) return;
   for (const id of selected) {
     const mesh = view.meshes.get(id);
     const outline = new THREE.LineSegments(UNIT_EDGES, outlineMaterial);
@@ -360,7 +402,10 @@ function renderTree() {
   for (const part of parts) {
     const li = document.createElement("li");
     li.className = "tree-item" + (selected.has(part.id) ? " selected" : "");
-    li.textContent = (part.kind === "Spawn" ? "🚩 " : "🟫 ") + part.name;
+    li.textContent =
+      (part.kind === "Spawn" ? "🚩 " : "🟫 ") +
+      part.name +
+      (part.locked ? " 🔒" : "");
     li.onclick = (e) => pick(part.id, e);
     ul.appendChild(li);
   }
@@ -399,6 +444,10 @@ function showProps() {
   form.px.closest("fieldset").hidden = isMany;
   form.sx.closest("fieldset").hidden = isMany;
   if (!isMany) fillPlacement(parts[0]);
+  const isLocked = hasLocked(parts);
+  form.px.closest("fieldset").disabled = isLocked;
+  form.sx.closest("fieldset").disabled = isLocked;
+  $("props-locked").hidden = !isLocked;
 
   const name = sharedValue(parts, (p) => p.name);
   form.name.value = name ?? "";
@@ -413,6 +462,9 @@ function showProps() {
   const canCollide = sharedValue(parts, (p) => p.canCollide !== false);
   form.canCollide.checked = canCollide === true;
   form.canCollide.indeterminate = canCollide === null;
+  const locked = sharedValue(parts, (p) => !!p.locked);
+  form.locked.checked = locked === true;
+  form.locked.indeterminate = locked === null;
   const text = sharedValue(parts, (p) => p.text || "");
   form.text.value = text ?? "";
   form.text.placeholder = text === null ? MIXED : TEXT_PLACEHOLDER;
@@ -433,6 +485,10 @@ form.addEventListener("input", (e) => {
   const parts = selectedParts();
   setField(parts, name, type === "checkbox" ? checked : value, shownParts);
   for (const part of parts) upsert(part);
+  if (name === "locked") {
+    attachGizmo();
+    renderOutlines();
+  }
   renderTree();
   markDirty();
   $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게
@@ -544,6 +600,7 @@ addEventListener(
 
 function remove() {
   if (!selected.size) return;
+  if (hasLocked(selectedParts())) return warnLocked("지우지");
   for (const id of selected) view.removePart(id);
   select([]);
   markDirty();
@@ -779,7 +836,7 @@ addEventListener("keydown", (e) => {
   else if (e.key === "2") setMode("scale");
   else if (isFocusKey(e)) {
     if (canEditMap() && !isTextField(document.activeElement)) focusSelected();
-  }
+  } else nudge(e);
 });
 
 addEventListener("beforeunload", (e) => {
