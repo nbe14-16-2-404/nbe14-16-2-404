@@ -293,11 +293,30 @@ export function createAvatar(name, color) {
     new THREE.MeshBasicMaterial({ color: "#333333" }),
   );
   face.position.set(0, PLAYER_HALF[1] - 0.5, -0.62); // -z 쪽이 앞
-  group.add(body, head, face);
+  // 이름표는 커지지 않게, 몸만 따로 묶는다
+  const figure = new THREE.Group();
+  figure.add(body, head, face);
+  group.add(figure);
   group.userData.body = body;
+  group.userData.figure = figure;
   group.userData.transparency = 0;
-  group.add(makeLabel(name));
+  addAboveHead(group, makeLabel(name), 1.2);
   return group;
+}
+
+/** 머리 위로 gap 만큼 띄워 붙인다. 캐릭터의 크기가 바뀌면 setAvatarScale 이 함께 옮긴다 */
+function addAboveHead(avatar, sprite, gap) {
+  sprite.userData.gap = gap;
+  sprite.position.y = PLAYER_HALF[1] * avatar.userData.figure.scale.y + gap;
+  avatar.add(sprite);
+}
+
+/** 캐릭터의 크기(배)를 바꾼다. 이름표와 말풍선은 크기는 그대로 두고 머리 위로 옮긴다 */
+export function setAvatarScale(avatar, scale) {
+  avatar.userData.figure.scale.setScalar(scale);
+  for (const child of avatar.children)
+    if (child.isSprite)
+      child.position.y = PLAYER_HALF[1] * scale + child.userData.gap;
 }
 
 export function setAvatarColor(avatar, color) {
@@ -353,7 +372,6 @@ function makeLabel(text) {
     }),
   );
   sprite.scale.set(6, 1.5, 1);
-  sprite.position.y = PLAYER_HALF[1] + 1.2;
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -366,7 +384,7 @@ const BUBBLE_LINES = 3;
 export function addBubble(avatar, text) {
   const sprite = createBubble(text);
   fadeMaterial(sprite.material, avatar.userData.transparency);
-  avatar.add(sprite);
+  addAboveHead(avatar, sprite, 2);
   return sprite;
 }
 
@@ -403,7 +421,6 @@ function createBubble(text) {
   );
   sprite.scale.set(canvas.width / 45, canvas.height / 45, 1);
   sprite.center.set(0.5, 0); // 줄이 늘면 위로 커진다
-  sprite.position.y = PLAYER_HALF[1] + 2;
   sprite.renderOrder = 11;
   return sprite;
 }
@@ -491,9 +508,10 @@ function makeTextTexture(text, bg, w, h, scale) {
   return tex;
 }
 
-function overlaps(c, part) {
+/** 중심이 c 이고 반 크기가 half 인 캐릭터가 블록과 겹치는지 */
+export function overlaps(c, part, half = PLAYER_HALF) {
   for (let i = 0; i < 3; i++) {
-    if (Math.abs(c[i] - part.position[i]) >= PLAYER_HALF[i] + part.size[i] / 2)
+    if (Math.abs(c[i] - part.position[i]) >= half[i] + part.size[i] / 2)
       return false;
   }
   return true;
@@ -502,9 +520,10 @@ function overlaps(c, part) {
 /**
  * 캐릭터를 vel 만큼 움직이고 블록과 부딪히면 멈춘다.
  * 축(x → z → y)마다 따로 움직이고, 겹치면 그 축에서만 밀어낸다. 빠를 때 블록을 뚫지 않게 0.4 단위씩 나눠 움직인다.
+ * @param {readonly number[]} half 캐릭터 상자의 반 크기. 스크립트가 캐릭터의 크기를 바꾸면 달라진다
  * @returns {boolean} 땅에 서 있는지
  */
-export function moveAndCollide(pos, vel, dt, parts, lockZ) {
+export function moveAndCollide(pos, vel, dt, parts, lockZ, half = PLAYER_HALF) {
   const solids = parts.filter((p) => p.canCollide !== false);
   const delta = [vel[0] * dt, vel[1] * dt, lockZ ? 0 : vel[2] * dt];
   const steps = Math.max(1, Math.ceil(Math.max(...delta.map(Math.abs)) / 0.4));
@@ -515,11 +534,10 @@ export function moveAndCollide(pos, vel, dt, parts, lockZ) {
       if (d === 0) continue;
       pos[axis] += d;
       for (const p of solids) {
-        if (!overlaps(pos, p)) continue;
+        if (!overlaps(pos, p, half)) continue;
         const sign = Math.sign(d);
         pos[axis] =
-          p.position[axis] -
-          sign * (p.size[axis] / 2 + PLAYER_HALF[axis] + 1e-4);
+          p.position[axis] - sign * (p.size[axis] / 2 + half[axis] + 1e-4);
         if (axis === 1) {
           if (d < 0) grounded = true;
           vel[1] = 0;
@@ -529,8 +547,8 @@ export function moveAndCollide(pos, vel, dt, parts, lockZ) {
   }
   // 움직이는 발판이 캐릭터를 파고들었으면 위로 올려준다
   for (const p of solids) {
-    if (overlaps(pos, p) && pos[1] > p.position[1]) {
-      pos[1] = p.position[1] + p.size[1] / 2 + PLAYER_HALF[1] + 1e-4;
+    if (overlaps(pos, p, half) && pos[1] > p.position[1]) {
+      pos[1] = p.position[1] + p.size[1] / 2 + half[1] + 1e-4;
       vel[1] = Math.max(vel[1], 0);
       grounded = true;
     }

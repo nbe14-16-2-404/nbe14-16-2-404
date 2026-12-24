@@ -14,14 +14,15 @@ globalThis.document = {
 const { addBubble, createAvatar, setAvatarTransparency, shownTransparency } =
   await import("../../public/studio/engine.js");
 
+const materialsOf = (avatar) => {
+  const materials = [];
+  avatar.traverse((o) => o.material && materials.push(o.material));
+  return materials;
+};
 /** 그리는 방식을 정하는 값. 몸통·머리·얼굴·이름표(·말풍선) 순서 */
 const looks = (avatar) =>
-  avatar.children.map(({ material: m }) => [
-    m.opacity,
-    m.transparent,
-    m.depthWrite,
-  ]);
-const versions = (avatar) => avatar.children.map((o) => o.material.version);
+  materialsOf(avatar).map((m) => [m.opacity, m.transparent, m.depthWrite]);
+const versions = (avatar) => materialsOf(avatar).map((m) => m.version);
 
 test("투명하게 하면 그 캐릭터의 모든 부분이 함께 투명해지고, 0이면 처음 모습으로 돌아온다", () => {
   const [mine, other] = [

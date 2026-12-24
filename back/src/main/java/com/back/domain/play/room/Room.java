@@ -62,6 +62,13 @@ public class Room implements HostApi.Target {
     static final int TICK_MS = 50;
     /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 engine.js 의 PLAYER_HALF 와 같아야 한다 */
     static final double[] PLAYER_HALF = {1, 2, 1};
+    /** 스크립트가 정할 수 있는 캐릭터 크기(배). runtime.js 의 MIN_SCALE, MAX_SCALE 과 같아야 한다 */
+    static final double MIN_SCALE = 0.5;
+    static final double MAX_SCALE = 3;
+    /** 순간이동한 자리에서 이만큼 겹친 것은 끼인 것이 아니다. playerSize.ts 의 isStuck 과 같아야 한다 */
+    private static final double STUCK_SLACK = 0.01;
+    /** 화면에 보낸 크기를 몇 개까지 기억할지. 크기를 틱마다 바꿔도 5초 늦은 답까지 알아본다 */
+    private static final int MAX_SENT_SCALES = 100;
     /** 위치 검사용 최대 속도. 가장 빠르게 걸으면서(50) 가장 빠르게 떨어질 때(80)의 94.4보다 커야 한다 */
     static final double MAX_SPEED = 95;
     /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
@@ -169,6 +176,8 @@ public class Room implements HostApi.Target {
     private final Set<String> recoloredPlayers = new LinkedHashSet<>();
     /** 투명도가 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
     private final Set<String> fadedPlayers = new LinkedHashSet<>();
+    /** 화면에서 크기가 바뀌어 다음 틱에 모두에게 알릴 플레이어 */
+    private final Set<String> resizedPlayers = new LinkedHashSet<>();
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -328,7 +337,7 @@ public class Room implements HostApi.Target {
         p.name = name;
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
         p.outbox = new Outbox(raw);
-        p.pos = spawnPosition();
+        p.pos = spawnPosition(1);
         p.path.reset(p.pos);
         p.move.reset(now());
         players.put(p.id, p);
@@ -464,17 +473,37 @@ public class Room implements HostApi.Target {
         for (double v : np) if (!Double.isFinite(v)) return;
         if ("2d".equals(dimension)) np[2] = 0;
 
-        double dist = Math.sqrt(sq(np[0] - p.pos[0]) + sq(np[1] - p.pos[1]) + sq(np[2] - p.pos[2]));
+        double bodyScale = readBodyScale(p, m);
+        // 크기가 바뀌면 발은 그대로 있고 중심만 오르내린다. 그만큼은 움직인 거리로 세지 않는다
+        double lift = PLAYER_HALF[1] * (bodyScale - p.bodyScale);
+        double dist = Math.sqrt(sq(np[0] - p.pos[0]) + sq(np[1] - p.pos[1] - lift) + sq(np[2] - p.pos[2]));
         // 메시지 간격이 아니라 실제 흐른 시간만큼만 움직일 수 있다. 위치를 아주 자주 보내도 더 빨리 가지 못한다
         if (!p.move.tryMove(dist, now())) {
             teleport(p, p.pos);
             return;
+        }
+        if (bodyScale != p.bodyScale) {
+            p.bodyScale = bodyScale;
+            p.path.shiftY(lift);
+            resizedPlayers.add(p.id);
         }
         p.pos = np;
         p.path.add(np);
         p.yaw = m.path("r").asDouble(0);
         p.riding = readRiding(m.path("on"));
         p.ridingUntil = now() + RIDING_MS;
+    }
+
+    /**
+     * 화면이 지금 쓰는 캐릭터 크기. 스크립트가 크기를 바꿔도 자리가 좁으면 화면은 바로 커지지 않으므로, 위치와 함께 받는다.
+     * 화면에 보낸 크기와, 자리가 없을 때 돌아가는 처음 크기(1)만 받는다. 다른 값이면 지금 크기를 그대로 쓴다.
+     * 크기를 서서히 바꾸면 답이 오기 전에 다음 크기로 바뀌므로, 마지막 것만이 아니라 보낸 것을 모두 기억해 견준다.
+     */
+    private static double readBodyScale(PlayerState p, JsonNode m) {
+        double scale = m.path("s").asDouble(Double.NaN);
+        int sent = p.sentScales.indexOf(scale);
+        if (sent >= 0) p.sentScales.subList(0, sent).clear(); // 화면은 그보다 전의 크기로 돌아가지 않는다
+        return sent >= 0 || scale == 1 ? scale : p.bodyScale;
     }
 
     private static Riding readRiding(JsonNode on) {
@@ -613,6 +642,14 @@ public class Room implements HostApi.Target {
             }
             fadedPlayers.clear();
         }
+        if (!resizedPlayers.isEmpty()) {
+            ArrayNode scales = msg.putArray("scales");
+            for (String id : resizedPlayers) {
+                PlayerState p = players.get(id);
+                if (p != null) scales.addObject().put("id", id).put("scale", p.bodyScale);
+            }
+            resizedPlayers.clear();
+        }
         if (!dirtyParts.isEmpty()) {
             ArrayNode changed = msg.putArray("parts");
             for (String id : dirtyParts) {
@@ -644,6 +681,11 @@ public class Room implements HostApi.Target {
             if (p.newMovement != null) {
                 send(p, p.newMovement);
                 p.newMovement = null;
+            }
+            if (p.scale != p.sentScales.getLast()) {
+                if (p.sentScales.size() == MAX_SENT_SCALES) p.sentScales.removeFirst();
+                p.sentScales.add(p.scale);
+                send(p, mapper.createObjectNode().put("t", "scale").put("scale", p.scale));
             }
             if (p.newQuestion != null) {
                 send(p, p.newQuestion);
@@ -718,9 +760,10 @@ public class Room implements HostApi.Target {
         for (PlayerState p : new ArrayList<>(players.values())) {
             // 지난 틱부터 지나온 블록을 처음 닿은 순서로, 그다음에 움직이지 않았는데 닿은 블록(블록이 다가온 경우)
             Map<String, Double> touchedAt = new LinkedHashMap<>();
+            double[] half = p.half();
             for (Part part : parts.values()) {
-                double at = p.path.firstTouch(part, PLAYER_HALF, TOUCH_MARGIN);
-                if (at < Double.POSITIVE_INFINITY || overlaps(p.pos, part, TOUCH_MARGIN)) touchedAt.put(part.id, at);
+                double at = p.path.firstTouch(part, half, TOUCH_MARGIN);
+                if (at < Double.POSITIVE_INFINITY || overlaps(p.pos, half, part, TOUCH_MARGIN)) touchedAt.put(part.id, at);
             }
             p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
 
@@ -732,7 +775,7 @@ public class Room implements HostApi.Target {
                 if (notified.add(partId)) dispatchTouch("touch", p, partId);
             }
             // 이미 알린 블록과 계속 닿아 있으면 다시 알리지 않는다. 밟은 블록 위로 순간이동시켜도 끝없이 되풀이되지 않게, 옮겨 간 자리에서 본다
-            List<String> ended = notified.stream().filter(id -> !parts.containsKey(id) || !overlaps(p.pos, parts.get(id), TOUCH_MARGIN)).toList();
+            List<String> ended = notified.stream().filter(id -> !parts.containsKey(id) || !overlaps(p.pos, half, parts.get(id), TOUCH_MARGIN)).toList();
             ended.forEach(notified::remove);
             p.touching = notified;
             for (String partId : ended) dispatchTouch("touchEnded", p, partId);
@@ -757,9 +800,9 @@ public class Room implements HostApi.Target {
         return json;
     }
 
-    private static boolean overlaps(double[] center, Part part, double margin) {
+    private static boolean overlaps(double[] center, double[] half, Part part, double margin) {
         for (int i = 0; i < 3; i++) {
-            if (Math.abs(center[i] - part.position[i]) >= PLAYER_HALF[i] + part.size[i] / 2 + margin) return false;
+            if (Math.abs(center[i] - part.position[i]) >= half[i] + part.size[i] / 2 + margin) return false;
         }
         return true;
     }
@@ -880,7 +923,8 @@ public class Room implements HostApi.Target {
     }
 
     private void respawn(PlayerState p) {
-        teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition());
+        // 커진 크기에 맞춰 높이 놓으면 천장이 낮은 시작 지점에서 지붕 위로 올라간다. 처음 크기로 놓으면 화면이 자리를 보고 다시 키운다
+        teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition(Math.min(1, p.bodyScale)));
         p.respawned = true;
     }
 
@@ -903,6 +947,14 @@ public class Room implements HostApi.Target {
         if (rounded == p.transparency) return;
         p.transparency = rounded;
         fadedPlayers.add(playerId);
+    }
+
+    /** 여기서는 정하기만 한다. 다음 틱에 그 플레이어의 화면에 알리고, 화면이 실제로 커진 뒤에 다른 사람에게 알린다 */
+    @Override
+    public void setPlayerScale(String playerId, double scale) {
+        PlayerState p = players.get(playerId);
+        // runtime.js 의 검사와 상관없이 범위를 벗어난 값(NaN 포함)은 보내지 않는다
+        if (p != null && scale >= MIN_SCALE && scale <= MAX_SCALE) p.scale = Math.round(scale * 100) / 100.0;
     }
 
     /** @param positionJson null 이면 시작 지점으로 되돌린다 */
@@ -1174,6 +1226,11 @@ public class Room implements HostApi.Target {
     private void teleport(PlayerState p, double[] pos) {
         p.seq++;
         p.pos = pos.clone();
+        // 화면(playSession.ts)과 같은 규칙. 커진 몸이 바닥에 묻힌 채로 재면 바닥 아래의 블록에도 닿는다
+        if (p.bodyScale > 1 && parts.values().stream().anyMatch(part -> part.canCollide && overlaps(p.pos, p.half(), part, -STUCK_SLACK))) {
+            p.bodyScale = 1;
+            resizedPlayers.add(p.id);
+        }
         p.riding = null;
         p.path.reset(p.pos);
         p.move.reset(now());
@@ -1185,11 +1242,11 @@ public class Room implements HostApi.Target {
         send(p, m);
     }
 
-    private double[] spawnPosition() {
+    private double[] spawnPosition(double scale) {
         List<Part> spawns = parts.values().stream().filter(p -> Part.KIND_SPAWN.equals(p.kind)).toList();
         if (spawns.isEmpty()) return new double[] {0, 10, 0};
         Part s = spawns.get(ThreadLocalRandom.current().nextInt(spawns.size()));
-        return new double[] {s.position[0], s.position[1] + s.size[1] / 2 + PLAYER_HALF[1] + 0.05, "2d".equals(dimension) ? 0 : s.position[2]};
+        return new double[] {s.position[0], s.position[1] + s.size[1] / 2 + PLAYER_HALF[1] * scale + 0.05, "2d".equals(dimension) ? 0 : s.position[2]};
     }
 
     private ObjectNode playerJson(PlayerState p) {
@@ -1198,6 +1255,7 @@ public class Room implements HostApi.Target {
         o.put("name", p.name);
         o.put("color", p.color);
         o.put("transparency", p.transparency);
+        o.put("scale", p.bodyScale);
         ArrayNode pos = o.putArray("p");
         for (double v : p.pos) pos.add(v);
         return o;
@@ -1341,6 +1399,12 @@ public class Room implements HostApi.Target {
         String color;
         /** 화면에 보낸(보낼) 투명도. 0 이면 보이고 1 이면 안 보인다 */
         double transparency;
+        /** 스크립트가 정한 크기(배) */
+        double scale = 1;
+        /** 화면에 보낸 크기를 보낸 순서대로. 화면이 답한 것보다 오래된 것은 지운다. 마지막 것은 늘 남는다 */
+        final List<Double> sentScales = new ArrayList<>(List.of(1.0));
+        /** 화면이 지금 쓰는 크기. 닿음 판정과 다른 사람 화면은 이 크기를 쓴다 */
+        double bodyScale = 1;
         Outbox outbox;
         double[] pos;
         final MovePath path = new MovePath();
@@ -1382,6 +1446,11 @@ public class Room implements HostApi.Target {
         /** 화면에 구매 확인 창이 떠 있는지 */
         boolean purchaseOpen;
         long nextPurchaseAt = Long.MIN_VALUE;
+
+        /** 지금 크기에서 캐릭터 상자의 반 크기 */
+        double[] half() {
+            return new double[] {PLAYER_HALF[0] * bodyScale, PLAYER_HALF[1] * bodyScale, PLAYER_HALF[2] * bodyScale};
+        }
 
         /** 질문이 끝나거나 바뀔 때, 이미 눌렀지만 스크립트에 알리지 않은 답을 꺼낸다. 방이 입력을 쉬는 동안에도 누른 답을 버리지 않으려는 것이다. 없으면 -1 */
         int takeAnswer() {

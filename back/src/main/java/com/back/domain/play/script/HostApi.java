@@ -66,6 +66,8 @@ public final class HostApi {
         /** 캐릭터의 투명도. 0(보임)~1(안 보임) */
         void setPlayerTransparency(String playerId, double transparency);
 
+        void setPlayerScale(String playerId, double scale);
+
         void broadcast(String text);
 
         void setStat(String playerId, String key, String valueJson);
@@ -214,6 +216,11 @@ public final class HostApi {
     @HostAccess.Export
     public void setPlayerTransparency(String playerId, double transparency) {
         target.setPlayerTransparency(playerId, transparency);
+    }
+
+    @HostAccess.Export
+    public void setPlayerScale(String playerId, double scale) {
+        target.setPlayerScale(playerId, scale);
     }
 
     @HostAccess.Export

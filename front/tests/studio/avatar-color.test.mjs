@@ -11,10 +11,11 @@ globalThis.document = {
 const { createAvatar, setAvatarColor } =
   await import("../../public/studio/engine.js");
 
-const colorsOf = (avatar) =>
-  avatar.children
-    .filter((o) => o.isMesh)
-    .map((o) => `#${o.material.color.getHexString()}`);
+const colorsOf = (avatar) => {
+  const meshes = [];
+  avatar.traverse((o) => o.isMesh && meshes.push(o));
+  return meshes.map((o) => `#${o.material.color.getHexString()}`);
+};
 
 test("캐릭터의 색을 바꾸면 그 캐릭터의 몸통만 바뀐다", () => {
   const [mine, other] = [

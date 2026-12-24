@@ -1201,6 +1201,83 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("플레이어 크기: 그 사람의 화면이 커졌다고 알린 때부터 닿음 판정과 다른 사람 화면이 바뀌고, 스크립트가 정하지 않은 크기는 받지 않는다")
+    void playerScale() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  const add = (name, dy) => workspace.create({ position: [x, y + dy, z], size: [1, 1, 1], canCollide: false })
+                    .onTouched((p) => broadcast('닿음 ' + name));
+                  if (player.name !== '하준') return;
+                  player.respawnPosition = [x, y, z];
+                  add('머리 위', 4);
+                  add('발밑', -3.5); // 중심이 올라가기 전에 커진 크기로 재면 닿는다
+                });
+                players.onChat((player, text) => {
+                  if (text === '제자리') player.teleport(player.respawnPosition);
+                  else if (text === '시작 지점') { player.respawnPosition = null; player.respawn(); }
+                  else player.scale = Number(text);
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        assertThat(init.path("players").get(0).path("scale").asDouble()).isEqualTo(1);
+        int n = init.path("n").asInt();
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+        Client b = join(id, "서연");
+        b.next("init");
+        String playerId = init.path("you").asString();
+
+        a.chat("2");
+        assertThat(a.next("scale").path("scale").asDouble()).isEqualTo(2);
+        sendScale(a, n, start, 0, 1.7); // 스크립트가 정하지 않은 크기
+        sendScale(a, n, start, 2, 2);
+        JsonNode grown = b.nextTickWith("scales");
+        assertThat(grown.path("scales")).hasSize(1);
+        assertThat(grown.path("scales").get(0).path("id").asString()).isEqualTo(playerId);
+        assertThat(grown.path("scales").get(0).path("scale").asDouble()).isEqualTo(2);
+        assertThat(b.next("tick").has("scales")).isFalse();
+        assertThat(a.nextText()).isEqualTo("닿음 머리 위");
+        for (JsonNode player : join(id, "지우").next("init").path("players"))
+            assertThat(player.path("scale").asDouble()).isEqualTo(player.path("id").asString().equals(playerId) ? 2 : 1);
+
+        // 화면이 2 로 커졌다고 알리기 전에 스크립트가 또 바꿔도, 늦게 온 답을 순서대로 받는다
+        a.chat("2.5");
+        assertThat(a.next("scale").path("scale").asDouble()).isEqualTo(2.5);
+        a.chat("3");
+        assertThat(a.next("scale").path("scale").asDouble()).isEqualTo(3);
+        sendScale(a, n, start, 3, 2.5);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(2.5);
+        sendScale(a, n, start, 4, 3);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(3);
+
+        // 처음 크기에 맞춘 자리로 순간이동하면 커진 발이 바닥에 묻힌다. 서버도 바로 처음 크기로 재야 바닥 아래에 닿지 않는다
+        a.chat("제자리");
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(1);
+        n = a.next("teleport").path("n").asInt();
+        sendScale(a, n, start, 4, 3);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(3);
+
+        // 시작 지점에서도 처음 크기의 자리에 놓는다. 커진 크기에 맞춰 높이 놓으면 천장이 낮을 때 지붕 위로 올라간다
+        a.chat("시작 지점");
+        JsonNode respawned = a.next("teleport");
+        n = respawned.path("n").asInt();
+        assertThat(respawned.path("p").get(1).asDouble()).isEqualTo(start[1]);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(1);
+
+        sendScale(a, n, start, 4, 3);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(3);
+        sendScale(a, n, start, 0, 1);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(1);
+        assertThat(a.received).noneMatch(m -> m.contains("닿음 발밑"));
+    }
+
+    private void sendScale(Client client, int n, double[] start, double lift, double scale) throws Exception {
+        client.send(Map.of("t", "pos", "n", n, "p", new double[] {start[0], start[1] + lift, start[2]}, "r", 0, "s", scale));
+    }
+
+    @Test
     @DisplayName("블록 모양: 맵에 놓은 모양과 스크립트로 바꾼 모양을 화면에 보내고, 없거나 모르는 값은 상자로 보낸다")
     void partShape() throws Exception {
         Place place = Place.template("3d");

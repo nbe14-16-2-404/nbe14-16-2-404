@@ -124,34 +124,39 @@ export function moveWithParts(
   partsById: Map<string, Part>,
   now: number,
   lockZ: boolean,
+  half: readonly number[] = PLAYER_HALF,
 ) {
   // 블록을 옮기기 전에 찾아야 한다. 옮긴 뒤에는 발판이 이미 발밑에 없을 수 있다.
-  const ground = grounded ? partUnder(pos, partsById.values()) : null;
+  const ground = grounded ? partUnder(pos, partsById.values(), half) : null;
   const moved = motion.advance(now);
   const parts = [...partsById.values()];
 
   const before = [...pos];
   const ride = moved.find(({ part }) => part === ground);
-  if (ride) carry(pos, ride.delta, parts, lockZ);
+  if (ride) carry(pos, ride.delta, parts, lockZ, half);
   const carried = pos.map((v, i) => v - before[i]);
 
   for (const { part, delta } of moved) {
     if (part === ground) continue;
     // 실려 간 캐릭터가 보기에 다가온 거리. 발판과 벽이 마주 오면 둘을 합친 만큼 파고든다.
     const approach = delta.map((v, i) => v - carried[i]) as Vec3;
-    push(pos, { part, delta: approach }, parts, lockZ);
+    push(pos, { part, delta: approach }, parts, lockZ, half);
   }
 }
 
 /** 캐릭터가 밟고 있는 블록. 여러 개에 걸쳐 있으면 가장 많이 밟은 것 */
-export function partUnder(pos: Vec3, parts: Iterable<Part>) {
+export function partUnder(
+  pos: Vec3,
+  parts: Iterable<Part>,
+  half: readonly number[] = PLAYER_HALF,
+) {
   let best: Part | null = null;
   let bestArea = 0;
   for (const part of parts) {
     if (part.canCollide === false) continue;
     const top = part.position[1] + part.size[1] / 2;
-    if (Math.abs(pos[1] - PLAYER_HALF[1] - top) > 0.05) continue;
-    const [w, d] = [0, 2].map((i) => overlapLength(pos, part, i));
+    if (Math.abs(pos[1] - half[1] - top) > 0.05) continue;
+    const [w, d] = [0, 2].map((i) => overlapLength(pos, part, i, half));
     if (w > 0 && d > 0 && w * d > bestArea) {
       best = part;
       bestArea = w * d;
@@ -160,9 +165,14 @@ export function partUnder(pos: Vec3, parts: Iterable<Part>) {
   return best;
 }
 
-const overlapLength = (pos: Vec3, part: Part, i: number) =>
-  Math.min(pos[i] + PLAYER_HALF[i], part.position[i] + part.size[i] / 2) -
-  Math.max(pos[i] - PLAYER_HALF[i], part.position[i] - part.size[i] / 2);
+const overlapLength = (
+  pos: Vec3,
+  part: Part,
+  i: number,
+  half: readonly number[],
+) =>
+  Math.min(pos[i] + half[i], part.position[i] + part.size[i] / 2) -
+  Math.max(pos[i] - half[i], part.position[i] - part.size[i] / 2);
 
 /** 밟고 있던 블록이 움직인 만큼 캐릭터도 옮긴다. 벽에 막히면 거기서 멈춘다 */
 export function carry(
@@ -170,12 +180,13 @@ export function carry(
   delta: Vec3,
   parts: Iterable<Part>,
   lockZ: boolean,
+  half: readonly number[] = PLAYER_HALF,
 ) {
   // 이미 겹친 블록은 뺀다. 발판과 함께 온 난간이 캐릭터보다 먼저 옮겨져 겹친 것이라, 부딪히면 난간 반대쪽으로 밀려난다.
   const others = [...parts].filter(
-    (part) => ![0, 1, 2].every((i) => overlapLength(pos, part, i) > 0),
+    (part) => ![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0),
   );
-  moveAndCollide(pos, [...delta], 1, others, lockZ);
+  moveAndCollide(pos, [...delta], 1, others, lockZ, half);
 }
 
 /** 옆에서 다가온 블록이 캐릭터를 파고들었으면 가던 쪽으로 밀어낸다. 그냥 두면 충돌 계산이 블록 꼭대기로 올려 버린다 */
@@ -184,16 +195,17 @@ export function push(
   { part, delta }: MovedPart,
   parts: Iterable<Part>,
   lockZ: boolean,
+  half: readonly number[] = PLAYER_HALF,
 ) {
   if (part.canCollide === false) return;
-  if (![0, 1, 2].every((i) => overlapLength(pos, part, i) > 0)) return;
+  if (![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0)) return;
   for (const i of lockZ ? [0] : [0, 2]) {
-    const depth = overlapLength(pos, part, i);
+    const depth = overlapLength(pos, part, i, half);
     // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다. 1e-6은 소수 계산 오차만큼의 여유다.
     if (delta[i] === 0 || depth > Math.abs(delta[i]) + 1e-6) continue;
     const out: Vec3 = [0, 0, 0];
     out[i] = Math.sign(delta[i]) * (depth + 1e-4);
-    return carry(pos, out, parts, lockZ);
+    return carry(pos, out, parts, lockZ, half);
   }
 }
 
@@ -205,8 +217,9 @@ export function ridingOf(
   grounded: boolean,
   motion: PartMotion,
   parts: Map<string, Part>,
+  half: readonly number[] = PLAYER_HALF,
 ): Riding | undefined {
-  const ground = grounded ? partUnder(pos, parts.values()) : null;
+  const ground = grounded ? partUnder(pos, parts.values(), half) : null;
   if (!ground || !motion.isMoving(ground.id)) return undefined;
   const offset = pos.map(
     (v, i) => Math.round((v - ground.position[i]) * 1000) / 1000,
@@ -230,6 +243,11 @@ export class Follower {
   receive(target: Vec3, riding: Riding | undefined) {
     this.target = target;
     this.riding = riding;
+  }
+
+  /** 캐릭터의 크기가 바뀌었다. 새 중심까지 천천히 옮기면 그동안 발이 땅에 묻히므로 바로 옮긴다 */
+  lift(height: number) {
+    this.pos[1] += height;
   }
 
   /** @param ratio 남은 거리 중 이번 프레임에 갈 비율 (0~1) */

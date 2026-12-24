@@ -287,6 +287,97 @@ test("먼저 와 있던 사람의 투명도와 tick의 투명도를 반영하고
   assert.deepEqual([seen("하준"), seen("서연")], [0.3, 0.8]);
 });
 
+/** 캐릭터 몸의 크기(배)와 발의 높이, 이름표의 높이 */
+function shape(name) {
+  const [avatar] = avatarsOf(name);
+  const scale = avatar.userData.figure.scale.y;
+  const label = avatar.children.find((o) => o.isSprite);
+  const y = avatar.position.y;
+  return round([scale, y - 2 * scale, y + label.position.y]);
+}
+const lastPos = () => socket.sent.findLast((m) => m.t === "pos");
+
+test("scale을 받으면 발은 그대로 두고 몸만 커지고, 커진 크기를 위치와 함께 보낸다", () => {
+  enter();
+  assert.deepEqual(shape("하준"), [1, 0, 5.2]);
+
+  receive({ t: "scale", scale: 2 });
+  runFrames(2);
+  assert.deepEqual(shape("하준"), [2, 0, 9.2]);
+  assert.equal(lastPos().s, 2);
+  assert.deepEqual(round(lastPos().p), [0, 4, 0]);
+
+  receive({ t: "scale", scale: 0.5 });
+  runFrames(2);
+  assert.deepEqual(shape("하준"), [0.5, 0, 3.2]);
+  assert.equal(lastPos().s, 0.5);
+});
+
+test("커진 몸은 블록에 부딪히는 크기도 크다", () => {
+  const wall = { ...block("wall", 8), position: [8, 6, 0], size: [2, 2, 9] };
+  enter({ parts: [FLOOR, wall] }); // 벽의 밑면은 높이 5라, 키가 4면 밑으로 지나간다
+  receive({ t: "scale", scale: 1.5 });
+  input(window, "keydown", { code: "KeyD", key: "d" });
+  runFrames(40);
+  assert.deepEqual(look("하준").p, [5.5, 3, 0]);
+
+  receive({ t: "scale", scale: 1 });
+  runFrames(10);
+  assert.ok(look("하준").p[0] > 9);
+});
+
+test("천장이 낮으면 커지지 않고, 벗어나면 커진다", () => {
+  const roof = { ...block("roof", 0), position: [0, 5.5, 0], size: [6, 2, 6] };
+  enter({ parts: [FLOOR, roof] });
+  receive({ t: "scale", scale: 2 });
+  runFrames(5);
+  assert.deepEqual(shape("하준").slice(0, 2), [1, 0]);
+  assert.equal(lastPos().s, 1);
+
+  input(window, "keydown", { code: "KeyD", key: "d" });
+  runFrames(20);
+  assert.deepEqual(shape("하준").slice(0, 2), [2, 0]);
+});
+
+test("커진 채 천장이 낮은 자리로 순간이동하면, 지붕에 올라가지 않고 처음 크기로 선다", () => {
+  const roof = {
+    ...block("roof", 20),
+    position: [20, 5.5, 0],
+    size: [6, 1, 6],
+  };
+  enter({ parts: [FLOOR, roof] });
+  receive({ t: "scale", scale: 2 });
+  runFrames(2);
+  receive({ t: "teleport", p: [20, 2.05, 0], n: 2 });
+  runFrames(10);
+  assert.deepEqual(look("하준").p, [20, 2, 0]);
+  assert.deepEqual(shape("하준").slice(0, 2), [1, 0]);
+});
+
+test("커진 채 낀 자리로 순간이동하면, 발을 처음 크기에 맞춰 놓고 다시 커진다", () => {
+  enter();
+  receive({ t: "scale", scale: 2 });
+  runFrames(2);
+  receive({ t: "teleport", p: [20, 2, 0], n: 2 });
+  runFrames(2);
+  assert.deepEqual(look("하준").p, [20, 4, 0]);
+  assert.deepEqual(shape("하준").slice(0, 2), [2, 0]);
+});
+
+test("다른 사람의 크기는 init과 tick의 값을 쓰고, 바뀔 때 발이 땅에 묻히지 않는다", () => {
+  enter({ players: [{ ...OTHER, p: [10, 3, 0], scale: 1.5 }, ME] });
+  assert.deepEqual(shape("서연").slice(0, 2), [1.5, 0]);
+
+  receive({
+    t: "tick",
+    players: [{ id: OTHER.id, p: [10, 6, 0], r: 0 }],
+    scales: [{ id: OTHER.id, scale: 3 }],
+  });
+  runFrames();
+  assert.deepEqual(shape("서연").slice(0, 2), [3, 0]);
+  assert.deepEqual(shape("하준").slice(0, 2), [1, 0]);
+});
+
 test("tick의 블록은 바뀐 모습으로 옮겨 가고, 움직이던 중에도 지울 수 있다", () => {
   enter();
   const moved = { ...block("a", -4), position: [-4, 2, -9], color: "#ffff00" };

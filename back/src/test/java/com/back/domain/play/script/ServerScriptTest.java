@@ -51,6 +51,7 @@ class ServerScriptTest {
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setPlayerColor(String id, String color) { calls.add("color " + id + " " + color); }
+        public void setPlayerScale(String id, double scale) { calls.add("scale " + id + " " + scale); }
         public void setPlayerTransparency(String id, double transparency) { calls.add("transparency " + id + " " + transparency); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
         public void setTimer(int id, double ms, boolean repeat) { calls.add("timer " + id + " " + (long) ms + " " + repeat); }
@@ -359,6 +360,29 @@ class ServerScriptTest {
                 "log info #123456", "color u1 #FF0000",
                 "log info TypeError", "log info TypeError", "log info TypeError",
                 "log info #FF0000", "timer 1 1000 false", "log info true");
+    }
+
+    @Test
+    void 플레이어_크기를_읽고_바꾸고_나간_뒤에는_바꾸지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  print(player.scale);
+                  player.scale = 1.5;
+                  for (const value of ['2', NaN, 0.49, 3.01, null]) try { player.scale = value; } catch (e) { print(e.message); }
+                  print(player.scale);
+                  after(1, () => { player.scale = 2; print(player.scale === null); });
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("timer", "{\"id\":1}");
+        }
+        String error = "log info scale 은 0.5~3 숫자여야 합니다";
+        assertThat(r.calls).containsExactly(
+                "log info 1", "scale u1 1.5",
+                error, error, error, error, error,
+                "log info 1.5", "timer 1 1000 false", "log info true");
     }
 
     @Test
