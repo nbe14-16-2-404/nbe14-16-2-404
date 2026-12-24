@@ -1158,6 +1158,36 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("플레이어 투명도: 보이는 값이 바뀐 때만 tick 으로 모두에게 알리고, 나중에 들어온 사람은 init 으로 받는다")
+    void playerTransparency() throws Exception {
+        long id = publishScript("""
+                players.onChat((player, text) => {
+                  player.transparency = Number(text);
+                  player.message(String(player.transparency));
+                });
+                """);
+        Client a = join(id, "하준");
+        assertThat(a.next("init").path("players").get(0).path("transparency").asDouble(-1)).isZero();
+        Client b = join(id, "서연");
+        b.next("init");
+        assertThat(a.next("join").path("player").path("transparency").asDouble(-1)).isZero();
+
+        a.chat("0.501");
+        JsonNode changed = b.nextTickWith("transparencies").path("transparencies");
+        assertThat(changed).hasSize(1);
+        assertThat(changed.get(0).path("transparency").asDouble()).isEqualTo(0.5);
+        assertThat(b.next("tick").has("transparencies")).isFalse();
+        assertThat(a.nextText()).isEqualTo("0.501"); // 읽으면 반올림하지 않은 값이라, 아주 조금씩 더해도 쌓인다
+
+        // 반올림해서 같은 0.502 를 보냈다면 다음 값이 1 이 아니다
+        a.chat("0.502");
+        a.chat("1");
+        assertThat(b.nextTickWith("transparencies").path("transparencies").get(0).path("transparency").asDouble()).isEqualTo(1);
+
+        assertThat(join(id, "지우").next("init").path("players").get(0).path("transparency").asDouble()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("블록 모양: 맵에 놓은 모양과 스크립트로 바꾼 모양을 화면에 보내고, 없거나 모르는 값은 상자로 보낸다")
     void partShape() throws Exception {
         Place place = Place.template("3d");

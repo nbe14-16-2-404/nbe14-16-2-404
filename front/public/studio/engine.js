@@ -112,6 +112,8 @@ export class SceneView {
     const t = part.transparency || 0;
     const base = mesh.userData.base;
     base.color.set(part.color);
+    // 불투명한 재질의 셰이더는 opacity 를 무시한다. 투명과 불투명 사이를 오가면 셰이더를 다시 고르게 해야 한다
+    if (base.transparent !== t > 0) base.needsUpdate = true;
     base.transparent = t > 0;
     base.opacity = 1 - t;
     base.depthWrite = t < 0.5;
@@ -254,6 +256,16 @@ export function pickPart(ray, meshes, isTarget) {
   return hit ? hit.object.userData.partId : null;
 }
 
+/** 자기 화면에서 자기 캐릭터가 가장 투명할 때의 값. 아예 안 보이면 조작할 수 없다 */
+const MAX_OWN_TRANSPARENCY = 0.7;
+
+/**
+ * 서버가 준 투명도를 이 화면에 얼마로 보일지
+ * @param isMine 이 화면을 보는 사람의 캐릭터인지
+ */
+export const shownTransparency = (transparency, isMine) =>
+  isMine ? Math.min(MAX_OWN_TRANSPARENCY, transparency) : transparency;
+
 /** 캐릭터 모양: 몸통 상자 + 머리 위 이름표 */
 export function createAvatar(name, color) {
   const group = new THREE.Group();
@@ -278,12 +290,33 @@ export function createAvatar(name, color) {
   face.position.set(0, PLAYER_HALF[1] - 0.5, -0.62); // -z 쪽이 앞
   group.add(body, head, face);
   group.userData.body = body;
+  group.userData.transparency = 0;
   group.add(makeLabel(name));
   return group;
 }
 
 export function setAvatarColor(avatar, color) {
   avatar.userData.body.material.color.set(color);
+}
+
+/** 캐릭터와 이름표, 떠 있는 말풍선을 함께 투명하게 한다. 0이면 보이고 1이면 안 보인다 */
+export function setAvatarTransparency(avatar, transparency) {
+  avatar.userData.transparency = transparency;
+  avatar.visible = transparency < 1;
+  avatar.traverse((o) => {
+    if (o.material) fadeMaterial(o.material, transparency);
+  });
+}
+
+function fadeMaterial(material, transparency) {
+  material.opacity = 1 - transparency;
+  // 이름표와 말풍선은 원래 투명한 그림이라 opacity 만 바꾼다
+  if (material.isSpriteMaterial) return;
+  const transparent = transparency > 0;
+  // 불투명한 재질의 셰이더는 opacity 를 무시한다. 바뀔 때 셰이더를 다시 고르게 해야 한다
+  if (material.transparent !== transparent) material.needsUpdate = true;
+  material.transparent = transparent;
+  material.depthWrite = transparency < 0.5;
 }
 
 /** 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다 */
@@ -324,8 +357,16 @@ const BUBBLE_FONT = 32; // 말풍선 그림의 글자 크기(px)
 const BUBBLE_WIDTH = 480; // 한 줄의 가장 긴 폭(px)
 const BUBBLE_LINES = 3;
 
+/** 캐릭터의 머리 위에 말풍선을 띄운다. 캐릭터가 투명하면 말풍선도 그만큼 투명하다 */
+export function addBubble(avatar, text) {
+  const sprite = createBubble(text);
+  fadeMaterial(sprite.material, avatar.userData.transparency);
+  avatar.add(sprite);
+  return sprite;
+}
+
 /** 머리 위에 띄울 말풍선. 이름표 바로 위에 놓고, 긴 글은 줄을 바꾼다. 넘치면 "…"로 줄인다 */
-export function createBubble(text) {
+function createBubble(text) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   const font = `${BUBBLE_FONT}px -apple-system, "Apple SD Gothic Neo", sans-serif`;
