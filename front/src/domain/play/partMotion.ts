@@ -2,7 +2,7 @@
 // 서버는 바뀐 위치를 초당 20번까지만 보내므로, 받은 대로 그리면 뚝뚝 끊긴다. 받은 자리까지 조금씩 옮겨 간다.
 // 충돌도 화면에 보이는 자리로 계산하게 SceneView.parts의 위치를 함께 바꾼다.
 import { PLAYER_HALF, moveAndCollide } from "../../../public/studio/engine.js";
-import type { Part, Vec3 } from "./messages";
+import type { Part, Riding, Vec3 } from "./messages";
 
 // 한 번에 이보다 멀리 옮기면 순간이동으로 보고 바로 옮긴다.
 const MAX_SLIDE_DISTANCE = 8;
@@ -75,6 +75,10 @@ export class PartMotion {
   remove(id: string) {
     this.motions.delete(id);
     this.moving.delete(id);
+  }
+
+  isMoving(id: string) {
+    return this.moving.has(id);
   }
 
   /** 매 프레임 부른다. 움직이는 블록을 지금 있어야 할 자리로 옮긴다 */
@@ -190,5 +194,61 @@ export function push(
     const out: Vec3 = [0, 0, 0];
     out[i] = Math.sign(delta[i]) * (depth + 1e-4);
     return carry(pos, out, parts, lockZ);
+  }
+}
+
+// 다른 플레이어의 위치는 서버를 거쳐 늦게 온다. 그대로 그리면 그사이 발판이 움직인 만큼 뒤처지므로, 발판에 탔으면 발판에서 본 자리로 그린다.
+
+/** 내 캐릭터가 움직이는 발판 위에 서 있으면 서버에 알릴 값. 아니면 undefined */
+export function ridingOf(
+  pos: Vec3,
+  grounded: boolean,
+  motion: PartMotion,
+  parts: Map<string, Part>,
+): Riding | undefined {
+  const ground = grounded ? partUnder(pos, parts.values()) : null;
+  if (!ground || !motion.isMoving(ground.id)) return undefined;
+  const offset = pos.map(
+    (v, i) => Math.round((v - ground.position[i]) * 1000) / 1000,
+  ) as Vec3;
+  return { id: ground.id, o: offset };
+}
+
+/** 다른 플레이어의 화면 위치. 매 프레임 서버가 보낸 자리로 조금씩 다가간다 */
+export class Follower {
+  private target: Vec3;
+  private riding: Riding | undefined;
+  /** 지난 프레임에 타고 있던 발판과 그 자리 */
+  private lastGround: { id: string; position: Vec3 } | null = null;
+  pos: Vec3;
+
+  constructor(pos: Vec3) {
+    this.pos = [...pos];
+    this.target = pos;
+  }
+
+  receive(target: Vec3, riding: Riding | undefined) {
+    this.target = target;
+    this.riding = riding;
+  }
+
+  /** @param ratio 남은 거리 중 이번 프레임에 갈 비율 (0~1) */
+  advance(parts: Map<string, Part>, ratio: number) {
+    const ground = this.riding && parts.get(this.riding.id);
+    if (ground && this.lastGround?.id === ground.id) {
+      const last = this.lastGround.position;
+      const delta = ground.position.map((v, i) => v - last[i]);
+      // 순간이동한 발판은 타고 있던 사람을 싣고 가지 않는다
+      if (Math.hypot(...delta) <= MAX_SLIDE_DISTANCE)
+        this.pos = this.pos.map((v, i) => v + delta[i]) as Vec3;
+    }
+    this.lastGround = ground
+      ? { id: ground.id, position: [...ground.position] }
+      : null;
+
+    const goal = ground
+      ? ground.position.map((v, i) => v + this.riding!.o[i])
+      : this.target;
+    this.pos = this.pos.map((v, i) => v + (goal[i] - v) * ratio) as Vec3;
   }
 }

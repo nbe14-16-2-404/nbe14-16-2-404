@@ -74,8 +74,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -1213,6 +1215,42 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("발판: 타고 있는 발판과 그 위의 자리를 다른 사람에게 전하고, 위치가 더 오지 않거나 틀린 값이면 전하지 않는다")
+    void riding() throws Exception {
+        long id = publishScript("workspace.create({ name: '발판', position: [0, 1, 0], size: [8, 1, 8] });");
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        JsonNode init = a.next("init");
+        String partId = init.path("parts").valueStream()
+                .filter(part -> part.path("name").asString().equals("발판")).findFirst().get().path("id").asString();
+        double[] pos = init.path("players").get(0).path("p").valueStream().mapToDouble(JsonNode::asDouble).toArray();
+        double[] offset = {pos[0], pos[1] - 1, pos[2]};
+        String me = init.path("you").asString();
+
+        sendRiding(a, init, pos, Map.of("id", partId, "o", offset), 1);
+        JsonNode on = b.nextPlayer(me, player -> player.path("r").asInt() == 1).path("on");
+        assertThat(on.path("id").asString()).isEqualTo(partId);
+        assertThat(on.path("o").valueStream().mapToDouble(JsonNode::asDouble).toArray()).containsExactly(offset, within(0.01));
+
+        // 탭을 숨기면 위치가 더 오지 않는다. 계속 전하면 캐릭터는 멈췄는데 다른 사람 화면에서는 발판에 끌려간다
+        b.nextPlayer(me, player -> !player.has("on"));
+
+        List<Object> wrong = List.of(
+                Map.of("id", "없는 발판", "o", offset),
+                Map.of("id", partId, "o", new double[] {500, 0, 0}),
+                Map.of("id", partId, "o", "글자"));
+        for (int i = 0; i < wrong.size(); i++) {
+            int yaw = i + 2; // 어느 메시지까지 반영됐는지 구분한다
+            sendRiding(a, init, pos, wrong.get(i), yaw);
+            assertThat(b.nextPlayer(me, player -> player.path("r").asInt() == yaw).has("on")).isFalse();
+        }
+    }
+
+    private void sendRiding(Client client, JsonNode init, double[] pos, Object on, int yaw) throws Exception {
+        client.send(Map.of("t", "pos", "n", init.path("n").asInt(), "p", pos, "r", yaw, "on", on));
+    }
+
+    @Test
     @DisplayName("블록 클릭: 스크립트가 클릭을 받는 블록만 화면에 알리고, 받지 않는 블록·먼 블록은 무시한다")
     void clickPart() throws Exception {
         long id = publishScript("""
@@ -2133,6 +2171,15 @@ class PlaySocketTest {
 
         void send(Map<String, ?> message) throws Exception {
             session.sendMessage(new TextMessage(mapper.writeValueAsString(message)));
+        }
+
+        /** tick에 담긴 그 플레이어의 정보가 조건에 맞을 때까지 기다린다 */
+        JsonNode nextPlayer(String id, Predicate<JsonNode> condition) throws InterruptedException {
+            for (int i = 0; i < 100; i++) {
+                for (JsonNode player : next("tick").path("players"))
+                    if (player.path("id").asString().equals(id) && condition.test(player)) return player;
+            }
+            throw new AssertionError("조건에 맞는 tick이 오지 않았습니다");
         }
 
         /** 다음 알림의 글자 */
