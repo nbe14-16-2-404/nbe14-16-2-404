@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react";
 
+import { editorUrl } from "@/domain/studio/api";
+
+// 에디터(정적 파일)와 같은 규칙으로 오류 위치를 읽는다.
+import { parseErrorLocation } from "../../../../public/studio/error-location.js";
 import type { HudState } from "../hudState";
 import type { StatRow } from "../messages";
 
@@ -81,10 +85,32 @@ export function ChatInput({
   );
 }
 
+// 오류 끝의 "(shop.js:12)"를 누르면 에디터에서 그 줄을 연다.
+function ScriptErrorText({ gameId, text }: { gameId: number; text: string }) {
+  const { text: message, name, line } = parseErrorLocation(text);
+  if (!name) return text;
+
+  return (
+    <>
+      {message} ({/* 에디터는 정적 파일이라 <Link>로 열 수 없다. */}
+      <a
+        href={editorUrl(gameId, { name, line })}
+        title="에디터에서 보기"
+        className="font-bold underline hover:text-white"
+      >
+        {name}.js{line ? `:${line}` : ""}
+      </a>
+      )
+    </>
+  );
+}
+
 export function ScriptConsole({
+  gameId,
   logs,
   onClose,
 }: {
+  gameId: number;
   logs: HudState["logs"];
   onClose: () => void;
 }) {
@@ -114,7 +140,12 @@ export function ScriptConsole({
             key={log.key}
             className={log.level === "error" ? "text-red-300" : ""}
           >
-            {log.text}
+            {/* print로 남긴 글은 위치처럼 생겼어도 링크로 만들지 않는다 */}
+            {log.level === "error" ? (
+              <ScriptErrorText gameId={gameId} text={log.text} />
+            ) : (
+              log.text
+            )}
           </p>
         ))}
         <div ref={endRef} />

@@ -7,8 +7,8 @@ import { useEffect, useState } from "react";
 import { playUrl } from "@/domain/play/api";
 import {
   type GameAppDto,
-  type GameAppPage,
   type GameTemplateDto,
+  type MyGameAppPage,
   createGame,
   deleteGame,
   editorUrl,
@@ -30,7 +30,7 @@ const statusLabel = (game: GameAppDto) => {
 // 내가 만든 게임 목록 + 새 게임 만들기. 누르면 에디터(public/studio/editor.html)가 열린다.
 export default withLogin(function Page() {
   const [page, setPage] = useState(1);
-  const [games, setGames] = useState<GameAppPage | null>(null);
+  const [games, setGames] = useState<MyGameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -194,6 +194,8 @@ export default withLogin(function Page() {
                 <p className="truncate font-bold">{game.title}</p>
                 <p className="text-xs text-gray-500">
                   {game.dimension.toUpperCase()} · {statusLabel(game)}
+                  {game.publishedVersion > 0 &&
+                    ` · 플레이 ${game.plays}번 · ${game.players}명`}
                 </p>
               </div>
               {game.publishedVersion > 0 && game.status !== "HIDDEN" && (
