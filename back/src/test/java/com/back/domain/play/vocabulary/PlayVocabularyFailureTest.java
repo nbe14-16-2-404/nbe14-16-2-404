@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -229,5 +230,34 @@ class PlayVocabularyFailureTest {
         release.countDown();
         for (var result : checks) assertThat(result.get(3, TimeUnit.SECONDS).noun()).isFalse();
         assertThat(asking.get()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("한 게임이 사전 자리를 다 잡고 있어도 다른 게임은 정해진 시간만 기다리고 이유를 받는다. 기다리다 실패하면 하루 한도를 쓰지 않는다")
+    void dictionaryWait() throws Exception {
+        service.dictionaryWaitMs = 200;
+        for (String word : List.of("가람", "나래")) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                dictionary.await();
+                return Optional.empty();
+            });
+        }
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> slow = new ArrayList<>();
+        for (String word : List.of("가람", "나래")) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(1, word, result::complete);
+            slow.add(result);
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+
+        long start = System.nanoTime();
+        assertThat(checkNoun(2, "다솜").error()).contains("밀려");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+        verify(wordService, never()).findNoun("다솜");
+
+        dictionary.countDown();
+        for (var result : slow) assertThat(result.get(3, TimeUnit.SECONDS).noun()).isFalse();
+        // 하루 한도 3번 중 2번만 썼으므로, 기다리다 실패한 요청이 한도를 썼다면 이 확인은 "오늘은"으로 실패한다
+        assertThat(checkNoun(3, "사과")).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
     }
 }

@@ -43,6 +43,8 @@ public class PlayVocabularyService {
      * 사전 응답을 기다리는 동안 DB 연결을 잡지는 않으므로 withDb 로 감싸지 않고 따로 센다.
      */
     private static final int DICTIONARY_PERMITS = 2;
+    /** 사전 조회 자리를 기다리는 최대 시간. 사전 한 번이 걸리는 최대 시간(연결 2초 + 응답 3초)과 같다 */
+    private static final long DICTIONARY_WAIT_MS = 5000;
     /** 서버를 내릴 때 밀린 저장을 기다리는 시간. 배포 환경이 강제로 끄기 전에 끝나야 한다. */
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
     private static final String FAILED = "단어장에 저장하지 못했습니다";
@@ -63,6 +65,8 @@ public class PlayVocabularyService {
     /** 게임 번호 → 그 게임의 줄 맨 끝 작업. 줄이 비면 지운다 */
     private final Map<Long, CompletableFuture<String>> lastByGame = new ConcurrentHashMap<>();
     private volatile boolean closing;
+    /** 테스트에서 줄일 수 있게 필드로 둔다 */
+    volatile long dictionaryWaitMs = DICTIONARY_WAIT_MS;
 
     public PlayVocabularyService(MemberService memberService, WordService wordService, VocabularyService vocabularyService,
                                  @Value("${custom.dictionary.playCallsPerDay}") int dictionaryCallsPerDay) {
@@ -205,10 +209,12 @@ public class PlayVocabularyService {
         Word saved = withDb(() -> wordService.findSaved(name).orElse(null));
         if (saved != null) return new Lookup(saved, false);
 
-        if (!budget.tryCall()) return Lookup.OVER_DAILY_LIMIT;
-        dictionary.acquireUninterruptibly();
+        // 자리는 서버 전체가 함께 쓴다. 사전이 느릴 때 한 게임의 새 단어가 다른 게임을 오래 붙잡지 않게 기다리는 시간을 정한다
+        if (!acquireDictionary()) throw new ServiceException("503-1", "사전 확인이 밀려 있습니다. 잠시 후 다시 시도해 주세요.");
         Word word;
         try {
+            // 자리를 얻은 뒤에 센다. 기다리다 실패한 요청이 하루 한도를 쓰지 않게 한다
+            if (!budget.tryCall()) return Lookup.OVER_DAILY_LIMIT;
             word = wordService.findNoun(name).orElse(null);
         } finally {
             dictionary.release();
@@ -216,6 +222,15 @@ public class PlayVocabularyService {
         // 조회를 나눠 받는 줄에서 빠지기 전에 기억해야, 그 뒤에 온 요청이 사전을 다시 부르지 않는다
         if (word == null) budget.rememberUnknown(name);
         return new Lookup(word, false);
+    }
+
+    private boolean acquireDictionary() {
+        try {
+            return dictionary.tryAcquire(dictionaryWaitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /** 다른 요청이 하고 있는 조회를 기다린다. 그 조회가 던진 예외는 그대로 던진다 */
