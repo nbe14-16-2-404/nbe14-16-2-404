@@ -1403,6 +1403,34 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("천천히 옮기기: 비공개 방이 비어 있는 동안에도 시간이 흘러, 도착할 시간이 지나 다시 들어오면 바로 도착한다")
+    void moveToWhileRoomIsEmpty() throws Exception {
+        long id = publishScript("""
+                let part;
+                players.onJoin(async (player) => {
+                  if (part) return;
+                  part = workspace.create({ name: '문', position: [0, 5, 0] });
+                  const moving = part.moveTo([10, 5, 0], 1.5);
+                  player.message('출발');
+                  const arrived = await moving;
+                  for (const p of players.all()) p.message([arrived, ...part.position].join(' '));
+                });
+                """);
+        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
+        Client before = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
+        assertThat(before.nextText()).isEqualTo("출발");
+        before.session.close();
+        Thread.sleep(1700);
+
+        Client after = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
+        JsonNode door = after.next("init").path("parts").valueStream()
+                .filter(part -> part.path("name").asString().equals("문")).findFirst().orElseThrow();
+        assertThat(door.path("position").get(0).asDouble()).isLessThan(10); // 비어 있는 동안 틱은 쉬었다
+        assertThat(after.nextText()).isEqualTo("true 10 5 0");
+    }
+
+    @Test
     @DisplayName("천천히 옮기기: 2D 게임에서는 z를 정해도 0에 머물고, 움직여 온 블록에 닿으면 알린다")
     void moveToIn2d() throws Exception {
         long id = publishScript("""
