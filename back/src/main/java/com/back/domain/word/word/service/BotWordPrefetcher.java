@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * 봇이 자주 이을 글자의 단어를 사전에서 미리 받아 둔다.
  */
-// @Component 는 아직 붙이지 않는다. 운영에서만 켜지도록 나중에 설정 클래스에서 빈으로 등록한다.
+// @Component를 붙이지 않는다. 운영에서만 켜지도록 BotWordPrefetchConfig가 빈으로 등록한다.
 @Slf4j
 @RequiredArgsConstructor
 public class BotWordPrefetcher {

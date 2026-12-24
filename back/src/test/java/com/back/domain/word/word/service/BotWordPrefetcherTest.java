@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -45,5 +46,17 @@ class BotWordPrefetcherTest {
         // verify: 이 메서드가 정말 불렸는지 확인한다
         verify(dictionaryService).findNounsStartingWith('석');
         verify(dictionaryService).findNounsStartingWith('과');
+    }
+
+    @Test
+    @DisplayName("받을 글자가 많아도 최대 글자 수까지만 고른다.")
+    void t3() {
+        // '가'부터 이어지는 글자를 최대보다 하나 많게 만든다. 모두 ㄱ으로 시작해 두음법칙으로 늘어나지 않는다
+        List<String> lastChars = IntStream.rangeClosed(0, BotWordPrefetcher.MAX_CHARS)
+                .mapToObj(i -> String.valueOf((char) ('가' + i)))
+                .toList();
+        when(wordRepository.findLastCharsOrderByFrequency()).thenReturn(lastChars);
+
+        assertThat(prefetcher.findCharsToPrefetch()).hasSize(BotWordPrefetcher.MAX_CHARS);
     }
 }
