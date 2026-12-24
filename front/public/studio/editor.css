@@ -151,6 +151,21 @@ textarea#script {
   background: #f1f3f5;
   font-size: 13px;
 }
+/* 목록을 내려도 거르는 중인 것과 안 보이는 블록 안내가 보이게 한다 */
+.tree-find {
+  position: sticky;
+  top: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid #eee;
+  background: #fbfbfc;
+}
+.tree-find input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
 .tree-label {
   padding: 6px 10px 2px;
   font-size: 12px;

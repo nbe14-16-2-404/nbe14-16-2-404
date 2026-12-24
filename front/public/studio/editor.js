@@ -21,6 +21,7 @@ import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
 import { SceneView, UNIT_EDGES } from "./engine.js";
+import { focus2d, focus3d } from "./focus-view.js";
 import { MapHistory } from "./history.js";
 import {
   centerOf,
@@ -29,6 +30,7 @@ import {
   setField,
   sharedValue,
 } from "./multi-edit.js";
+import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
@@ -63,6 +65,9 @@ function newId() {
   }
 }
 const selectedParts = () => [...selected].map((id) => view.parts.get(id));
+const treeFilter = $("tree-filter");
+/** 탐색기에 보이는 블록. 이름으로 거르는 중이면 일부만이다 */
+const partsInTree = () => filterByName(view.parts.values(), treeFilter.value);
 
 // ---------------------------------------------------------------- 불러오기
 const loaded = api.hasGameId
@@ -216,6 +221,28 @@ function setupControls() {
   attachGizmo();
 }
 
+/** 고른 블록이 모두 화면 가운데에 보이게 카메라를 옮긴다 */
+function focusSelected() {
+  if (!selected.size) return;
+  const parts = selectedParts();
+  const { camera } = view;
+  if (dimension === "2d") {
+    const { x, y, zoom } = focus2d(parts, {
+      width: camera.right - camera.left,
+      height: camera.top - camera.bottom,
+    });
+    camera.position.set(x, y, camera.position.z);
+    orbit.target.set(x, y, orbit.target.z);
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+  } else {
+    const forward = camera.getWorldDirection(new THREE.Vector3()).toArray();
+    const { target, position } = focus3d(parts, forward, camera);
+    camera.position.set(...position);
+    orbit.target.set(...target);
+  }
+}
+
 /** 하나면 블록에 직접, 여러 개면 한가운데에 손잡이를 붙인다. 여러 개의 크기는 함께 바꾸지 않아 이동만 된다 */
 function attachGizmo() {
   const isMany = selected.size > 1;
@@ -325,7 +352,12 @@ function renderOutlines() {
 function renderTree() {
   const ul = $("tree");
   ul.replaceChildren();
-  for (const part of view.parts.values()) {
+  const parts = partsInTree();
+  // 블록이 하나도 없는 맵에서는 거르지 않아도 목록이 비어 있다
+  const note = treeFilter.value.trim() ? filterNote(parts, selected) : "";
+  $("tree-note").textContent = note;
+  $("tree-note").hidden = !note;
+  for (const part of parts) {
     const li = document.createElement("li");
     li.className = "tree-item" + (selected.has(part.id) ? " selected" : "");
     li.textContent = (part.kind === "Spawn" ? "🚩 " : "🟫 ") + part.name;
@@ -333,6 +365,19 @@ function renderTree() {
     ul.appendChild(li);
   }
 }
+
+treeFilter.addEventListener("input", renderTree);
+treeFilter.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const clear = () => {
+    treeFilter.value = "";
+    renderTree();
+  };
+  // 한글은 마지막 글자가 늘 조합 중이다. 지운 뒤에 입력기가 그 글자를 다시 넣을 수 있어 조합이 끝나면 한 번 더 지운다
+  if (e.isComposing)
+    treeFilter.addEventListener("compositionend", clear, { once: true });
+  clear();
+});
 
 const form = $("props");
 const MIXED = "여러 값";
@@ -687,6 +732,14 @@ function isSelectAll(e) {
     : e.code === "KeyA";
 }
 
+/** Ctrl+F 같은 브라우저의 단축키는 건드리지 않는다 */
+function isFocusKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  return /^[a-z]$/i.test(e.key)
+    ? e.key.toLowerCase() === "f"
+    : e.code === "KeyF";
+}
+
 addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(
     document.activeElement.tagName,
@@ -713,12 +766,20 @@ addEventListener("keydown", (e) => {
     // 코드를 크게 보는 동안에는 맵이 가려져, 고른 줄 모르고 모두 지울 수 있다
     // 손잡이를 끄는 동안에 바꾸면 손잡이 자리가 바뀌어 블록이 튄다
     if (!document.body.classList.contains("max-script") && !gizmo.dragging)
-      select(view.parts.keys());
+      select(
+        selectAllTargets(view.parts.values(), {
+          query: treeFilter.value,
+          isTreeHidden: document.body.classList.contains("max-view"),
+        }).map((part) => part.id),
+      );
   } else if (e.key === "Delete" || e.key === "Backspace") {
     // 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
     if (document.activeElement === document.body) remove();
   } else if (e.key === "1") setMode("translate");
   else if (e.key === "2") setMode("scale");
+  else if (isFocusKey(e)) {
+    if (canEditMap() && !isTextField(document.activeElement)) focusSelected();
+  }
 });
 
 addEventListener("beforeunload", (e) => {
