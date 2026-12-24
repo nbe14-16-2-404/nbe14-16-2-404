@@ -12,6 +12,7 @@ import {
   gameAppUrlFromList,
   gameListUrl,
   getPublicGames,
+  readGameListParams,
 } from "@/domain/gameApp/api";
 import Pagination from "@/domain/vocabulary/components/Pagination";
 
@@ -19,17 +20,14 @@ const PAGE_SIZE = 10;
 
 // 공개 게임 목록. 회원들이 만들어 발행한 게임을 둘러보고 이름으로 찾는다. 로그인 없이 볼 수 있다.
 export default function GameListPage() {
-  // 주소를 직접 고쳐 너무 길게 넣은 검색어는 잘라 쓴다.
-  const kw = (useSearchParams().get("kw") ?? "")
-    .trim()
-    .slice(0, GAME_KW_MAX_LENGTH);
+  const { kw, page } = readGameListParams(useSearchParams());
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">게임 둘러보기</h1>
       <SearchForm kw={kw} />
-      {/* 검색어가 바뀌면 1쪽부터 새로 불러온다. */}
-      <GameList key={kw} kw={kw} />
+      {/* 검색어가 바뀌면 앞의 결과를 지우고 새로 불러온다. 쪽만 바뀌면 받을 때까지 앞의 쪽을 보여 준다. */}
+      <GameList key={kw} kw={kw} page={page} />
     </div>
   );
 }
@@ -70,8 +68,8 @@ function SearchForm({ kw }: { kw: string }) {
   );
 }
 
-function GameList({ kw }: { kw: string }) {
-  const [page, setPage] = useState(1);
+function GameList({ kw, page }: { kw: string; page: number }) {
+  const router = useRouter();
   const [games, setGames] = useState<PublicGameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   // "다시 시도"를 누를 때마다 올려서 같은 쪽을 다시 불러온다.
@@ -101,7 +99,7 @@ function GameList({ kw }: { kw: string }) {
           {games && `${games.pageable.totalElements}개`}
         </span>
         {kw && (
-          <Link href={gameListUrl("")} className="shrink-0 underline">
+          <Link href={gameListUrl()} className="shrink-0 underline">
             전체 보기
           </Link>
         )}
@@ -124,7 +122,16 @@ function GameList({ kw }: { kw: string }) {
 
       {games && games.content.length === 0 && (
         <p className="py-10 text-center text-gray-500">
-          {kw ? "이름이 맞는 게임이 없어요." : "아직 공개된 게임이 없어요."}
+          {games.pageable.totalElements > 0 ? (
+            // 게임이 줄었거나 주소의 쪽 번호가 너무 크다
+            <Link href={gameListUrl(kw)} className="underline">
+              이 쪽에는 게임이 없어요. 첫 쪽 보기
+            </Link>
+          ) : kw ? (
+            "이름이 맞는 게임이 없어요."
+          ) : (
+            "아직 공개된 게임이 없어요."
+          )}
         </p>
       )}
 
@@ -133,7 +140,7 @@ function GameList({ kw }: { kw: string }) {
           {games.content.map((game) => (
             <li key={game.id}>
               <Link
-                href={gameAppUrlFromList(game.id, kw)}
+                href={gameAppUrlFromList(game.id, kw, page)}
                 className="flex flex-col gap-1 p-3 hover:bg-gray-100"
               >
                 <div className="flex items-baseline gap-2">
@@ -169,10 +176,10 @@ function GameList({ kw }: { kw: string }) {
           // 강조는 실제로 받은 쪽에 맞춘다. 불러오기에 실패하면 목록이 이전 쪽 그대로라서다.
           page={games.pageable.pageNumber}
           totalPages={games.pageable.totalPages}
-          // 실패한 쪽을 다시 눌러도 불러오게 한다. page만 바꾸면 같은 값이라 아무 일도 일어나지 않는다.
           onChange={(nextPage) => {
-            setPage(nextPage);
-            setRetryCount((count) => count + 1);
+            // 실패한 쪽을 다시 누르면 주소가 같아 아무 일도 일어나지 않으므로 직접 다시 불러온다.
+            if (nextPage === page) setRetryCount((count) => count + 1);
+            else router.push(gameListUrl(kw, nextPage));
           }}
         />
       )}

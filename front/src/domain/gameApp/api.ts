@@ -5,6 +5,7 @@ import { type GameAppDto, type GameAppPage, call } from "@/domain/studio/api";
 import client from "@/global/backend/client";
 
 export type { GameAppDto };
+export * from "@/domain/gameApp/listUrl";
 
 export type PublicGameAppDto = GameAppDto & {
   // 지금 공개 방에서 플레이 중인 회원 수
@@ -14,9 +15,6 @@ export type PublicGameAppDto = GameAppDto & {
 export type PublicGameAppPage = Omit<GameAppPage, "content"> & {
   content: PublicGameAppDto[];
 };
-
-// 게임 이름의 최대 길이와 같다. 더 긴 검색어는 서버가 400으로 거절한다.
-export const GAME_KW_MAX_LENGTH = 40;
 
 // GET /api/v1/game-apps. 발행된 게임만, 최근 발행 순. kw가 있으면 이름에 그 말이 들어간 게임만 받는다.
 export function getPublicGames(page: number, pageSize: number, kw = "") {
@@ -33,19 +31,6 @@ export function getPublicGame(id: number) {
     client.GET("/api/v1/game-apps/{id}", { params: { path: { id } } }),
   );
 }
-
-export const gameAppUrl = (gameId: number) => `/game-apps/${gameId}`;
-
-// 게임 목록에서 상세로 들어갈 때 쓰는 주소. 상세 화면이 이 표시를 보고 돌아가기 링크를 목록으로 건다.
-export const FROM_LIST = "list";
-
-// 검색어를 함께 넘겨, 돌아갈 때 검색 결과로 가게 한다.
-export const gameAppUrlFromList = (gameId: number, kw: string) =>
-  `${gameAppUrl(gameId)}?${new URLSearchParams({ from: FROM_LIST, ...(kw && { kw }) })}`;
-
-// 게임 목록 주소. 검색어를 주소에 두어, 새로고침하거나 뒤로 가도 남는다.
-export const gameListUrl = (kw: string) =>
-  kw ? `/game-apps?${new URLSearchParams({ kw })}` : "/game-apps";
 
 // 발행한 날. 공개 목록·상세에 나오는 게임은 모두 발행된 게임이지만, 타입에서는 null일 수 있어 함께 처리한다.
 export const formatPublishedAt = (game: GameAppDto) =>

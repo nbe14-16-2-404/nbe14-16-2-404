@@ -12,6 +12,7 @@ import {
   gameAppUrl,
   gameListUrl,
   getPublicGame,
+  readGameListParams,
 } from "@/domain/gameApp/api";
 import {
   type PrivateRoomDto,
@@ -226,6 +227,7 @@ export default function GameAppPage() {
   // 게임 목록에서 들어왔으면 목록으로, 그 밖에는(로비, 주소로 바로 들어옴) 홈으로 돌아간다.
   const searchParams = useSearchParams();
   const isFromList = searchParams.get("from") === FROM_LIST;
+  const list = readGameListParams(searchParams);
   const [game, setGame] = useState<PublicGameAppDto | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -257,7 +259,7 @@ export default function GameAppPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <Link
-        href={isFromList ? gameListUrl(searchParams.get("kw") ?? "") : "/"}
+        href={isFromList ? gameListUrl(list.kw, list.page) : "/"}
         className="text-sm text-gray-500 underline"
       >
         {isFromList ? "← 게임 목록" : "← 홈"}
