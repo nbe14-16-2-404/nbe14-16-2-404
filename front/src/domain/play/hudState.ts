@@ -115,7 +115,8 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
     case "stats":
       return { ...state, rows: action.rows };
     case "screenText":
-      return { ...state, screenText: action.text };
+      // 빈칸만 있으면 빈 상자가 보이므로 없는 것으로 본다
+      return { ...state, screenText: action.text.trim() ? action.text : "" };
     case "msg":
       return {
         ...state,
