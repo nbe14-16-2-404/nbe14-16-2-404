@@ -92,6 +92,9 @@ public final class HostApi {
         /** 사전 명사 확인 시작. 결과는 나중에 "noun" 이벤트({id, noun} 또는 {id, error})로 온다. @return 바로 거절하면 이유, 아니면 null */
         String checkNoun(int requestId, String word);
 
+        /** 사전 명사 고르기 시작. 결과는 나중에 "randomNoun" 이벤트({id, word} 또는 {id, error})로 온다. 고를 단어가 없으면 word가 없다. @return 바로 거절하면 이유, 아니면 null */
+        String randomNoun(int requestId, String firstChar, int maxLength);
+
         /** 이 게임의 주인이 등록한 상품인지. 스크립트가 방 루프에서 제한 없이 부를 수 있으므로 DB를 읽지 말고, 방을 열 때 읽어 둔 목록으로 답한다 */
         boolean hasProduct(String code);
 
@@ -268,6 +271,11 @@ public final class HostApi {
     @HostAccess.Export
     public String checkNoun(int requestId, String word) {
         return target.checkNoun(requestId, word);
+    }
+
+    @HostAccess.Export
+    public String randomNoun(int requestId, String firstChar, int maxLength) {
+        return target.randomNoun(requestId, firstChar, maxLength);
     }
 
     @HostAccess.Export

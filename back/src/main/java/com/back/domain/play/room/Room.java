@@ -88,7 +88,7 @@ public class Room implements HostApi.Target {
     static final int MAX_PENDING_FETCHES = 10;
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
-    /** 단어장 저장과 같은 이유로 막는다. 끝말잇기처럼 한 번에 한 단어씩 묻는 게임에는 넉넉하다 */
+    /** 단어장 저장과 같은 이유로 막는다. 사전 확인과 단어 고르기(korean.isNoun, randomNoun)를 합쳐 센다. 끝말잇기처럼 한 번에 한 단어씩 묻는 게임에는 넉넉하다 */
     static final int MAX_PENDING_NOUN_CHECKS = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
     /** 타고 있는 발판의 자리가 화면과 서버에서 이보다 다르면 탄 것으로 보지 않는다 */
@@ -1086,6 +1086,29 @@ public class Room implements HostApi.Target {
                     if (result.error() != null) e.put("error", result.error());
                     else e.put("noun", result.noun());
                     dispatch("noun", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+        return null;
+    }
+
+    /** 단어 고르기도 사전 확인처럼 다른 스레드에서 하고, 결과만 방 루프에 넣는다. 기다리는 수는 사전 확인과 합쳐 센다 */
+    @Override
+    public String randomNoun(int requestId, String firstChar, int maxLength) {
+        if (firstChar.length() != 1) return "첫 글자는 한 글자여야 합니다";
+        if (pendingNounChecks >= MAX_PENDING_NOUN_CHECKS)
+            return "동시에 확인할 수 있는 단어 수(" + MAX_PENDING_NOUN_CHECKS + ")를 넘었습니다";
+        pendingNounChecks++;
+        vocabularyService.randomNoun(grant.gameId(), firstChar.charAt(0), maxLength, result -> {
+            try {
+                loop.execute(() -> {
+                    pendingNounChecks--;
+                    ObjectNode e = mapper.createObjectNode().put("id", requestId);
+                    if (result.error() != null) e.put("error", result.error());
+                    else if (result.word() != null) e.put("word", result.word());
+                    dispatch("randomNoun", e);
                 });
             } catch (RejectedExecutionException ignored) {
                 // 그 사이 방이 닫힘
