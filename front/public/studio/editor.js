@@ -277,7 +277,7 @@ function focusSelected() {
   }
 }
 
-/** 하나면 블록에 직접, 여러 개면 한가운데에 손잡이를 붙인다. 여러 개의 크기는 함께 바꾸지 않아 이동만 된다 */
+/** 하나면 블록에 직접, 여러 개면 한가운데에 손잡이를 붙인다. 여러 개의 크기는 속성 칸에서만 바꿔서 이동만 된다 */
 function attachGizmo() {
   const isMany = selected.size > 1;
   const mode = isMany ? "translate" : gizmoMode;
@@ -496,8 +496,8 @@ function showProps() {
   $("props-many").hidden = !isMany;
   $("props-count").textContent = parts.length;
   form.px.closest("fieldset").hidden = isMany;
-  form.sx.closest("fieldset").hidden = isMany;
-  if (!isMany) fillPlacement(parts[0]);
+  if (isMany) fillSize(parts);
+  else fillPlacement(parts[0]);
   const isLocked = hasLocked(parts);
   form.px.closest("fieldset").disabled = isLocked;
   form.sx.closest("fieldset").disabled = isLocked;
@@ -540,10 +540,16 @@ function fillPlacement(p) {
   ["px", "py", "pz"].forEach((k, i) => {
     form[k].value = p.position[i];
   });
-  ["sx", "sy", "sz"].forEach((k, i) => {
-    form[k].value = p.size[i];
-  });
+  fillSize([p]);
   form.pz.disabled = dimension === "2d";
+}
+
+function fillSize(parts) {
+  ["sx", "sy", "sz"].forEach((k, i) => {
+    const size = sharedValue(parts, (p) => p.size[i]);
+    form[k].value = size ?? "";
+    form[k].placeholder = size === null ? MIXED : "";
+  });
 }
 
 form.addEventListener("input", (e) => {
@@ -551,10 +557,9 @@ form.addEventListener("input", (e) => {
   const parts = selectedParts();
   setField(parts, name, type === "checkbox" ? checked : value, shownParts);
   for (const part of parts) upsert(part);
-  if (name === "locked") {
-    attachGizmo();
-    renderOutlines();
-  }
+  // 여러 개의 크기를 바꾸면 한가운데도 바뀌므로 손잡이를 다시 맞춘다
+  if (name === "locked" || parts.length > 1) attachGizmo();
+  if (name === "locked") renderOutlines();
   renderTree();
   markDirty();
   $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게
@@ -568,6 +573,12 @@ form.addEventListener("change", (e) => {
   showProps(); // 고친 칸은 이제 모든 블록이 같은 값이다. "여러 값" 표시를 지운다
 });
 form.addEventListener("submit", (e) => e.preventDefault());
+// "여러 값"인 숫자 칸에서 화살표를 누르면 브라우저가 빈칸을 0으로 보고 모두 가장 작은 값으로 바꾼다
+form.addEventListener("keydown", (e) => {
+  const isArrow = e.key === "ArrowUp" || e.key === "ArrowDown";
+  if (isArrow && e.target.matches("input[type=number]:placeholder-shown"))
+    e.preventDefault();
+});
 
 /** 고른 블록들을 한 줄로 맞추거나 같은 간격으로 벌린다. how 는 editor.html 의 #props-align 버튼의 값 */
 function arrange(axis, how) {
