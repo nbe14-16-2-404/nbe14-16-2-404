@@ -16,7 +16,7 @@ import static lombok.AccessLevel.PROTECTED;
 
 /**
  * 한 회원이 한 게임을 신고한 내용. 다시 신고하면 같은 줄을 고친다.
- * 처리되지 않은 신고의 modifiedAt은 마지막으로 신고한 시각이다. 처리할 때는 바꾸지 않는다.
+ * 처리되지 않은 신고의 modifiedAt은 마지막으로 내용이 바뀐 시각이다. 똑같은 내용으로 다시 신고하거나 처리할 때는 바뀌지 않는다.
  */
 @Entity
 @Table(

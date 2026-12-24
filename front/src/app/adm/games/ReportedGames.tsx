@@ -48,8 +48,8 @@ export default function ReportedGames() {
     };
   }, [query]);
 
-  const reload = () => {
-    setOpenId(null);
+  const reload = (doneId: number) => {
+    setOpenId((prev) => (prev === doneId ? null : prev)); // 그사이 다른 게임을 열었으면 그대로 둔다
     setQuery((prev) => ({ ...prev })); // 같은 쪽을 다시 불러온다
   };
 
@@ -73,7 +73,10 @@ export default function ReportedGames() {
               }
             />
             {item.game.id === openId && (
-              <GameReports game={item.game} onDone={reload} />
+              <GameReports
+                game={item.game}
+                onDone={() => reload(item.game.id)}
+              />
             )}
           </li>
         ))}
@@ -147,6 +150,14 @@ function GameReports({
 
       setErrorMsg(res.ok ? "" : res.msg);
       if (!res.ok) return;
+
+      // 다른 운영자가 처리해 보던 쪽이 없어졌으면 남아 있는 마지막 쪽을 보여 준다.
+      const lastPage = Math.max(1, res.data.pageable.totalPages);
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
+
       setReports(res.data);
       if (page === 1) setSeenUntil(res.data.content[0]?.reportedAt ?? null);
     });

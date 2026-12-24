@@ -18,6 +18,7 @@ export default function ReportDialog({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const isSentRef = useRef(false);
   const [reason, setReason] = useState<GameReportReason | null>(null);
   const [detail, setDetail] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -41,8 +42,12 @@ export default function ReportDialog({
     setError("");
     const res = await reportGame(gameId, reason, detail);
     setIsSending(false);
-    if (res.ok) onSent();
-    else setError(res.msg);
+    if (!res.ok) {
+      setError(res.msg);
+      return;
+    }
+    isSentRef.current = true;
+    dialogRef.current?.close();
   };
 
   return (
@@ -54,7 +59,12 @@ export default function ReportDialog({
         // 결과를 보기 전에 Esc로 닫지 못하게 한다.
         if (isSending) e.preventDefault();
       }}
-      onClose={onClose}
+      onClose={() => {
+        // Esc를 연달아 누르면 onCancel로 막아도 브라우저가 닫는다. 결과를 보여 주려고 다시 연다.
+        if (isSentRef.current) onSent();
+        else if (isSending) dialogRef.current?.showModal();
+        else onClose();
+      }}
     >
       <form onSubmit={send} className="flex flex-col gap-4">
         <h2 id="report-title" className="text-lg font-bold">
@@ -105,7 +115,7 @@ export default function ReportDialog({
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => dialogRef.current?.close()}
             disabled={isSending}
             className="rounded border border-gray-300 px-4 py-2 text-sm hover:bg-gray-100 disabled:opacity-50"
           >
