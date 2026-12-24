@@ -29,8 +29,9 @@ export function centerOf(parts) {
 export function moveAll(parts, delta) {
   const moved = delta.map((v, axis) => {
     const at = parts.map((part) => part.position[axis]);
-    const min = -MAX_POSITION - Math.min(...at);
-    const max = MAX_POSITION - Math.max(...at);
+    // 이미 범위 밖에 있으면 더 나가지만 못하게 한다. 안으로 당기면 옮기지 않은 축도 튄다
+    const min = Math.min(0, -MAX_POSITION - Math.min(...at));
+    const max = Math.max(0, MAX_POSITION - Math.max(...at));
     return Math.min(max, Math.max(min, v));
   });
   for (const part of parts)

@@ -128,6 +128,15 @@ test("함께 옮기다가 하나라도 맵의 범위에 닿으면 모두 멈춰 
   assert.deepEqual(moveAll(parts, [50, 0, 0]), [0, 0, 0]);
 });
 
+test("이미 맵의 범위 밖에 있는 블록은 더 나가지 않고 안쪽으로만 움직인다", () => {
+  const parts = [part([5003, 0, 0])];
+
+  assert.deepEqual(moveAll(parts, [0, 0.5, 0]), [0, 0.5, 0]); // 옮기지 않은 축은 그대로다
+  assert.deepEqual(moveAll(parts, [1, 0, 0]), [0, 0, 0]);
+  assert.deepEqual(moveAll(parts, [-1, 0, 0]), [-1, 0, 0]);
+  assert.deepEqual(parts[0].position, [5002, 0.5, 0]);
+});
+
 test("속성 칸에 넣은 자리와 크기는 서버와 같은 범위로 맞춘다", () => {
   const p = part([0, 0, 0]);
   for (const [field, value] of [
