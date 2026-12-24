@@ -4,7 +4,7 @@
 import { PLAYER_HALF, moveAndCollide } from "../../../public/studio/engine.js";
 import type { Part, Riding, Vec3 } from "./messages";
 
-// 한 번에 이보다 멀리 옮기면 순간이동으로 보고 바로 옮긴다.
+// 한 번에 이보다 멀리 옮기면 순간이동으로 보고 바로 옮긴다. 서버도 이 값으로 닿은 면을 정하므로 Room.MAX_PART_STEP 과 같아야 한다.
 const MAX_SLIDE_DISTANCE = 8;
 // 처음 움직이거나 한참 쉬었다 움직일 때 어림하는 간격(ms)
 const FIRST_INTERVAL = 100;
