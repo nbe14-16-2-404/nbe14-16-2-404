@@ -105,6 +105,9 @@ export default withLogin(function DmPage() {
   const lookedUp = lookup !== null && lookup.memberId === selectedId;
   const lookingUp = needsLookup && !lookedUp;
   const selected = inFirstPage ?? (lookedUp ? lookup.friend : null);
+  // 찾기 오류는 찾아야 하는 동안에만 보여 준다. 목록으로 돌아가거나 첫 쪽에 있는 친구를 열면
+  // 찾기가 다시 돌지 않아 오류가 비워지지 않으므로, 그때는 가린다.
+  const shownErrorMsg = errorMsg || (needsLookup ? lookupErrorMsg : "");
 
   useEffect(() => {
     if (!needsLookup || selectedId === null) return;
@@ -143,9 +146,9 @@ export default withLogin(function DmPage() {
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">메시지</h1>
 
-      {(errorMsg || lookupErrorMsg) && (
+      {shownErrorMsg && (
         <div className="flex items-center gap-2">
-          <p className="text-red-600">{errorMsg || lookupErrorMsg}</p>
+          <p className="text-red-600">{shownErrorMsg}</p>
           <button
             type="button"
             onClick={() => setReloadCount((count) => count + 1)}
@@ -225,7 +228,7 @@ export default withLogin(function DmPage() {
             )}
           </div>
 
-          {lookingUp && !errorMsg && !lookupErrorMsg && (
+          {lookingUp && !shownErrorMsg && (
             <p className="m-auto p-4 text-gray-500">친구를 찾는 중</p>
           )}
 
