@@ -284,6 +284,34 @@ class DataStoreServiceTest {
     }
 
     @Test
+    @DisplayName("닫힌 저장소를 비우는 중에도 방은 기다리지 않고 열리고, 비운 뒤에는 그 방에 옛 값이 남지 않는다")
+    void openWhileClearing() throws Exception {
+        service.open(GAME, DRAFT).set("old", "1");
+        service.close(GAME, DRAFT);
+        CountDownLatch deleting = new CountDownLatch(1);
+        CountDownLatch dbBack = new CountDownLatch(1);
+        DataStoreService service = serviceWithTx(() -> {
+            deleting.countDown();
+            dbBack.await();
+        });
+
+        CompletableFuture<Void> clearing = CompletableFuture.runAsync(() -> service.clear(GAME, DRAFT));
+        DataStore store;
+        try {
+            assertThat(deleting.await(5, TimeUnit.SECONDS)).isTrue();
+            store = CompletableFuture.supplyAsync(() -> service.open(GAME, DRAFT)).get(5, TimeUnit.SECONDS);
+        } finally {
+            dbBack.countDown();
+        }
+        clearing.get(5, TimeUnit.SECONDS);
+
+        assertThat(store.get("old")).isNull();
+        store.set("new", "2");
+        service.close(GAME, DRAFT);
+        assertThat(service.findAll(GAME, DRAFT)).isEqualTo(Map.of("new", "2"));
+    }
+
+    @Test
     @DisplayName("DB에서 지우지 못하면 메모리의 값도 그대로 두고, 저장하지 않은 값을 잃지 않는다")
     void clearFailureKeepsValues() {
         List<Map<String, String>> written = new ArrayList<>();
