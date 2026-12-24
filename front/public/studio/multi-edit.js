@@ -1,6 +1,7 @@
 // 블록을 여러 개 골랐을 때의 계산. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
 
-const SNAP = 0.5; // 이동 손잡이가 움직이는 간격 (editor.js 의 setTranslationSnap)
+/** 이동 손잡이와 화살표 키가 블록을 옮기는 간격 */
+export const SNAP = 0.5;
 
 const round = (v) => Math.round(v * 100) / 100;
 
@@ -31,6 +32,9 @@ export function moveAll(parts, delta) {
     part.position = part.position.map((v, axis) => round(v + delta[axis]));
 }
 
+/** 잠긴 블록이 섞여 있는지. 하나라도 있으면 고른 것 모두를 옮기거나 지우지 않는다 */
+export const hasLocked = (parts) => parts.some((part) => part.locked);
+
 /** 복제한 블록들을 원래 것과 겹치지 않게 옆(+x)으로 옮길 거리. 블록끼리의 간격은 그대로 둔다 */
 export function copyDistance(parts) {
   const { min, max } = range(parts, 0);
@@ -49,6 +53,7 @@ const setters = {
   transparency: (p, v) =>
     (p.transparency = Math.min(1, Math.max(0, number(v, 0)))),
   canCollide: (p, v) => (p.canCollide = v),
+  locked: (p, v) => (p.locked = v),
   text: (p, v) => (p.text = v),
 };
 ["px", "py", "pz"].forEach((field, i) => {

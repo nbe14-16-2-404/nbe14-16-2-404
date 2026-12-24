@@ -12,7 +12,7 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const isVector = (v) =>
   Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 
-/** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매긴다 */
+/** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매기고, 바로 자리를 잡을 수 있게 잠금은 푼다 */
 function cleanPart(part) {
   const { name, kind, shape, position, size, color } = part;
   const { transparency, canCollide, text } = part;

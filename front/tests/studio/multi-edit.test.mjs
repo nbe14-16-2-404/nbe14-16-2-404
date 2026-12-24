@@ -6,6 +6,7 @@ import {
   centerOf,
   copyDistance,
   hasBlock,
+  hasLocked,
   moveAll,
   setField,
   sharedValue,
@@ -41,6 +42,11 @@ test("함께 옮겨도 블록끼리의 간격은 그대로다", () => {
 test("복제한 블록들은 원래 블록들 옆으로 한 칸 떨어진다", () => {
   assert.equal(copyDistance([part([3, 0, 0])]), 5); // 하나면 자기 너비 + 1
   assert.equal(copyDistance([part([0, 0, 0]), part([10, 0, 0])]), 15);
+});
+
+test("하나라도 잠겼으면 잠긴 것으로 본다. 값이 없으면 잠기지 않은 것이다", () => {
+  assert.equal(hasLocked([{}, { locked: false }]), false);
+  assert.equal(hasLocked([{}, { locked: true }]), true);
 });
 
 test("값이 모두 같을 때만 그 값을 준다", () => {

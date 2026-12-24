@@ -13,6 +13,7 @@ const DEFAULTS = {
   transparency: 0,
   canCollide: true,
   text: "",
+  locked: false,
 };
 
 /** 값을 안 적은 것과 기본값을 적은 것을 같게 본다. 속성 칸을 건드리면 기본값이 채워지는데, 그것만으로 기록이 생기지 않게 */
@@ -25,6 +26,7 @@ const serialize = (part) =>
     transparency: part.transparency || DEFAULTS.transparency,
     canCollide: part.canCollide !== false,
     text: part.text || DEFAULTS.text,
+    locked: part.locked || DEFAULTS.locked,
   });
 
 /** @returns {{ dimension: string, parts: Map<string, string> }} parts 는 블록 id → JSON. 순서는 탐색기에 보이는 순서 */

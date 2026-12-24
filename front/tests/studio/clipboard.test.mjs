@@ -23,8 +23,9 @@ const read = (...parts) => readParts(JSON.stringify(parts));
 const at = (...position) => ({ position, size: [4, 1, 4] });
 const positions = (parts) => parts.map((p) => p.position);
 
-test("복사한 블록의 값은 그대로 두고, id 와 모르는 값은 버린다", () => {
-  assert.deepEqual(read({ ...wall, id: "p1", onclick: "alert(1)" }), [wall]);
+test("복사한 블록의 값은 그대로 두고, id 와 잠금, 모르는 값은 버린다", () => {
+  const copied = { ...wall, id: "p1", locked: true, onclick: "alert(1)" };
+  assert.deepEqual(read(copied), [wall]);
 });
 
 test("우리가 복사한 블록이 아니면 null 이다", () => {

@@ -28,7 +28,9 @@ beforeEach(() => {
 
 test("바뀐 것이 없으면 기록하지 않는다. 기본값이 채워지기만 한 것도 같게 본다", () => {
   history.record("3d", [part("a")]);
-  history.record("3d", [{ ...part("a"), text: "", canCollide: true }]);
+  history.record("3d", [
+    { ...part("a"), text: "", canCollide: true, locked: false },
+  ]);
   assert.equal(history.canUndo, false);
   assert.equal(history.undo(), null);
 });
@@ -38,6 +40,12 @@ test("되돌리고 다시 실행한다", () => {
   assert.equal(history.undo().changed[0].position[0], 0);
   assert.equal(history.redo().changed[0].position[0], 1);
   assert.equal(history.canRedo, false);
+});
+
+test("잠근 것도 되돌린다", () => {
+  history.record("3d", [{ ...part("a"), locked: true }]);
+  assert.equal(history.undo().changed[0].locked, false);
+  assert.equal(history.redo().changed[0].locked, true);
 });
 
 test("되돌린 뒤 새로 편집하면 다시 실행할 것이 사라진다", () => {

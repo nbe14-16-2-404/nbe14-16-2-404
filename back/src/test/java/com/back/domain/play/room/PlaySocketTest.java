@@ -1085,7 +1085,9 @@ class PlaySocketTest {
         a.chat("만들기");
         assertThat(nextChangedPart(a).path("shape").asString()).isEqualTo("Ball");
         a.chat("바꾸기");
-        assertThat(nextChangedPart(a).path("shape").asString()).isEqualTo("Cylinder");
+        JsonNode changed = nextChangedPart(a);
+        assertThat(changed.path("shape").asString()).isEqualTo("Cylinder");
+        assertThat(changed.has("locked")).isFalse(); // 에디터에서만 쓰는 값은 tick 에서도 뺀다
     }
 
     /** 바뀐 블록이 담긴 상태가 올 때까지 기다린다. 상태는 계속 오므로 시간을 따로 잰다 */
@@ -1770,12 +1772,14 @@ class PlaySocketTest {
         Part wall = new Part();
         wall.id = "wall";
         wall.position = new double[]{5, 1, 5};
+        wall.locked = true;
         place.parts.add(wall);
         gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place, null);
 
         Client after = join(gameId, true, owner, "하준");
         JsonNode init = after.next("init");
         assertThat(init.path("parts").size()).isEqualTo(3);
+        assertThat(init.path("parts").get(2).has("locked")).isFalse(); // 에디터에서만 쓰는 값은 보내지 않는다
         assertThat(init.path("players").size()).isEqualTo(1); // 저장 전 초안 방과 따로다
         assertThat(roomManager.roomCount()).isEqualTo(2);
 
