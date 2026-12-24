@@ -1335,6 +1335,20 @@ class ServerScriptTest {
     }
 
     @Test
+    void 체크포인트_샘플_기록을_저장하지_못해도_골인을_알리고_처음부터_다시_한다() {
+        Recorder r = new Recorder() {
+            @Override
+            public String storeSet(String key, String v) { return "저장소 키 개수 한도(1000)를 넘었습니다"; }
+        };
+        try (ServerScript s = fadeObby(r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"memberId\":7,\"name\":\"철수\"}");
+            touch(s, "u1", "goal");
+        }
+        assertThat(r.calls).contains("stat u1 클리어 1", "broadcast 🎉 철수 님 골인! (누적 1회)", "respawn u1");
+        assertThat(r.calls).filteredOn(c -> c.startsWith("log error")).hasSize(1); // 저장 실패는 제작자가 볼 수 있게 남긴다
+    }
+
+    @Test
     void 체크포인트_샘플_예전에_산_사람도_적용되고_남에게는_적용되지_않는다() {
         Recorder r = new Recorder();
         try (ServerScript s = fadeObby(r)) {
