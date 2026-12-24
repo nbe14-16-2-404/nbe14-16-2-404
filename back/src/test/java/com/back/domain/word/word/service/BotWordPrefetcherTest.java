@@ -11,6 +11,7 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -49,14 +50,35 @@ class BotWordPrefetcherTest {
     }
 
     @Test
-    @DisplayName("받을 글자가 많아도 최대 글자 수까지만 고른다.")
+    @DisplayName("충분한 글자를 뺀 뒤에 최대 글자 수까지 고른다.")
     void t3() {
-        // '가'부터 이어지는 글자를 최대보다 하나 많게 만든다. 모두 ㄱ으로 시작해 두음법칙으로 늘어나지 않는다
-        List<String> lastChars = IntStream.rangeClosed(0, BotWordPrefetcher.MAX_CHARS)
+        // '가'부터 이어지는 글자를 최대보다 2개 많게 만든다. '가'를 빼도 1개가 남아서 limit이 있어야만 통과한다.
+        // 모두 ㄱ으로 시작해 두음법칙으로 늘어나지 않는다
+        List<String> lastChars = IntStream.range(0, BotWordPrefetcher.MAX_CHARS + 2)
                 .mapToObj(i -> String.valueOf((char) ('가' + i)))
                 .toList();
         when(wordRepository.findLastCharsOrderByFrequency()).thenReturn(lastChars);
+        when(wordRepository.findFirstCharsWithEnoughWords(StdictDictionaryService.ENOUGH_CANDIDATES))
+                .thenReturn(List.of("가"));
 
-        assertThat(prefetcher.findCharsToPrefetch()).hasSize(BotWordPrefetcher.MAX_CHARS);
+        // 먼저 자르고 '가'를 빼면 최대보다 1개 적어서 실패한다
+        assertThat(prefetcher.findCharsToPrefetch())
+                .hasSize(BotWordPrefetcher.MAX_CHARS)
+                .doesNotContain('가');
+    }
+
+    @Test
+    @DisplayName("글자를 다 받은 뒤에는 사전을 더 부르지 않는다.")
+    void t4() {
+        when(wordRepository.findLastCharsOrderByFrequency()).thenReturn(List.of("석"));
+
+        prefetcher.prefetchNext(); // 석을 받는다
+        prefetcher.prefetchNext(); // 남은 글자가 없다
+
+        // verify는 횟수를 적지 않으면 딱 한 번 불렸는지 확인한다
+        verify(dictionaryService).findNounsStartingWith('석');
+        verifyNoMoreInteractions(dictionaryService);
+        // 목록도 처음 한 번만 만든다. 다시 만들면 서버가 켜져 있는 동안 사전을 계속 부르게 된다
+        verify(wordRepository).findLastCharsOrderByFrequency();
     }
 }
