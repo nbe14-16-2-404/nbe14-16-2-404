@@ -46,8 +46,11 @@ public final class HostApi {
         /** 되살아날 자리. positionJson 이 null 이면 시작 지점 */
         void setRespawnPosition(String playerId, String positionJson);
 
-        /** 이 플레이어의 걷는 속도와 뛰어오르는 힘. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
-        void setMovement(String playerId, double walkSpeed, double jumpPower);
+        /** 이 플레이어의 걷는 속도와 뛰어오르는 힘, Space 를 일찍 떼면 낮게 뛰는지. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
+        void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump);
+
+        /** 위로 튕긴다. power 는 뛰어오르는 힘과 같은 단위 */
+        void launchPlayer(String playerId, double power);
 
         /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. @return 길이와 줄 수를 넘는 부분을 자른 값 */
         String setScreenText(String playerId, String text);
@@ -184,8 +187,13 @@ public final class HostApi {
     }
 
     @HostAccess.Export
-    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
-        target.setMovement(playerId, walkSpeed, jumpPower);
+    public void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump) {
+        target.setMovement(playerId, walkSpeed, jumpPower, variableJump);
+    }
+
+    @HostAccess.Export
+    public void launchPlayer(String playerId, double power) {
+        target.launchPlayer(playerId, power);
     }
 
     @HostAccess.Export

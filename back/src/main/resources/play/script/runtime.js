@@ -21,6 +21,8 @@
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.scale = 1.5            ≈ character:ScaleTo(1.5)
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
+//  - player.launch(30)             ≈ HumanoidRootPart.AssemblyLinearVelocity 의 Y 만 바꾸기
+//  - player.variableJump = true    (로블록스에는 없다. LocalScript 에서 Space 를 떼면 Y 속도를 줄이는 코드를 직접 쓴다)
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
 //  - await player.ask('문제', ['O', 'X']) ≈ PlayerGui 안 TextButton 들과 RemoteFunction:InvokeClient (답은 서버가 보낸 선택지 중 하나만 받는다)
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
@@ -284,17 +286,20 @@
   const playerScales = new Map(); // id -> 캐릭터 크기(배)
   // Room.MIN_SCALE, MAX_SCALE 과 같아야 한다
   const MIN_SCALE = 0.5, MAX_SCALE = 3;
-  const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
+  const playerMoves = new Map(); // id -> { walkSpeed, jumpPower, variableJump }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
-  const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
+  const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22, variableJump: false });
   // 가장 큰 값. 가장 빠르게 걸으며 뛰어도 Room.MAX_SPEED 를 넘지 않아야 서버가 되돌리지 않는다
   const MAX_MOVE = Object.freeze({ walkSpeed: 50, jumpPower: 60 });
   const setMove = (id, key, value) => {
     if (typeof value !== 'number' || !(value >= 0 && value <= MAX_MOVE[key])) throw new TypeError(key + ' 는 0~' + MAX_MOVE[key] + ' 숫자여야 합니다');
+    sendMove(id, key, value);
+  };
+  const sendMove = (id, key, value) => {
     const move = playerMoves.get(id);
     if (!move) return; // 이미 나간 플레이어
     move[key] = value;
-    host.setMovement(id, move.walkSpeed, move.jumpPower);
+    host.setMovement(id, move.walkSpeed, move.jumpPower, move.variableJump);
   };
   const playerTexts = new Map(); // id -> 화면 위쪽에 떠 있는 글자
   const asks = new Map(); // 플레이어 id -> 답을 기다리는 질문 { id, choices, resolve, cancelTimer }
@@ -357,6 +362,18 @@
     set walkSpeed(value) { setMove(this.id, 'walkSpeed', value); }
     get jumpPower() { return (playerMoves.get(this.id) || DEFAULT_MOVE).jumpPower; }
     set jumpPower(value) { setMove(this.id, 'jumpPower', value); }
+    /** true 면 Space 를 일찍 뗄수록 낮게 뛴다. 처음은 false(늘 같은 높이). 다시 들어오면 false 로 돌아간다 */
+    get variableJump() { return (playerMoves.get(this.id) || DEFAULT_MOVE).variableJump; }
+    set variableJump(value) {
+      if (typeof value !== 'boolean') throw new TypeError('variableJump 는 true 나 false 여야 합니다');
+      sendMove(this.id, 'variableJump', value);
+    }
+    /** 캐릭터를 위로 튕긴다. power 는 jumpPower 와 같은 단위. 공중에서도 되고, 떨어지던 속도는 버린다. 예: 적을 밟았을 때 player.launch(25) */
+    launch(power) {
+      if (typeof power !== 'number' || !(power > 0 && power <= MAX_MOVE.jumpPower)) throw new TypeError('launch 의 힘은 0보다 크고 ' + MAX_MOVE.jumpPower + ' 이하인 숫자여야 합니다');
+      if (!playerObjs.has(this.id)) return; // 이미 나간 플레이어
+      host.launchPlayer(this.id, power);
+    }
     /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null */
     get color() { return playerColors.get(this.id) || null; }
     set color(value) {

@@ -470,6 +470,93 @@ test("movement를 받으면 걷는 속도와 뛰는 힘이 바뀐다", () => {
   assert.deepEqual(look("하준").p, [2, 5, 0]);
 });
 
+/** Space를 frames번 그리는 동안 눌렀다 뗐을 때 뛴 높이 */
+function hop(frames) {
+  let top = 0;
+  input(window, "keydown", { code: "Space", key: " " });
+  for (let i = 0; i < 30; i++) {
+    if (i === frames) input(window, "keyup", { code: "Space", key: " " });
+    runFrames();
+    top = Math.max(top, look("하준").p[1] - ME.p[1]);
+  }
+  return top;
+}
+
+test("variableJump면 Space를 일찍 뗄수록 낮게 뛰고, 끄면 늘 같은 높이로 뛴다", () => {
+  enter();
+  const full = hop(1);
+  assert.equal(hop(8), full);
+
+  receive({ t: "movement", walkSpeed: 16, jumpPower: 22, variableJump: true });
+  assert.equal(hop(8), full);
+  const heights = [hop(1), hop(3), full];
+  assert.deepEqual(
+    heights,
+    heights.toSorted((a, b) => a - b),
+  );
+  assert.ok(heights[0] < full / 2, `${heights}`);
+  assert.ok(heights[1] < full, `${heights}`);
+
+  // 옛 서버의 movement에는 variableJump가 없다
+  receive({ t: "movement", walkSpeed: 16, jumpPower: 22 });
+  assert.equal(hop(1), full);
+});
+
+test("launch는 땅에서도 공중에서도 그 힘으로 튕기고, Space를 떼도 낮아지지 않는다", () => {
+  enter();
+  receive({ t: "movement", walkSpeed: 16, jumpPower: 22, variableJump: true });
+  // 0.05초 동안 (힘 - 중력 60 * 0.05) * 0.05
+  const step = (power) => (power - 3) * 0.05;
+  const height = () => look("하준").p[1] - ME.p[1];
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 0.02, `${actual} ≠ ${expected}`);
+
+  // 땅에서 Space를 누르고 있어도 점프가 아니라 튕기는 힘을 쓴다
+  input(window, "keydown", { code: "Space", key: " " });
+  receive({ t: "launch", power: 43 });
+  runFrames();
+  near(height(), step(43));
+  input(window, "keyup", { code: "Space", key: " " });
+  runFrames();
+  near(height(), step(43) + step(40));
+
+  // 떨어지는 중에도 그때까지의 속도를 버린다
+  runFrames(16);
+  const before = height();
+  receive({ t: "launch", power: 23 });
+  runFrames();
+  near(height(), before + step(23));
+
+  // 순간이동 앞의 것은 버리고, 뒤의 것은 옮긴 자리에서 튕긴다
+  receive({ t: "launch", power: 60 });
+  receive({ t: "teleport", p: [20, 50, 0], n: 2 });
+  runFrames();
+  assert.deepEqual(look("하준").p, [20, 49.85, 0]);
+  receive({ t: "teleport", p: [20, 50, 0], n: 3 });
+  receive({ t: "launch", power: 23 });
+  runFrames();
+  assert.deepEqual(look("하준").p, [20, 51, 0]);
+});
+
+test("올라가는 발판 위에서 튕겨도 발판에 걸려 밀려나지 않는다", () => {
+  const lift = { ...FLOOR, id: "lift", size: [10, 1, 10] };
+  enter({ parts: [lift] });
+  receive({
+    t: "tick",
+    players: [],
+    parts: [{ ...lift, position: [0, 3.5, 0] }],
+  });
+  input(window, "keydown", { code: "KeyD", key: "d" });
+  receive({ t: "launch", power: 30 });
+  runFrames();
+  // 이번 프레임에 발판이 오른 만큼 실려 간 뒤 (30 - 3) * 0.05를 더 오른다
+  const [x, y] = look("하준").p;
+  const rise = partOf("lift").position.y - lift.position[1];
+  assert.ok(rise > 0.1);
+  assert.equal(x, 0.8);
+  assert.ok(Math.abs(y - (2 + rise + 1.35)) < 0.02, `${y}`);
+});
+
 test("말풍선은 말한 사람의 머리 위에만 뜨고, 시간이 지나면 사라진다", () => {
   enter();
   const bubbles = () => [look("하준").bubbles, look("서연").bubbles];

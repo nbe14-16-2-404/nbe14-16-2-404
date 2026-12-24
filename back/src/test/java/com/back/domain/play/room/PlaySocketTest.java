@@ -1008,6 +1008,39 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("튕기기: 순간이동한 뒤에 마지막 값만 그 플레이어에게 보내고, 순간이동하기 전에 튕긴 것은 버린다")
+    void launch() throws Exception {
+        long id = publishScript("""
+                players.onChat((player, text) => {
+                  player.launch(10);
+                  if (text === '되살리기') player.respawn();
+                  else player.teleport([0, 20, 0]);
+                  if (text === '튕기기') { player.launch(20); player.launch(30); }
+                  player.variableJump = true;
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        a.next("init");
+        b.next("init");
+
+        for (String text : List.of("옮기기", "되살리기")) {
+            a.chat(text);
+            a.next("teleport");
+            assertThat(a.next("movement").path("variableJump").asBoolean()).isTrue();
+            Thread.sleep(150);
+            assertThat(a.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("launch");
+        }
+
+        a.chat("튕기기");
+        a.next("teleport");
+        assertThat(a.next("launch").path("power").asDouble()).isEqualTo(30);
+        Thread.sleep(150);
+        assertThat(a.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("launch");
+        assertThat(b.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("launch");
+    }
+
+    @Test
     @DisplayName("속도 바꾸기: 다시 연결하면 처음 값에서 시작하고, onJoin 에서 정한 값을 새 연결에 다시 보낸다")
     void movementAfterReconnect() throws Exception {
         long id = publishScript("""

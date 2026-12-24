@@ -75,6 +75,10 @@ interface Player {
   walkSpeed: number;
   /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
   jumpPower: number;
+  /** true면 Space를 일찍 뗄수록 낮게 뛴다. 처음 값은 false(늘 같은 높이). 이미 뛴 점프에는 적용되지 않는다. 다시 들어오면 false로 돌아간다 */
+  variableJump: boolean;
+  /** 캐릭터를 위로 튕긴다. power는 0보다 크고 60 이하이며 jumpPower와 같은 단위다. 공중에서도 되고, 떨어지던 속도는 버린다. teleport와 함께 쓸 때는 teleport 뒤에 부른다. 예: player.launch(25) */
+  launch(power: number): void;
   /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null. 예: player.color = '#ff0000' */
   get color(): string | null;
   set color(value: string);

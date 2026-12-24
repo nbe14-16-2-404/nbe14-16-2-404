@@ -587,6 +587,8 @@ player.setStat('코인', 3) / player.getStat('코인')
 player.teleport([x, y, z])
 player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
 player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
+player.variableJump = true  // Space를 짧게 누르면 낮게, 길게 누르면 높게. 처음 false
+player.launch(25)  // 위로 튕기기(60까지). 적을 밟았을 때. 공중에서도 됨
 players.onChat((player, text) => { })
 players.onKey('E', (player) => { })  // 키를 누르면. 영문자나 숫자 하나, W A S D 제외
 players.onKey('E', (player) => { }, '문 열기')  // 플레이 화면에 "E 문 열기"로 알려 줌

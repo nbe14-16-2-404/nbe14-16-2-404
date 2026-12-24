@@ -682,6 +682,10 @@ public class Room implements HostApi.Target {
                 send(p, p.newMovement);
                 p.newMovement = null;
             }
+            if (p.newLaunch != 0) {
+                send(p, mapper.createObjectNode().put("t", "launch").put("power", p.newLaunch));
+                p.newLaunch = 0;
+            }
             if (p.scale != p.sentScales.getLast()) {
                 if (p.sentScales.size() == MAX_SENT_SCALES) p.sentScales.removeFirst();
                 p.sentScales.add(p.scale);
@@ -923,6 +927,7 @@ public class Room implements HostApi.Target {
     }
 
     private void respawn(PlayerState p) {
+        p.newLaunch = 0; // 순간이동은 속도를 버리므로, 그 전에 튕긴 것도 버린다
         // 커진 크기에 맞춰 높이 놓으면 천장이 낮은 시작 지점에서 지붕 위로 올라간다. 처음 크기로 놓으면 화면이 자리를 보고 다시 키운다
         teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition(Math.min(1, p.bodyScale)));
         p.respawned = true;
@@ -996,9 +1001,16 @@ public class Room implements HostApi.Target {
 
     /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
     @Override
-    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
+    public void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump) {
         PlayerState p = players.get(playerId);
-        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower);
+        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower).put("variableJump", variableJump);
+    }
+
+    /** 한 번에 여러 번 튕겨도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다. 순간이동은 바로 보내므로 순간이동한 뒤에 튕기면 화면도 그 순서로 받는다 */
+    @Override
+    public void launchPlayer(String playerId, double power) {
+        PlayerState p = players.get(playerId);
+        if (p != null) p.newLaunch = power;
     }
 
     /** 매 틱 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값이 보낸 값과 다를 때만 보낸다 */
@@ -1097,6 +1109,7 @@ public class Room implements HostApi.Target {
         if (pos == null) return;
         for (double v : pos) if (!Double.isFinite(v)) return;
         if ("2d".equals(dimension)) pos[2] = 0;
+        p.newLaunch = 0; // 순간이동은 속도를 버리므로, 그 전에 튕긴 것도 버린다
         teleport(p, pos);
     }
 
@@ -1420,6 +1433,8 @@ public class Room implements HostApi.Target {
         long ridingUntil;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
+        /** 아직 화면에 보내지 않은 튕기는 힘. 없으면 0 */
+        double newLaunch;
         /** 답을 기다리는 질문. 없으면 null */
         Question question;
         /** 질문에 고른 답. 아직 스크립트에 알리지 않은 것만 있다. 없으면 null */
