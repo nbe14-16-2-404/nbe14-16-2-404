@@ -93,8 +93,6 @@ public class Room implements HostApi.Target {
     static final int CLICK_MIN_INTERVAL_MS = 100;
     /** 한 사람이 같은 키를 다시 누를 수 있을 때까지. 클릭과 같은 이유로 막는다. 다른 키를 거의 함께 누른 것은 정상이라 키마다 따로 센다 */
     static final int KEY_MIN_INTERVAL_MS = 100;
-    /** 클릭·키 스크립트가 이만큼 밀릴 때까지는 바로 이어서 받는다. 네트워크 때문에 두 입력이 한꺼번에 도착해도 뒤의 것을 버리지 않는다 */
-    static final int INPUT_REST_SLACK_MS = 50;
     /** 구매 창을 닫은 뒤 다시 띄울 수 있을 때까지. 닿을 때마다 부르는 스크립트가 구매 창으로 화면을 도배하지 못하게 한다 */
     static final int PURCHASE_GAP_MS = 3000;
     /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
@@ -153,8 +151,7 @@ public class Room implements HostApi.Target {
     private final Set<String> listenedKeys = new LinkedHashSet<>();
     /** 그중 아직 화면에 알리지 않은 것 */
     private final Set<String> newListenedKeys = new LinkedHashSet<>();
-    /** 클릭·키 스크립트가 돈 시간만큼 방 전체가 쉬는 끝. 둘을 번갈아 보내 두 배로 돌리지 못하게 함께 쓴다 */
-    private long inputRestUntil = Long.MIN_VALUE;
+    private final InputRest inputRest = new InputRest();
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -486,33 +483,24 @@ public class Room implements HostApi.Target {
         // 화면은 지금 위치로, 서버는 마지막으로 받은 위치로 재므로 조금 더 멀어도 받는다
         if (distance(p.pos, parts.get(partId)) > MAX_CLICK_DISTANCE + MOVE_SLACK) return;
         long start = now();
-        if (start < p.nextClickAt || isInputResting(start)) return;
+        if (start < p.nextClickAt || inputRest.isResting(start)) return;
         dispatch("click", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
         // 스크립트가 끝난 때부터 센다. 시작할 때부터 세면 느린 스크립트가 도는 동안 밀린 클릭이 쉬지 않고 이어서 실행된다
         long end = now();
         p.nextClickAt = end + CLICK_MIN_INTERVAL_MS;
-        restInput(start, end);
+        inputRest.add(start, end);
     }
 
     /** 플레이어가 키를 눌렀다. 화면은 스크립트가 받는 키만 보내지만, 고친 화면도 있으므로 여기서도 확인한다 */
     private void onKey(PlayerState p, String key) {
         if (!listenedKeys.contains(key)) return;
         long start = now();
-        if (start < p.nextKeyAt.getOrDefault(key, Long.MIN_VALUE) || isInputResting(start)) return;
+        if (start < p.nextKeyAt.getOrDefault(key, Long.MIN_VALUE) || inputRest.isResting(start)) return;
         dispatch("key", mapper.createObjectNode().put("playerId", p.id).put("key", key));
         // 클릭처럼 스크립트가 끝난 때부터 센다
         long end = now();
         p.nextKeyAt.put(key, end + KEY_MIN_INTERVAL_MS);
-        restInput(start, end);
-    }
-
-    private boolean isInputResting(long now) {
-        return now + INPUT_REST_SLACK_MS < inputRestUntil;
-    }
-
-    /** 여러 명이 번갈아 눌러도 틱과 이동이 멈추지 않게, 스크립트가 돈 시간만큼은 방 전체가 클릭과 키를 쉰다. 빠른 스크립트는 거의 쉬지 않는다 */
-    private void restInput(long start, long end) {
-        inputRestUntil = Math.max(inputRestUntil, start) + 2 * (end - start);
+        inputRest.add(start, end);
     }
 
     /** 점에서 블록 표면까지의 거리. 블록 안이면 0 */

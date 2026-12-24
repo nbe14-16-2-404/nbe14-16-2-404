@@ -1425,12 +1425,7 @@ class PlaySocketTest {
     @DisplayName("키 입력: 스크립트가 받는 키만 화면에 알리고, 받지 않는 키와 너무 잦은 입력은 무시한다")
     void pressKey() throws Exception {
         long id = publishScript("""
-                const long = 'a'.repeat(1000000);
-                const listen = (key) => players.onKey(key, (player) => {
-                  player.message(key);
-                  const end = Date.now() + 10; // 조금 걸리는 스크립트여도 뒤에 온 키를 버리지 않아야 한다
-                  while (Date.now() < end) long.indexOf('b');
-                });
+                const listen = (key) => players.onKey(key, (player) => player.message(key));
                 listen('E');
                 listen('1');
                 players.onChat((player) => { listen('F'); player.message('추가'); });
@@ -1438,10 +1433,13 @@ class PlaySocketTest {
         Client a = join(id, "하준");
         assertThat(a.next("init").path("keys")).extracting(JsonNode::asString).containsExactly("E", "1");
 
-        // 한꺼번에 도착해도 서로 다른 키는 모두 받고, 같은 키는 한 번만 받는다
-        for (String key : List.of("F", "e", "", "E", "E", "1")) a.send(Map.of("t", "key", "key", key));
+        // 받지 않는 키는 무시하고, 곧바로 다시 누른 같은 키는 한 번만 받는다
+        for (String key : List.of("F", "e", "", "E", "E")) a.send(Map.of("t", "key", "key", key));
+        assertThat(a.nextText()).isEqualTo("E");
+        a.pressAfterRest("1");
+        assertThat(a.nextText()).isEqualTo("1");
         a.send(Map.of("t", "chat", "text", "추가"));
-        assertThat(List.of(a.nextText(), a.nextText(), a.nextText())).containsExactly("E", "1", "추가");
+        assertThat(a.nextText()).isEqualTo("추가");
 
         // 플레이하는 중에 새로 받게 된 키는 tick 으로 알린다. 첫 틱에는 init 으로 받은 키가 한 번 더 올 수 있다
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
@@ -1450,9 +1448,10 @@ class PlaySocketTest {
             assertThat(System.nanoTime()).as("tick 으로 F 가 와야 한다").isLessThan(deadline);
             for (JsonNode key : a.next("tick").path("keys")) added |= key.asString().equals("F");
         }
-        Thread.sleep(Room.KEY_MIN_INTERVAL_MS + 50);
-        for (String key : List.of("F", "E")) a.send(Map.of("t", "key", "key", key));
-        assertThat(List.of(a.nextText(), a.nextText())).containsExactly("F", "E");
+        a.pressAfterRest("F");
+        assertThat(a.nextText()).isEqualTo("F");
+        a.pressAfterRest("E");
+        assertThat(a.nextText()).isEqualTo("E");
 
         assertThat(join(id, "서연").next("init").path("keys")).extracting(JsonNode::asString).containsExactly("E", "1", "F");
     }
@@ -2328,6 +2327,12 @@ class PlaySocketTest {
         void chat(String text) throws Exception {
             Thread.sleep(400);
             send(Map.of("t", "chat", "text", text));
+        }
+
+        /** 키를 누른다. 앞 스크립트가 느린 CI에서 오래 걸렸어도 방이 다 쉰 뒤가 되게 넉넉히 기다린다. 한꺼번에 도착한 입력은 InputRestTest 에서 본다 */
+        void pressAfterRest(String key) throws Exception {
+            Thread.sleep(500);
+            send(Map.of("t", "key", "key", key));
         }
 
         void send(Map<String, ?> message) throws Exception {
