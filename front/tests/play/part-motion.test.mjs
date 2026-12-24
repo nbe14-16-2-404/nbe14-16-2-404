@@ -140,11 +140,64 @@ test("옆에서 다가온 벽은 가던 쪽으로 밀어내고, 뒤가 막혀 �
   push(stuck, moved, [floor, wall, back], false);
   assert.equal(stuck[0].toFixed(2), "-0.05");
 
-  // 밑에서 올라온 블록은 옆으로 밀지 않는다. 충돌 계산이 위로 올려 준다
+  // 밑에서 올라온 블록은 옆이 아니라 위로 민다
   const lifted = [0, 2, 0];
   const lift = part("lift", [0, -0.3, 0], [4, 1, 4]);
   push(lifted, { part: lift, delta: [0, 0.2, 0] }, [lift], false);
-  assert.deepEqual(lifted, [0, 2, 0]);
+  assert.deepEqual(
+    lifted.map((v) => +v.toFixed(3)),
+    [0, 2.2, 0],
+  );
+});
+
+/** 위아래로 움직이는 넓은 블록 곁에서 걸으며 뛴다. 한 프레임에 옆으로 가장 많이 움직인 거리와 마지막 자리를 돌려준다 */
+function jumpNear(blockY, speed, jumpAt, power, lockZ) {
+  const wide = (y) => part("a", [0, y, 0], [40, 1, 40]);
+  const floor = part("floor", [0, -0.5, 0], [100, 1, 100]);
+  const { view, motion } = start(wide(blockY), floor);
+  const pos = [0, 2.0001, 0];
+  const vel = [4, 0, 0];
+  let grounded = true;
+  let farthest = 0;
+  for (let i = 0; i < 90; i++) {
+    const now = (i * 1000) / 60;
+    if (i % 3 === 0) motion.update(wide(blockY + (speed * (i + 3)) / 60), now);
+    const before = pos[0];
+    moveWithParts(pos, grounded, motion, view.parts, now, lockZ);
+    if (i === jumpAt) vel[1] = power;
+    vel[1] -= 1;
+    const solids = [...view.parts.values()];
+    grounded = moveAndCollide(pos, vel, 1 / 60, solids, lockZ);
+    farthest = Math.max(farthest, Math.abs(pos[0] - before));
+  }
+  return {
+    farthest,
+    feet: pos[1] - 2 - (view.parts.get("a").position[1] + 0.5),
+  };
+}
+
+test("걸으며 뛰는 중에 올라온 발판에 닿아도 발판 끝으로 튀지 않고 발판 위에 선다", () => {
+  for (const is2d of [false, true])
+    for (const speed of [2, 4, 8])
+      for (const power of [8, 22])
+        for (let jumpAt = 5; jumpAt < 20; jumpAt++) {
+          const { farthest, feet } = jumpNear(-0.5, speed, jumpAt, power, is2d);
+          const label = `${is2d ? "2D" : "3D"}, 발판 속도 ${speed}, 힘 ${power}, ${jumpAt}번째`;
+          assert.ok(farthest < 0.1, `${label}: ${farthest}`);
+          assert.ok(Math.abs(feet) < 0.01, `${label}: ${feet}`);
+        }
+});
+
+test("걸으며 뛰는 중에 내려온 천장에 머리가 닿아도 옆으로 튀지 않는다", () => {
+  for (const is2d of [false, true])
+    for (let jumpAt = 5; jumpAt < 20; jumpAt++) {
+      // 90프레임 동안 9에서 6까지 내려온다. 바닥에 선 머리(4)에는 닿지 않는다
+      const { farthest } = jumpNear(9, -2, jumpAt, 26, is2d);
+      assert.ok(
+        farthest < 0.1,
+        `${is2d ? "2D" : "3D"}, ${jumpAt}번째: ${farthest}`,
+      );
+    }
 });
 
 /** 발판에 탄 채로 화면을 그리는 순서(블록 옮기기, 내 캐릭터 계산)를 되풀이하고 마지막 자리를 돌려준다 */
