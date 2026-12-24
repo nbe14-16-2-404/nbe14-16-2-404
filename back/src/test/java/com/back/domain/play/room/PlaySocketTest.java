@@ -1424,10 +1424,14 @@ class PlaySocketTest {
         Thread.sleep(1700);
 
         Client after = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
-        JsonNode door = after.next("init").path("parts").valueStream()
+        JsonNode init = after.next("init");
+        long joinedAt = System.nanoTime();
+        JsonNode door = init.path("parts").valueStream()
                 .filter(part -> part.path("name").asString().equals("문")).findFirst().orElseThrow();
         assertThat(door.path("position").get(0).asDouble()).isLessThan(10); // 비어 있는 동안 틱은 쉬었다
         assertThat(after.nextText()).isEqualTo("true 10 5 0");
+        // 비어 있는 동안 시간이 멈췄다면 남은 1.5초쯤을 마저 움직인 뒤에 온다
+        assertThat(System.nanoTime() - joinedAt).isLessThan(TimeUnit.SECONDS.toNanos(1));
     }
 
     @Test
