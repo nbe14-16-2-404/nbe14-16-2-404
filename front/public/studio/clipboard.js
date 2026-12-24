@@ -85,6 +85,24 @@ export function copyInRow(parts, count, distance) {
   return copies;
 }
 
+const placeOf = (part) => `${part.position.join()}/${part.size.join()}`;
+
+/**
+ * 줄지어 복제한 블록이 맵의 블록이나 앞서 복제한 것과 자리도 크기도 똑같은지. 그러면 보이지 않는 블록이 생긴다.
+ * 고를 때부터 겹쳐 있던 블록끼리는 묻지 않는다.
+ * @param copies copyInRow 의 결과
+ * @param groupSize 한 번에 복제한 블록 수(고른 블록 수)
+ */
+export function isRowHidden(copies, groupSize, existing) {
+  const taken = new Set(Array.from(existing, placeOf));
+  for (let i = 0; i < copies.length; i += groupSize) {
+    const places = copies.slice(i, i + groupSize).map(placeOf);
+    if (places.some((place) => taken.has(place))) return true;
+    for (const place of places) taken.add(place);
+  }
+  return false;
+}
+
 /** 자리가 똑같은 블록이 있는지. 3D 에서 z 만 다르던 블록을 2D 맵에 붙이면 겹친다 */
 export const hasOverlap = (parts) =>
   new Set(parts.map((part) => part.position.join())).size < parts.length;

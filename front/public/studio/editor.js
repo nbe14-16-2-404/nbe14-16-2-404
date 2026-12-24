@@ -15,6 +15,7 @@ import {
   PARTS_TYPE,
   copyInRow,
   hasOverlap,
+  isRowHidden,
   placeParts,
   readParts,
 } from "./clipboard.js";
@@ -558,20 +559,28 @@ function overLimit(count) {
     : null;
 }
 
-/** 고른 블록을 distance 만큼씩 옮기며 count 번 복제한다. @returns 하지 못하면 이유, 했으면 null */
-function copySelected(count, distance) {
+/**
+ * 고른 블록을 distance 만큼씩 옮기며 count 번 복제한다.
+ * @param canHide 다른 블록과 자리도 크기도 똑같아도 만들지
+ * @returns 하지 못하면 이유, 했으면 null
+ */
+function copySelected(count, distance, { canHide }) {
   const parts = partsToCopy();
   const error = overLimit(parts.length * count);
   if (error) return error;
   const copies = copyInRow(parts, count, distance);
   if (!copies) return "맵의 범위를 넘는 블록이 생깁니다";
+  if (!canHide && isRowHidden(copies, parts.length, view.parts.values()))
+    return "다른 블록과 똑같은 자리에 겹치는 블록이 생깁니다. 거리를 바꿔 주세요";
   addCopies(copies);
   return null;
 }
 
 function duplicate() {
   if (!selected.size || gizmo.dragging) return;
-  const error = copySelected(1, [copyDistance(partsToCopy()), 0, 0]);
+  const error = copySelected(1, [copyDistance(partsToCopy()), 0, 0], {
+    canHide: true, // 같은 블록을 골라 두 번 복제할 수 있다
+  });
   if (error) setStatus(`복제하지 못함: ${error}`, "error");
 }
 
@@ -591,10 +600,9 @@ function openRowDialog() {
 rowForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const distance = ["dx", "dy", "dz"].map((k) => Number(rowForm[k].value));
-  // 자리는 0.01 단위라, 그보다 가까우면 반올림되어 겹친다
-  const error = distance.some((v) => Math.abs(v) >= 0.01)
-    ? copySelected(Number(rowForm.count.value), distance)
-    : "블록이 겹칩니다. 거리 하나는 0.01 이상이나 -0.01 이하로 넣어 주세요";
+  const error = copySelected(Number(rowForm.count.value), distance, {
+    canHide: false,
+  });
   $("row-error").textContent = error;
   $("row-error").hidden = !error;
   if (!error) $("row-dialog").close();
