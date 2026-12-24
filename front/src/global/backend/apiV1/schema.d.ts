@@ -810,14 +810,14 @@ export interface paths {
         };
         /**
          * 테스트 플레이에서 저장한 값 목록
-         * @description 스크립트가 datastore.set으로 저장한 값. 키 순서로 최대 1,000개. 긴 값은 앞 200자만 주고 length에 전체 글자 수를 담는다. 공개 게임의 저장값은 나오지 않는다. 주인이 아니면 403-3
+         * @description 스크립트가 datastore.set으로 저장한 값. 키 순서로 최대 1,000개. 긴 값은 앞 200자만 주고 length에 전체 글자 수를 담는다. 공개 게임의 저장값은 나오지 않는다. 없는 게임이면 404-1, 주인이 아니면 403-3
          */
         get: operations["getEntries"];
         put?: never;
         post?: never;
         /**
          * 테스트 플레이 저장값 비우기
-         * @description 공개 게임의 저장값은 그대로다. 되돌릴 수 없다. 주인이 아니면 403-3
+         * @description 공개 게임의 저장값은 그대로다. 되돌릴 수 없다. 없는 게임이면 404-1, 주인이 아니면 403-3
          */
         delete: operations["clear_1"];
         options?: never;

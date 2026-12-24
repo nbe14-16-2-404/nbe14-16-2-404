@@ -30,8 +30,13 @@ async function clear() {
   )
     return;
   const r = await api.clearTestData();
-  if (r.error) alert("비우기 실패: " + r.error.msg);
-  refresh(); // 비웠는데 응답만 끊겼을 수 있어 실패해도 다시 읽는다
+  await refresh(); // 비웠는데 응답만 끊겼을 수 있어 실패해도 다시 읽는다
+  if (!r.error) return;
+  if (["500-0", "503-0"].includes(r.error.resultCode))
+    alert(
+      "비워졌는지 확인하지 못했습니다. 테스트 저장값 목록을 확인해 주세요.",
+    );
+  else alert("비우기 실패: " + r.error.msg);
 }
 
 function showCount(count) {

@@ -94,12 +94,21 @@ class ApiV1DraftDataControllerTest {
         mvc.perform(get(url)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
         mvc.perform(delete(url)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
         assertThat(repository.findByGameAppIdAndScope(gameId, DataStoreScope.DRAFT)).hasSize(2);
-        mvc.perform(get("/api/v1/game-apps/999999/draft/datastore")).andExpect(status().isNotFound());
     }
 
     @Test
-    @DisplayName("로그인하지 않으면 볼 수 없다")
+    @DisplayName("없는 게임이면 404-1")
+    @WithUserDetails("user1")
+    void gameNotFound() throws Exception {
+        String missing = "/api/v1/game-apps/" + Long.MAX_VALUE + "/draft/datastore";
+        mvc.perform(get(missing)).andExpect(status().isNotFound()).andExpect(jsonPath("$.resultCode").value("404-1"));
+        mvc.perform(delete(missing)).andExpect(status().isNotFound()).andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 보거나 비울 수 없다 (401)")
     void anonymous() throws Exception {
         mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(delete(url)).andExpect(status().isUnauthorized());
     }
 }
