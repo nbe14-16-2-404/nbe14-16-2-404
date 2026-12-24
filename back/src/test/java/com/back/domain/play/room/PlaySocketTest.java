@@ -2513,15 +2513,6 @@ class PlaySocketTest {
         }
 
         /** 방은 초당 20번 상태를 보내므로, 다른 종류는 건너뛰고 원하는 종류만 기다린다. */
-        /** 이 값이 담긴 다음 tick */
-        JsonNode nextTickWith(String field) throws InterruptedException {
-            for (int i = 0; i < 100; i++) {
-                JsonNode tick = next("tick");
-                if (tick.has(field)) return tick;
-            }
-            throw new AssertionError("'" + field + "'이 담긴 tick이 오지 않았습니다");
-        }
-
         JsonNode next(String type) throws InterruptedException {
             long deadline = System.currentTimeMillis() + 5000;
             while (System.currentTimeMillis() < deadline) {
@@ -2529,6 +2520,15 @@ class PlaySocketTest {
                 if (m != null && type.equals(m.path("t").asString())) return m;
             }
             throw new AssertionError("5초 안에 '" + type + "' 메시지가 오지 않았습니다");
+        }
+
+        /** 이 값이 담긴 다음 tick */
+        JsonNode nextTickWith(String field) throws InterruptedException {
+            for (int i = 0; i < 100; i++) {
+                JsonNode tick = next("tick");
+                if (tick.has(field)) return tick;
+            }
+            throw new AssertionError("'" + field + "'이 담긴 tick이 오지 않았습니다");
         }
 
         /** 채팅을 보낸다. 방의 도배 방지(최소 간격)에 걸리지 않게 조금 쉬었다 보낸다. */
