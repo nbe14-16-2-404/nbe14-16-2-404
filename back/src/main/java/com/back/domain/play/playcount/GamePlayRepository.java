@@ -1,5 +1,7 @@
 package com.back.domain.play.playcount;
 
+import com.back.domain.play.game.entity.GameApp;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -43,4 +45,15 @@ public interface GamePlayRepository extends JpaRepository<GamePlay, Long> {
             group by p.gameAppId
             """)
     List<PlayCount> countByGameAppIds(Collection<Long> gameAppIds);
+
+    /** 회원이 플레이한 공개 게임을 마지막 플레이 시각 순으로 찾는다. 만든 사람 닉네임까지 보여 주므로 owner를 한 번에 읽는다. */
+    @Query("""
+            select g
+            from GameApp g
+            join fetch g.owner
+            join GamePlay p on p.gameAppId = g.id
+            where p.memberId = :memberId and g.status = com.back.domain.play.game.entity.GameAppStatus.PUBLISHED
+            order by p.lastPlayedAt desc, p.id desc
+            """)
+    List<GameApp> findRecentPublishedGames(long memberId, Limit limit);
 }

@@ -929,6 +929,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 최근 플레이한 게임 목록
+         * @description 내가 플레이한 공개 게임을 마지막 플레이 시각 순으로 6개까지. 내가 만든 게임은 플레이를 기록하지 않아 나오지 않는다
+         */
+        get: operations["getRecentItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/mine": {
         parameters: {
             query?: never;
@@ -1692,6 +1712,11 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameTemplateDto"][];
+        };
+        RsDataListPublicGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PublicGameAppDto"][];
         };
         MyGameAppDto: {
             /** Format: int64 */
@@ -3568,6 +3593,35 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataListGameTemplateDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getRecentItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListPublicGameAppDto"];
                 };
             };
             /** @description Bad Request */

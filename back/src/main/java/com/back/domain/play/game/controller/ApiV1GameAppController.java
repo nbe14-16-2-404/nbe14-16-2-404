@@ -85,6 +85,20 @@ public class ApiV1GameAppController {
         );
     }
 
+    @GetMapping("/recent")
+    @Transactional(readOnly = true)
+    @Operation(summary = "최근 플레이한 게임 목록", description = "내가 플레이한 공개 게임을 마지막 플레이 시각 순으로 6개까지. 내가 만든 게임은 플레이를 기록하지 않아 나오지 않는다")
+    public RsData<List<PublicGameAppDto>> getRecentItems() {
+        List<GameApp> games = playCountService.findRecentGames(rq.getActor().getId());
+        Map<Long, Integer> playing = playingCounter.countPlaying(games.stream().map(GameApp::getId).toList());
+
+        return new RsData<>(
+                "200-1",
+                "최근 플레이한 게임 목록입니다.",
+                games.stream().map(game -> new PublicGameAppDto(new GameAppDto(game), playing.getOrDefault(game.getId(), 0))).toList()
+        );
+    }
+
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
     @Operation(summary = "공개 게임 상세", description = "발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원")

@@ -7,27 +7,41 @@ import { useEffect, useState } from "react";
 
 import {
   GAME_KW_MAX_LENGTH,
+  type PublicGameAppDto,
   type PublicGameAppPage,
   formatPublishedAt,
   gameAppUrlFromList,
   gameListUrl,
   getPublicGames,
+  getRecentGames,
   readGameListParams,
 } from "@/domain/gameApp/api";
+import GameCard from "@/domain/gameApp/components/GameCard";
 import Pagination from "@/domain/vocabulary/components/Pagination";
+import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
 const PAGE_SIZE = 10;
+// 최근 플레이한 게임을 이만큼만 기다리고, 넘으면 목록부터 보여 준다.
+const RECENT_GAMES_WAIT_MS = 1500;
 
 // 공개 게임 목록. 회원들이 만들어 발행한 게임을 둘러보고 이름으로 찾는다. 로그인 없이 볼 수 있다.
 export default function GameListPage() {
   const { kw, page } = readGameListParams(useSearchParams());
+  const { isAuthChecked, isLogin, loginMember } = useAuthContext();
+  const isFirstPage = !kw && page === 1;
+  const { recentGames, isWaiting } = useRecentGames({
+    isFirstPage,
+    isAuthChecked,
+    memberId: isLogin ? loginMember.id : null,
+  });
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">게임 둘러보기</h1>
       <SearchForm kw={kw} />
+      {recentGames.length > 0 && <RecentGames games={recentGames} />}
       {/* 검색어가 바뀌면 앞의 결과를 지우고 새로 불러온다. 쪽만 바뀌면 받을 때까지 앞의 쪽을 보여 준다. */}
-      <GameList key={kw} kw={kw} page={page} />
+      <GameList key={kw} kw={kw} page={page} isWaiting={isWaiting} />
     </div>
   );
 }
@@ -68,7 +82,82 @@ function SearchForm({ kw }: { kw: string }) {
   );
 }
 
-function GameList({ kw, page }: { kw: string; page: number }) {
+// 최근 플레이한 게임을 불러온다. 첫 쪽에만 보여 준다.
+// 이 줄이 나중에 나타나거나 카드 순서가 바뀌면 다른 게임을 누르게 된다. 무엇을 보여 줄지 정해질 때까지 isWaiting이 true이고, 그동안 목록도 기다린다.
+// 곁들이는 정보라, 불러오지 못하거나 늦으면 없는 것으로 보고 목록을 먼저 보여 준다.
+function useRecentGames({
+  isFirstPage,
+  isAuthChecked,
+  memberId,
+}: {
+  isFirstPage: boolean;
+  isAuthChecked: boolean;
+  memberId: number | null;
+}) {
+  // 아직 정해지지 않았으면 null. 한번 정해지면 이 화면을 떠날 때까지 바꾸지 않아, 늦게 온 응답은 버려진다.
+  const [games, setGames] = useState<PublicGameAppDto[] | null>(null);
+
+  useEffect(() => {
+    if (!isFirstPage) return;
+    // 로그인 확인이 늦어도 목록이 나오게, 확인을 기다리는 시간까지 함께 센다.
+    const timer = setTimeout(
+      () => setGames((prev) => prev ?? []),
+      RECENT_GAMES_WAIT_MS,
+    );
+
+    return () => {
+      clearTimeout(timer);
+      // 이 화면은 떠나도 상태가 남는다. 플레이하고 돌아오면 순서가 바뀌므로 비우고 다시 기다린다.
+      setGames(null);
+    };
+  }, [isFirstPage]);
+
+  useEffect(() => {
+    if (!isFirstPage || memberId === null) return;
+    let ignore = false;
+
+    getRecentGames().then((res) => {
+      if (!ignore) setGames((prev) => prev ?? (res.ok ? res.data : []));
+    });
+
+    return () => {
+      ignore = true;
+    };
+  }, [isFirstPage, memberId]);
+
+  const isGuest = isAuthChecked && memberId === null;
+  return {
+    recentGames: isFirstPage && memberId !== null ? (games ?? []) : [],
+    isWaiting: isFirstPage && !isGuest && games === null,
+  };
+}
+
+function RecentGames({ games }: { games: PublicGameAppDto[] }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="font-bold">최근 플레이한 게임</h2>
+      {/* 개수가 달라도 높이가 같게 한 줄로 두고, 넘치면 옆으로 넘겨 본다. */}
+      <ul className="flex gap-3 overflow-x-auto">
+        {games.map((game) => (
+          <li key={game.id} className="w-28 shrink-0">
+            <GameCard game={game} href={gameAppUrlFromList(game.id, "", 1)} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function GameList({
+  kw,
+  page,
+  isWaiting,
+}: {
+  kw: string;
+  page: number;
+  /** true면 목록을 받아 두기만 하고 보여 주지 않는다 */
+  isWaiting: boolean;
+}) {
   const router = useRouter();
   const [games, setGames] = useState<PublicGameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -90,6 +179,8 @@ function GameList({ kw, page }: { kw: string; page: number }) {
       ignore = true;
     };
   }, [page, kw, retryCount]);
+
+  if (isWaiting) return <p className="text-gray-500">불러오는 중</p>;
 
   return (
     <>
