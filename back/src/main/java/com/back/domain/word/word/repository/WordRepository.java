@@ -50,6 +50,27 @@ public interface WordRepository extends JpaRepository<Word, Long> {
     long countByFirstCharAndCategoryIsNotNull(String firstChar);
 
     /**
+     * 끝 글자를 많이 나온 순으로 중복 없이 찾는다. 봇이 자주 이을 글자부터 단어를 미리 받을 때 쓴다.
+     */
+    @Query("""
+            select w.lastChar from Word w
+            group by w.lastChar
+            order by count(w) desc, w.lastChar
+            """)
+    List<String> findLastCharsOrderByFrequency();
+
+    /**
+     * 범주를 아는 단어가 enough 개 이상인 첫 글자를 찾는다. 이미 충분한 글자를 다시 받지 않으려고 쓴다.
+     */
+    @Query("""
+            select w.firstChar from Word w
+            where w.category is not null
+            group by w.firstChar
+            having count(w) >= :enough
+            """)
+    List<String> findFirstCharsWithEnoughWords(@Param("enough") long enough);
+
+    /**
      * 검색어가 이름에 들어 있는 단어를 찾는다. 단어 검색 API가 쓴다.
      * <p>
      * 정렬은 짧은 이름 → 가나다순 → 저장 순이다. 검색어와 똑같은 단어는 검색어를 포함하는 단어 중 가장 짧으므로 맨 앞에 온다.

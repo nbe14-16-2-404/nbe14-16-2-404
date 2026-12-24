@@ -36,3 +36,7 @@ logging:
 custom:
   site:
     cookieDomain: ""
+  dictionary:
+    prefetch:
+      # 문제가 생기면 코드를 고치지 않고 Render의 환경 변수를 false로 바꿔 끌 수 있다
+      enabled: ${CUSTOM__DICTIONARY__PREFETCH_ENABLED:true}
