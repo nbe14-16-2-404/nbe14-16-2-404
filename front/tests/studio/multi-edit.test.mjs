@@ -108,6 +108,30 @@ test("값이 같던 칸을 비우면 빈 값으로 바뀐다", () => {
   ]);
 });
 
+test("크기 칸은 그 축만 모든 블록에 넣고, 비우면 블록마다 원래 크기로 돌아간다", () => {
+  const parts = [part([0, 0, 0], [4, 1, 4]), part([10, 0, 0], [2, 1, 6])];
+  const shown = structuredClone(parts);
+
+  for (const typed of ["1", "12"]) setField(parts, "sx", typed, shown);
+  assert.deepEqual(parts, [
+    part([0, 0, 0], [12, 1, 4]),
+    part([10, 0, 0], [12, 1, 6]),
+  ]);
+
+  setField(parts, "sy", "5", shown); // 값이 같던 칸
+  for (const field of ["sx", "sy"]) setField(parts, field, "", shown);
+  assert.deepEqual(parts, shown);
+});
+
+test("하나만 골랐을 때 크기 칸을 비우면 마지막에 넣은 크기가 남는다", () => {
+  const parts = [part([0, 0, 0])];
+  const shown = structuredClone(parts);
+
+  for (const typed of ["2", ""]) setField(parts, "sx", typed, shown);
+
+  assert.deepEqual(parts[0].size, [2, 1, 4]);
+});
+
 test("글자 칸은 고른 블록 중에 상자가 하나라도 있을 때만 쓸 수 있다", () => {
   assert.equal(hasBlock([{ shape: "Ball" }, { shape: "Cylinder" }]), false);
   assert.equal(hasBlock([{ shape: "Ball" }, { shape: "Block" }]), true);

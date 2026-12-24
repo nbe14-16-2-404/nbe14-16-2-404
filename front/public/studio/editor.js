@@ -264,7 +264,7 @@ function focusSelected() {
   }
 }
 
-/** 하나면 블록에 직접, 여러 개면 한가운데에 손잡이를 붙인다. 여러 개의 크기는 함께 바꾸지 않아 이동만 된다 */
+/** 하나면 블록에 직접, 여러 개면 한가운데에 손잡이를 붙인다. 여러 개의 크기는 속성 칸에서만 바꿔서 이동만 된다 */
 function attachGizmo() {
   const isMany = selected.size > 1;
   const mode = isMany ? "translate" : gizmoMode;
@@ -478,8 +478,8 @@ function showProps() {
   $("props-many").hidden = !isMany;
   $("props-count").textContent = parts.length;
   form.px.closest("fieldset").hidden = isMany;
-  form.sx.closest("fieldset").hidden = isMany;
-  if (!isMany) fillPlacement(parts[0]);
+  if (isMany) fillSize(parts);
+  else fillPlacement(parts[0]);
   const isLocked = hasLocked(parts);
   form.px.closest("fieldset").disabled = isLocked;
   form.sx.closest("fieldset").disabled = isLocked;
@@ -516,10 +516,16 @@ function fillPlacement(p) {
   ["px", "py", "pz"].forEach((k, i) => {
     form[k].value = p.position[i];
   });
-  ["sx", "sy", "sz"].forEach((k, i) => {
-    form[k].value = p.size[i];
-  });
+  fillSize([p]);
   form.pz.disabled = dimension === "2d";
+}
+
+function fillSize(parts) {
+  ["sx", "sy", "sz"].forEach((k, i) => {
+    const size = sharedValue(parts, (p) => p.size[i]);
+    form[k].value = size ?? "";
+    form[k].placeholder = size === null ? MIXED : "";
+  });
 }
 
 form.addEventListener("input", (e) => {
@@ -527,10 +533,9 @@ form.addEventListener("input", (e) => {
   const parts = selectedParts();
   setField(parts, name, type === "checkbox" ? checked : value, shownParts);
   for (const part of parts) upsert(part);
-  if (name === "locked") {
-    attachGizmo();
-    renderOutlines();
-  }
+  // 여러 개의 크기를 바꾸면 한가운데도 바뀌므로 손잡이를 다시 맞춘다
+  if (name === "locked" || parts.length > 1) attachGizmo();
+  if (name === "locked") renderOutlines();
   renderTree();
   markDirty();
   $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게

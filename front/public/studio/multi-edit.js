@@ -60,9 +60,15 @@ const setters = {
 /**
  * 고친 칸 하나의 값만 모든 블록에 넣는다. 다른 칸까지 넣으면 나머지 값도 똑같아진다.
  * 값이 서로 달라 비어 있던 칸을 다시 비우면 고치지 않은 것으로 보고 원래 값으로 돌려놓는다.
+ * 여러 블록의 크기 칸은 비울 값이 없으므로, 값이 같던 칸을 비워도 원래 크기로 돌려놓는다.
  * @param shownParts 칸에 값을 보여 준 때의 블록들. parts 와 순서가 같다
  */
 export function setField(parts, field, value, shownParts) {
+  const axis = ["sx", "sy", "sz"].indexOf(field);
+  if (value === "" && axis !== -1 && parts.length > 1) {
+    parts.forEach((part, i) => (part.size[axis] = shownParts[i].size[axis]));
+    return;
+  }
   const isRestored =
     value === "" && sharedValue(shownParts, (p) => p[field]) === null;
   parts.forEach((part, i) => {
