@@ -7,6 +7,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -103,6 +104,7 @@ public class GameVersion {
         this.placeJson = placeJson;
         this.script = script;
         this.modulesJson = modulesJson;
-        this.savedAt = LocalDateTime.now();
+        // DB는 마이크로초까지만 저장한다. 자르지 않으면 저장 응답으로 준 시각과 DB의 시각이 달라, 자기 저장과 겹쳤다고 잘못 거절한다
+        this.savedAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
     }
 }
