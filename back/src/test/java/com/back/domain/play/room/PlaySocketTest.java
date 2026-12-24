@@ -734,6 +734,20 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("방을 여는 사이에 다른 게임의 공개를 내려도, 준비를 처음부터 다시 하지 않는다")
+    void unpublishingAnotherGameDoesNotRestartJoin() throws Exception {
+        long otherId = publishScript("");
+        doAnswer(open -> {
+            gameAppService.unpublish(owner, otherId);
+            return open.callRealMethod();
+        }).doCallRealMethod().when(dataStoreService).open(eq(gameId), any());
+
+        join(gameId, "하준").next("init");
+
+        assertThat(calls("open", gameId)).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("마지막 사람이 나가 닫히는 중인 방은, 그 순간 비공개로 바뀌어도 두 번 닫지 않는다")
     void t21() throws Exception {
         Client a = join(gameId, "하준");

@@ -71,8 +71,11 @@ public class RoomManager {
     /** 살아 있는지 묻는 ping 을 보내는 간격(밀리초). 테스트에서 줄인다 */
     volatile long pingIntervalMs = 10_000;
     private final SecureRandom random = new SecureRandom();
-    /** 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다 */
-    private int hideCount;
+    /**
+     * 게임 id -> 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다.
+     * 공개 내리기는 제작자가 얼마든지 부를 수 있으므로, 다른 게임의 입장까지 다시 하지 않게 게임마다 센다.
+     */
+    private final Map<Long, Integer> hideCounts = new HashMap<>();
     /** 방 번호. 락 안에서만 올린다. 서버가 켜져 있는 동안 같은 번호를 다시 쓰지 않는다 */
     private long roomSeq;
     private final GameAppService gameAppService;
@@ -198,11 +201,11 @@ public class RoomManager {
         }
     }
 
-    /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
+    /** @return 준비하는 사이 이 게임이 비공개로 바뀌었으면 null. 처음부터 다시 해야 한다 */
     private PrivateRoom tryCreatePrivateRoom(long gameAppId, long memberId) {
         int hideCountBefore;
         synchronized (this) {
-            hideCountBefore = hideCount;
+            hideCountBefore = hideCounts.getOrDefault(gameAppId, 0);
         }
         // 비공개로 바뀐 게임이면 이미 연 방이 있어도 404-1 이어야 하므로 공개 여부부터 본다
         GameApp gameApp = gameAppService.findPublished(gameAppId);
@@ -220,7 +223,7 @@ public class RoomManager {
         DataStore store = dataStoreService.open(gameAppId, DataStoreScope.LIVE);
 
         synchronized (this) {
-            if (hideCount != hideCountBefore) {
+            if (hideCounts.getOrDefault(gameAppId, 0) != hideCountBefore) {
                 dataStoreService.close(gameAppId, DataStoreScope.LIVE);
                 return null;
             }
@@ -313,12 +316,12 @@ public class RoomManager {
     static class RoomFullException extends RuntimeException {
     }
 
-    /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
+    /** @return 준비하는 사이 이 게임이 비공개로 바뀌었으면 null. 처음부터 다시 해야 한다 */
     private Room tryJoin(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId,
                          Set<String> owned) {
         int hideCountBefore;
         synchronized (this) {
-            hideCountBefore = hideCount;
+            hideCountBefore = hideCounts.getOrDefault(gameAppId, 0);
         }
         // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
         GameApp gameApp = draft ? gameAppRepository.findById(gameAppId).orElseThrow() : gameAppService.findPublished(gameAppId);
@@ -352,7 +355,7 @@ public class RoomManager {
         }
 
         synchronized (this) {
-            if (hideCount != hideCountBefore) {
+            if (hideCounts.getOrDefault(gameAppId, 0) != hideCountBefore) {
                 dataStoreService.close(gameAppId, scope);
                 return null;
             }
@@ -490,7 +493,7 @@ public class RoomManager {
         String prefix = event.gameAppId() + ":v";
         List<Room> targets = new ArrayList<>();
         synchronized (this) {
-            hideCount++;
+            hideCounts.merge(event.gameAppId(), 1, Integer::sum);
             rooms.values().removeIf(room -> {
                 // 이미 스스로 닫히는 중인 방은 두면 된다. 여기서 또 닫으면 저장소를 두 번 돌려준다
                 if (!room.key.startsWith(prefix) || room.closed) return false;
