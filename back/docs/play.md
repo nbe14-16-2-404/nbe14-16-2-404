@@ -80,6 +80,8 @@ Java 쪽 계산은 실행 문장 수 제한에 걸리지 않으므로, `runtime.
 **외부 호출은 검사한 IP로만 연결한다.** 도메인을 한 번 조회해 검사하고 연결할 때 또 조회하면, 그 사이에 DNS 답을 내부망 주소로 바꿔치기할 수 있습니다(DNS 리바인딩).
 그래서 연결할 때 쓰는 조회(`PublicOnlyResolver`) 안에서 검사합니다. JDK `HttpClient`는 조회를 바꿔 끼울 수 없어 Apache HttpClient 5를 씁니다.
 
+**스크립트가 받는 이용자 정보는 개인정보처리방침에 적는다.** 스크립트는 받은 값을 `datastore`에 저장하거나 `http.fetch`로 허용 도메인에 보낼 수 있습니다. 그래서 스크립트에 넘기는 이용자 정보를 늘리거나 줄이면 `front/src/app/privacy/page.tsx`의 4번도 함께 고칩니다.
+
 **템플릿은 파일이 원본이다.** 새 게임을 만들 때 `template`을 보내면 `resources/play/samples/`의 맵·스크립트·허용 도메인을 복사합니다. (`game/sample/GameSampleService`)
 운영 DB에는 샘플 게임이 없으므로 DB의 게임을 원본으로 삼지 않습니다. 비밀키는 복사하지 않습니다.
 템플릿을 추가하려면 `{이름}.json`을 넣고 `GameSampleService.TEMPLATES`에 이름을 적습니다. 화면 목록은 `GET /api/v1/game-apps/templates`를 읽어 저절로 늘어납니다.
