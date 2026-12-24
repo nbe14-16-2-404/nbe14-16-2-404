@@ -53,7 +53,7 @@ export type InitMessage = {
   clickable: string[];
   /** 스크립트가 받는 키. 대문자나 숫자 한 글자 */
   keys: string[];
-  /** 설명을 적은 키만 등록한 순서대로. 백엔드가 아직 옛 버전이면 없다 */
+  /** 내 화면에 보일 설명이 있는 키만 등록한 순서대로. 백엔드가 아직 옛 버전이면 없다 */
   keyLabels?: KeyLabel[];
   players: RoomPlayer[];
 };
@@ -87,7 +87,7 @@ export type ServerMessage =
       scales?: { id: string; scale: number }[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
-      /** 키 설명이 바뀌었을 때만 온다. 바뀐 것만이 아니라 전체다 */
+      /** 내 화면에 보일 키 설명이 바뀌었을 때만 온다. 사람마다 다를 수 있다. 바뀐 것만이 아니라 전체다 */
       keyLabels?: KeyLabel[];
     }
   | { t: "join"; player: RoomPlayer }

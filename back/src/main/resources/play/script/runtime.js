@@ -27,6 +27,7 @@
 //  - await player.ask('문제', ['O', 'X']) ≈ PlayerGui 안 TextButton 들과 RemoteFunction:InvokeClient (답은 서버가 보낸 선택지 중 하나만 받는다)
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - players.onKey('E', fn)        ≈ UserInputService.InputBegan (로블록스는 LocalScript 에서 받아 RemoteEvent 로 보내지만, 여기서는 서버 스크립트가 바로 받는다)
+//  - player.setKeyLabel('E', '문 열기') ≈ 그 플레이어에게만 ProximityPrompt 의 ActionText 를 보여 주는 것 ('' 이면 숨기고, null 이면 모두의 설명으로)
 //  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
 //  - players.onRespawn(fn)         ≈ Player.CharacterAdded:Connect(fn) (처음 들어올 때는 부르지 않는다)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
@@ -409,6 +410,12 @@
       if (!playerTexts.has(this.id)) return; // 이미 나간 플레이어
       playerTexts.set(this.id, host.setScreenText(this.id, String(text)));
     }
+    /** 받고 있는 키의 설명을 이 플레이어에게만 다르게 보여 준다. 빈 글자면 숨기고, null 이면 다시 모두의 설명을 따른다. 키는 그대로 동작한다 */
+    setKeyLabel(key, label) {
+      const name = checkListenedKey(key);
+      if (label !== null) checkKeyLabel(label);
+      host.setPlayerKeyLabel(this.id, name, label);
+    }
     /**
      * 이 플레이어 화면에 질문과 버튼을 띄우고, 누른 선택지를 돌려준다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10)
      * 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다.
@@ -474,6 +481,12 @@
     if (typeof label !== 'string') throw new TypeError("키 설명은 문자열이어야 합니다. 예: '문 열기'");
   };
 
+  const checkListenedKey = (key) => {
+    const name = typeof key === 'string' ? key.toUpperCase() : '';
+    if (!keyHandlers.has(name)) throw new TypeError('setKeyLabel 의 키는 먼저 onKey 로 받아야 합니다');
+    return name;
+  };
+
   const players = Object.freeze({
     onJoin(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); joinHandlers.push(fn); },
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
@@ -497,8 +510,7 @@
     },
     /** 받고 있는 키의 설명만 바꾼다. onKey 를 다시 부르면 함수가 하나 더 쌓여 한 번 눌러도 두 번 실행된다. 빈 글자면 설명을 지운다 */
     setKeyLabel(key, label) {
-      const name = typeof key === 'string' ? key.toUpperCase() : '';
-      if (!keyHandlers.has(name)) throw new TypeError('setKeyLabel 의 키는 먼저 onKey 로 받아야 합니다');
+      const name = checkListenedKey(key);
       checkKeyLabel(label);
       host.setKeyLabel(name, label);
     },

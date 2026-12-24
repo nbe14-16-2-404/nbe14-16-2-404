@@ -357,7 +357,8 @@ public class Room implements HostApi.Target {
         for (Part part : parts.values()) partList.add(partJson(part));
         clickableParts.forEach(init.putArray("clickable")::add);
         listenedKeys.forEach(init.putArray("keys")::add);
-        putKeyLabels(init);
+        p.sentKeyLabels = keyLabelsFor(p);
+        init.set("keyLabels", p.sentKeyLabels);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
@@ -671,13 +672,10 @@ public class Room implements HostApi.Target {
             newListenedKeys.forEach(msg.putArray("keys")::add);
             newListenedKeys.clear();
         }
-        if (keyLabelsDirty) {
-            keyLabelsDirty = false;
-            putKeyLabels(msg);
-        }
         broadcast(msg);
 
         for (PlayerState p : players.values()) {
+            if (keyLabelsDirty || p.keyLabelsDirty) sendKeyLabels(p);
             if (p.newMovement != null) {
                 send(p, p.newMovement);
                 p.newMovement = null;
@@ -700,6 +698,7 @@ public class Room implements HostApi.Target {
                 p.sentScreenText = p.screenText;
             }
         }
+        keyLabelsDirty = false;
         if (statsDirty) {
             statsDirty = false;
             ObjectNode stats = mapper.createObjectNode();
@@ -713,6 +712,21 @@ public class Room implements HostApi.Target {
             }
             broadcast(stats);
         }
+    }
+
+    /**
+     * 키 설명은 사람마다 다를 수 있어, 보이는 설명이 바뀐 사람에게만 따로 보낸다. 모두에게 가는 tick 에 담으면 바뀐 블록까지 사람마다 다시 만들게 된다.
+     * 스크립트가 매 틱 다시 정해도 마지막으로 보낸 것과 같으면 보내지 않는다.
+     */
+    private void sendKeyLabels(PlayerState p) {
+        p.keyLabelsDirty = false;
+        ArrayNode labels = keyLabelsFor(p);
+        if (labels.equals(p.sentKeyLabels)) return;
+        p.sentKeyLabels = labels;
+        ObjectNode msg = mapper.createObjectNode().put("t", "tick");
+        msg.putArray("players");
+        msg.set("keyLabels", labels);
+        send(p, msg);
     }
 
     /**
@@ -898,20 +912,37 @@ public class Room implements HostApi.Target {
     @Override
     public void setKeyLabel(String key, String label) {
         if (!listenedKeys.contains(key)) return;
-        // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
-        String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
-        String shown = clip(line, MAX_KEY_LABEL_CHARS).strip();
+        String shown = cleanKeyLabel(label);
         String before = shown.isEmpty() ? keyLabels.remove(key) : keyLabels.put(key, shown);
         if (!shown.equals(before == null ? "" : before)) keyLabelsDirty = true;
     }
 
-    /** 키를 등록한 순서대로 모두 담는다. {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다 */
-    private void putKeyLabels(ObjectNode msg) {
-        ArrayNode list = msg.putArray("keyLabels");
+    @Override
+    public void setPlayerKeyLabel(String playerId, String key, String label) {
+        PlayerState p = players.get(playerId);
+        if (p == null || !listenedKeys.contains(key)) return;
+        if (label == null) p.keyLabels.remove(key);
+        else p.keyLabels.put(key, cleanKeyLabel(label));
+        p.keyLabelsDirty = true;
+    }
+
+    private static String cleanKeyLabel(String label) {
+        // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
+        String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
+        return clip(line, MAX_KEY_LABEL_CHARS).strip();
+    }
+
+    /**
+     * 이 플레이어에게 보일 설명을 키를 등록한 순서대로 모두 담는다. 따로 정한 설명이 있으면 모두의 설명 대신 쓴다.
+     * {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다
+     */
+    private ArrayNode keyLabelsFor(PlayerState p) {
+        ArrayNode list = mapper.createArrayNode();
         for (String key : listenedKeys) {
-            String label = keyLabels.get(key);
-            if (label != null) list.addObject().put("key", key).put("label", label);
+            String label = p.keyLabels.getOrDefault(key, keyLabels.getOrDefault(key, ""));
+            if (!label.isEmpty()) list.addObject().put("key", key).put("label", label);
         }
+        return list;
     }
 
     @Override
@@ -1444,6 +1475,11 @@ public class Room implements HostApi.Target {
         /** 화면 위쪽에 떠 있는 글자와, 그중 마지막으로 화면에 보낸 값 */
         String screenText = "";
         String sentScreenText = "";
+        /** 키 → 이 플레이어에게만 보일 설명. 빈 글자면 숨긴다. 들어 있지 않은 키는 모두의 설명을 따른다 */
+        final Map<String, String> keyLabels = new HashMap<>();
+        boolean keyLabelsDirty;
+        /** 마지막으로 화면에 보낸 키 설명 전체 */
+        ArrayNode sentKeyLabels;
         long nextClickAt = Long.MIN_VALUE;
         /** 키 → 그 키를 다시 받는 시각. 스크립트가 받는 키만 들어간다 */
         final Map<String, Long> nextKeyAt = new HashMap<>();
