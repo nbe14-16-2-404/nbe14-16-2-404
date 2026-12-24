@@ -603,6 +603,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 상점 상품 목록
+         * @description 플랫폼 상품과 공개된 게임의 상품. 플랫폼 상품이 먼저, 그 안에서는 최근에 등록한 순. owned는 내가 이미 산 상품, mine은 내 게임의 상품(살 수 없음)
+         */
+        get: operations["getProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members/me": {
         parameters: {
             query?: never;
@@ -1403,6 +1423,29 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoRankingDto"];
+        };
+        PageDtoShopProductDto: {
+            content: components["schemas"]["ShopProductDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoShopProductDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoShopProductDto"];
+        };
+        ShopProductDto: {
+            /** Format: int64 */
+            id: number;
+            code: string;
+            name: string;
+            /** Format: int64 */
+            price: number;
+            platform: boolean;
+            /** Format: int64 */
+            gameAppId: number | null;
+            gameTitle: string | null;
+            owned: boolean;
+            mine: boolean;
         };
         MemberWithUsernameDto: {
             /** Format: int64 */
@@ -2845,6 +2888,38 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoRankingDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getProducts: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoShopProductDto"];
                 };
             };
             /** @description Bad Request */
