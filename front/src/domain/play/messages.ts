@@ -20,6 +20,8 @@ export type RoomPlayer = {
   color: string;
   /** 0(보임)~1(안 보임). 백엔드가 아직 옛 버전이면 없다 */
   transparency?: number;
+  /** 캐릭터의 크기(배). 백엔드가 아직 옛 버전이면 없다 */
+  scale?: number;
   p: Vec3;
 };
 
@@ -81,6 +83,8 @@ export type ServerMessage =
       colors?: { id: string; color: string }[];
       /** 스크립트가 바꾼 캐릭터 투명도 */
       transparencies?: { id: string; transparency: number }[];
+      /** 크기가 바뀐 캐릭터. 내 것도 오지만 내 화면이 먼저 알린 값이다 */
+      scales?: { id: string; scale: number }[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
       /** 키 설명이 바뀌었을 때만 온다. 바뀐 것만이 아니라 전체다 */
@@ -91,6 +95,8 @@ export type ServerMessage =
   | { t: "teleport"; p: Vec3; n: number }
   /** 스크립트가 내 걷는 속도나 뛰는 힘을 바꿨다 */
   | { t: "movement"; walkSpeed: number; jumpPower: number }
+  /** 스크립트가 내 캐릭터의 크기를 정했다. 자리가 나면 그 크기로 바꾸고 pos의 s로 알린다 */
+  | { t: "scale"; scale: number }
   /** 화면 위쪽에 계속 떠 있는 글자. 빈 문자열이면 지운다 */
   | { t: "screenText"; text: string }
   /** 화면에 띄울 질문. null이면 닫는다 */
@@ -104,7 +110,8 @@ export type ServerMessage =
   | { t: "chat"; id: string; name: string; text: string };
 
 export type ClientMessage =
-  | { t: "pos"; n: number; p: Vec3; r: number; on?: Riding }
+  /** s는 내 캐릭터의 지금 크기 */
+  | { t: "pos"; n: number; p: Vec3; r: number; s: number; on?: Riding }
   | { t: "chat"; text: string }
   /** 블록을 클릭했다 */
   | { t: "click"; id: string }

@@ -19,6 +19,7 @@
 //  - player.color = '#ff0000'      ≈ Player.Team 의 TeamColor (팀은 없고 색만 바꾼다)
 //  - player.transparency = 1       ≈ 캐릭터 안 모든 BasePart 의 Transparency 와 Humanoid.DisplayDistanceType = None (이름표도 함께 숨긴다)
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
+//  - player.scale = 1.5            ≈ character:ScaleTo(1.5)
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
 //  - await player.ask('문제', ['O', 'X']) ≈ PlayerGui 안 TextButton 들과 RemoteFunction:InvokeClient (답은 서버가 보낸 선택지 중 하나만 받는다)
@@ -280,6 +281,9 @@
   const respawnHandlers = [];
   const playerColors = new Map(); // id -> 캐릭터 색 '#rrggbb'
   const playerTransparencies = new Map(); // id -> 캐릭터 투명도 0~1
+  const playerScales = new Map(); // id -> 캐릭터 크기(배)
+  // Room.MIN_SCALE, MAX_SCALE 과 같아야 한다
+  const MIN_SCALE = 0.5, MAX_SCALE = 3;
   const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
   const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
@@ -368,6 +372,17 @@
       if (!playerTransparencies.has(this.id)) return; // 이미 나간 플레이어
       playerTransparencies.set(this.id, transparency);
       host.setPlayerTransparency(this.id, transparency);
+    }
+    /**
+     * 캐릭터의 크기(배). 0.5~3, 처음 1. 부딪히고 닿는 크기도 함께 바뀐다. 발은 그대로 있고 위로 커진다.
+     * 천장이 낮으면 자리가 날 때까지 커지지 않는다. 다시 들어오면 1이다. 나간 플레이어면 null
+     */
+    get scale() { return playerScales.get(this.id) ?? null; }
+    set scale(value) {
+      if (typeof value !== 'number' || !(value >= MIN_SCALE && value <= MAX_SCALE)) throw new TypeError('scale 은 ' + MIN_SCALE + '~' + MAX_SCALE + ' 숫자여야 합니다');
+      if (!playerScales.has(this.id)) return; // 이미 나간 플레이어
+      playerScales.set(this.id, value);
+      host.setPlayerScale(this.id, value);
     }
     /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. ''로 지운다. 너무 길면 Room 이 자르고, 자른 값을 돌려준다 */
     get screenText() { return playerTexts.get(this.id) || ''; }
@@ -684,6 +699,7 @@
         playerTexts.set(e.id, '');
         playerColors.set(e.id, e.color);
         playerTransparencies.set(e.id, 0);
+        playerScales.set(e.id, 1);
         playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
@@ -698,6 +714,7 @@
         playerTexts.delete(e.id);
         playerColors.delete(e.id);
         playerTransparencies.delete(e.id);
+        playerScales.delete(e.id);
         playerOwned.delete(e.id);
         respawnPositions.delete(e.id);
         endAsk(e.id, null);

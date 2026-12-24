@@ -30,6 +30,11 @@ final class MovePath {
         points.add(pos);
     }
 
+    /** 캐릭터의 크기가 바뀌어 중심의 높이가 옮겨졌을 때, 지나온 길도 새 중심으로 고친다. 위치 배열은 방과 함께 쓰므로 새로 만든다 */
+    void shiftY(double dy) {
+        points.replaceAll(p -> new double[] {p[0], p[1] + dy, p[2]});
+    }
+
     /** half 크기의 상자가 이 길을 따라 움직일 때 블록과 처음 겹친 때. 클수록 나중이고, 겹친 적이 없으면 무한대 */
     double firstTouch(Part part, double[] half, double margin) {
         for (int i = 1; i < points.size(); i++) {

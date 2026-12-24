@@ -20,6 +20,7 @@ import {
   disposeAvatar,
   moveAndCollide,
   setAvatarColor,
+  setAvatarScale,
   setAvatarTransparency,
   shownTransparency,
 } from "../../../public/studio/engine.js";
@@ -34,6 +35,7 @@ import type {
   Vec3,
 } from "./messages";
 import { Follower, PartMotion, moveWithParts, ridingOf } from "./partMotion";
+import { halfOf, isStuck, liftOf, placeResized } from "./playerSize";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
@@ -46,11 +48,20 @@ type Me = {
   grounded: boolean;
   walkSpeed: number;
   jumpPower: number;
+  /** 스크립트가 정한 크기. 자리가 없으면 bodyScale이 아직 따라가지 못한다 */
+  scale: number;
+  /** 지금 크기 */
+  bodyScale: number;
   yaw: number;
   avatar: THREE.Group;
 };
 
-type Other = { avatar: THREE.Group; follower: Follower; yaw: number };
+type Other = {
+  avatar: THREE.Group;
+  follower: Follower;
+  yaw: number;
+  scale: number;
+};
 
 type Handlers = {
   /** 서버 메시지. 글자로 보여 줄 것(채팅, 순위표 등)은 화면이 그린다 */
@@ -180,6 +191,7 @@ export function startPlaySession(
         }
         for (const { id, transparency } of m.transparencies ?? [])
           fadeAvatar(id, transparency);
+        for (const { id, scale } of m.scales ?? []) resizeOther(id, scale);
         return;
       case "join":
         return addOther(m.player);
@@ -190,6 +202,13 @@ export function startPlaySession(
         me.pos = [...m.p];
         me.vel = [0, 0, 0];
         me.n = m.n;
+        // 커진 몸이 들어갈 수 없는 자리면 처음 크기로 놓고, 자리를 찾아 다시 키운다
+        if (
+          me.bodyScale > 1 &&
+          view &&
+          isStuck(me.pos, me.bodyScale, view.parts.values())
+        )
+          setBodyScale(me, 1);
         return;
       case "chat":
         return showBubble(m.id, m.text);
@@ -197,6 +216,9 @@ export function startPlaySession(
         if (!me) return;
         me.walkSpeed = m.walkSpeed;
         me.jumpPower = m.jumpPower;
+        return;
+      case "scale":
+        if (me) me.scale = m.scale;
     }
   }
 
@@ -232,6 +254,8 @@ export function startPlaySession(
         grounded: false,
         walkSpeed: WALK_SPEED,
         jumpPower: JUMP_SPEED,
+        scale: 1,
+        bodyScale: 1,
         yaw: 0,
         avatar: createAvatar(p.name, p.color),
       };
@@ -246,8 +270,38 @@ export function startPlaySession(
     const avatar = createAvatar(p.name, p.color);
     avatar.position.set(...p.p);
     view.scene.add(avatar);
-    others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0 });
+    const scale = p.scale ?? 1;
+    setAvatarScale(avatar, scale);
+    others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0, scale });
     fadeAvatar(p.id, p.transparency ?? 0);
+  }
+
+  function resizeOther(id: string, scale: number) {
+    const other = others.get(id);
+    if (!other) return;
+    other.follower.lift(liftOf(other.scale, scale));
+    other.scale = scale;
+    setAvatarScale(other.avatar, scale);
+  }
+
+  function setBodyScale(me: Me, scale: number) {
+    me.bodyScale = scale;
+    setAvatarScale(me.avatar, scale);
+  }
+
+  /** 스크립트가 정한 크기로 바꾼다. 자리가 없으면 그대로 두고 다음 프레임에 다시 본다 */
+  function resizeMe(view: SceneView, me: Me) {
+    if (me.scale === me.bodyScale) return;
+    const pos = placeResized(
+      me.pos,
+      me.bodyScale,
+      me.scale,
+      view.parts.values(),
+      view.dimension === "2d",
+    );
+    if (!pos) return;
+    me.pos = pos;
+    setBodyScale(me, me.scale);
   }
 
   function avatarOf(id: string) {
@@ -373,6 +427,7 @@ export function startPlaySession(
 
     moveParts(view, now);
     if (me) {
+      resizeMe(view, me);
       stepMe(view, me, dt);
       updateCamera(view, me);
     }
@@ -389,8 +444,14 @@ export function startPlaySession(
     if (me && motion && sendAcc >= SEND_INTERVAL) {
       sendAcc = 0;
       const [x, y, z] = me.pos.map((v) => Math.round(v * 1000) / 1000);
-      const on = ridingOf(me.pos, me.grounded, motion, view.parts);
-      send({ t: "pos", n: me.n, p: [x, y, z], r: me.yaw, on });
+      const on = ridingOf(
+        me.pos,
+        me.grounded,
+        motion,
+        view.parts,
+        halfOf(me.bodyScale),
+      );
+      send({ t: "pos", n: me.n, p: [x, y, z], r: me.yaw, s: me.bodyScale, on });
       // 마우스를 가만히 두어도 캐릭터나 블록이 움직이면 가리키는 블록이 바뀐다.
       const canClick =
         !dragging && pointer && clickableAt(pointer.x, pointer.y);
@@ -407,7 +468,15 @@ export function startPlaySession(
     if (!motion) return;
     if (!me) return void motion.advance(now);
     const is2d = view.dimension === "2d";
-    moveWithParts(me.pos, me.grounded, motion, view.parts, now, is2d);
+    moveWithParts(
+      me.pos,
+      me.grounded,
+      motion,
+      view.parts,
+      now,
+      is2d,
+      halfOf(me.bodyScale),
+    );
   }
 
   function stepMe(view: SceneView, me: Me, dt: number) {
@@ -438,13 +507,16 @@ export function startPlaySession(
       dt,
       [...view.parts.values()],
       is2d,
+      halfOf(me.bodyScale),
     );
     me.avatar.position.set(...me.pos);
     me.avatar.rotation.y = me.yaw;
   }
 
   function updateCamera(view: SceneView, me: Me) {
-    const [x, y, z] = me.pos;
+    const [x, , z] = me.pos;
+    // 크기가 바뀌어도 화면이 튀지 않게, 발에서 잰 높이를 본다
+    const y = me.pos[1] - liftOf(1, me.bodyScale);
     if (view.dimension === "2d") {
       view.ortho.position.set(x, y + 3, 100);
       view.ortho.lookAt(x, y + 3, 0);

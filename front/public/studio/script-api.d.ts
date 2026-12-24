@@ -81,6 +81,9 @@ interface Player {
   /** 캐릭터의 투명도. 0(보임)~1(안 보임), 처음 값은 0. 이름표와 말풍선도 함께 바뀐다. 자기 화면에서는 1이어도 흐리게 보인다. 다시 들어오면 0이다. 나간 플레이어면 null. 예: player.transparency = 1 */
   get transparency(): number | null;
   set transparency(value: number);
+  /** 캐릭터의 크기(배). 0.5~3, 처음 값은 1. 부딪히고 닿는 크기도 함께 바뀐다. 발은 그대로 있고 위로 커지며, 천장이 낮으면 자리가 날 때까지 커지지 않는다. 다시 들어오면 1이다. 나간 플레이어면 null. 예: player.scale = 1.5 */
+  get scale(): number | null;
+  set scale(value: number);
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
   /** 화면에 질문과 버튼(1~6개)을 띄우고 누른 선택지를 돌려준다. 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10) */
