@@ -95,7 +95,7 @@ public final class ServerScript implements AutoCloseable {
         });
     }
 
-    /** 게임 이벤트를 스크립트에 전달한다. type: join, leave, touch, timer */
+    /** 게임 이벤트를 스크립트에 전달한다. type: join, leave, touch, touchEnded, timer */
     public void dispatch(String type, String json) {
         if (dead) return;
         guard("이벤트(" + type + ") 처리", () -> {

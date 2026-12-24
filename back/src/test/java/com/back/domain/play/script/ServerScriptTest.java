@@ -146,6 +146,24 @@ class ServerScriptTest {
     }
 
     @Test
+    void 블록에서_벗어나면_onTouchEnded만_실행되고_지운_블록은_실행하지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const lava = workspace.find('Lava');
+                lava.onTouched((player) => player.message('닿음'));
+                lava.onTouchEnded((player, part) => player.message('끝 ' + part.name));
+                players.onChat(() => lava.destroy());
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            touch(s, "u1", "a");
+            s.dispatch("touchEnded", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"지우기\"}");
+            s.dispatch("touchEnded", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly("message u1 닿음", "message u1 끝 Lava", "destroy a");
+    }
+
+    @Test
     void 저장값을_지우면_undefined가_나오고_없는_키를_지워도_괜찮다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("""
