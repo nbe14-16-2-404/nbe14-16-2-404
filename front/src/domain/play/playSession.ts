@@ -13,7 +13,6 @@ import * as THREE from "three";
 import {
   GRAVITY,
   JUMP_SPEED,
-  MAX_OWN_TRANSPARENCY,
   SceneView,
   WALK_SPEED,
   addBubble,
@@ -22,6 +21,7 @@ import {
   moveAndCollide,
   setAvatarColor,
   setAvatarTransparency,
+  shownTransparency,
 } from "../../../public/studio/engine.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
@@ -253,9 +253,11 @@ export function startPlaySession(
 
   function fadeAvatar(id: string, transparency: number) {
     const avatar = avatarOf(id);
-    if (!avatar) return;
-    const max = id === me?.id ? MAX_OWN_TRANSPARENCY : 1;
-    setAvatarTransparency(avatar, Math.min(max, transparency));
+    if (avatar)
+      setAvatarTransparency(
+        avatar,
+        shownTransparency(transparency, id === me?.id),
+      );
   }
 
   /** 말한 캐릭터의 머리 위에 띄운다 */

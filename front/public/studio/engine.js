@@ -255,7 +255,14 @@ export function pickPart(ray, meshes, isTarget) {
 }
 
 /** 자기 화면에서 자기 캐릭터가 가장 투명할 때의 값. 아예 안 보이면 조작할 수 없다 */
-export const MAX_OWN_TRANSPARENCY = 0.7;
+const MAX_OWN_TRANSPARENCY = 0.7;
+
+/**
+ * 서버가 준 투명도를 이 화면에 얼마로 보일지
+ * @param isMine 이 화면을 보는 사람의 캐릭터인지
+ */
+export const shownTransparency = (transparency, isMine) =>
+  isMine ? Math.min(MAX_OWN_TRANSPARENCY, transparency) : transparency;
 
 /** 캐릭터 모양: 몸통 상자 + 머리 위 이름표 */
 export function createAvatar(name, color) {

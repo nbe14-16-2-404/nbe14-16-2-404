@@ -11,7 +11,7 @@ globalThis.document = {
   createElement: () => ({ getContext: () => context }),
 };
 
-const { addBubble, createAvatar, setAvatarTransparency } =
+const { addBubble, createAvatar, setAvatarTransparency, shownTransparency } =
   await import("../../public/studio/engine.js");
 
 /** 그리는 방식을 정하는 값. 몸통·머리·얼굴·이름표(·말풍선) 순서 */
@@ -51,6 +51,12 @@ test("투명한 캐릭터가 새로 말하면 말풍선도 그만큼 투명하�
   const avatar = createAvatar("하준", "#112233");
   setAvatarTransparency(avatar, 0.75);
   assert.equal(addBubble(avatar, "안녕").material.opacity, 0.25);
+});
+
+test("자기 캐릭터만 다 사라지지 않고 흐리게 남는다", () => {
+  assert.equal(shownTransparency(1, true), 0.7);
+  assert.equal(shownTransparency(0.5, true), 0.5);
+  assert.equal(shownTransparency(1, false), 1);
 });
 
 test("셰이더는 불투명과 투명 사이를 오갈 때만 다시 고른다", () => {
