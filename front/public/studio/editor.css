@@ -599,3 +599,6 @@ textarea#script {
 #props input[type="number"]:placeholder-shown {
   appearance: textfield;
 }
+#props input[type="number"]:placeholder-shown::-webkit-inner-spin-button {
+  display: none; /* Chrome, Safari 는 위 규칙만으로는 눌린다 */
+}
