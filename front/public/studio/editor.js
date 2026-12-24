@@ -40,6 +40,7 @@ import {
   readStep,
 } from "./nudge.js";
 import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
+import { clampPosition } from "./part-limits.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
@@ -556,9 +557,11 @@ function addPart(kind) {
     id: newId(),
     name: kind === "Spawn" ? "SpawnLocation" : "Part",
     kind,
-    position: is2d
+    // 화면은 맵의 범위 밖으로도 옮길 수 있다
+    position: (is2d
       ? [Math.round(t.x), Math.round(t.y), 0]
-      : [Math.round(t.x), 0.5, Math.round(t.z)],
+      : [Math.round(t.x), 0.5, Math.round(t.z)]
+    ).map(clampPosition),
     size: kind === "Spawn" ? [6, 0.5, is2d ? 4 : 6] : [4, 1, is2d ? 6 : 4],
     color: kind === "Spawn" ? "#dfe6e9" : "#a3a3a3",
     transparency: 0,
