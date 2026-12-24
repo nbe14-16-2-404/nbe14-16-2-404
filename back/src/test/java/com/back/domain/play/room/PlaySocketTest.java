@@ -1970,7 +1970,7 @@ class PlaySocketTest {
         assertThat(a.nextText()).isEqualTo("TypeError");
         List<String> changed = List.of("E 문 닫기", "F 줍기", "1 " + "가".repeat(19));
         // 바뀐 것은 다음 틱에 한 번만 온다
-        assertThat(keyLabels(a.next("tick"))).isEqualTo(changed);
+        assertThat(keyLabels(a.nextKeyLabels())).isEqualTo(changed);
         assertThat(a.next("tick").has("keyLabels")).isFalse();
 
         assertThat(keyLabels(join(id, "서연").next("init"))).isEqualTo(changed);
@@ -2057,6 +2057,25 @@ class PlaySocketTest {
         a.chat("오류");
         assertThat(a.nextText()).isEqualTo("TypeError,TypeError,TypeError");
         assertThat(b.received).filteredOn(m -> m.contains("\"keyLabels\"")).hasSize(2); // init 과 "모두"
+    }
+
+    @Test
+    @DisplayName("player.setKeyLabel: 한꺼번에 서로 다르게 바꿔도 각자 자기 것만 받고, 다시 들어오면 모두의 설명으로 돌아간다")
+    void playerKeyLabelsAtOnce() throws Exception {
+        long id = publishScript("""
+                players.onKey('E', () => {}, '문 열기');
+                players.onChat(() => { for (const player of players.all()) player.setKeyLabel('E', player.name); });
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        Client b = join(id, "서연");
+        b.next("init");
+
+        a.chat("바꾸기");
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 하준");
+        assertThat(keyLabels(b.nextKeyLabels())).containsExactly("E 서연");
+
+        assertThat(keyLabels(join(id, "하준").next("init"))).containsExactly("E 문 열기");
     }
 
     @Test

@@ -672,9 +672,10 @@ public class Room implements HostApi.Target {
             newListenedKeys.forEach(msg.putArray("keys")::add);
             newListenedKeys.clear();
         }
-        sendTick(msg);
+        broadcast(msg);
 
         for (PlayerState p : players.values()) {
+            if (keyLabelsDirty || p.keyLabelsDirty) sendKeyLabels(p);
             if (p.newMovement != null) {
                 send(p, p.newMovement);
                 p.newMovement = null;
@@ -693,6 +694,7 @@ public class Room implements HostApi.Target {
                 p.sentScreenText = p.screenText;
             }
         }
+        keyLabelsDirty = false;
         if (statsDirty) {
             statsDirty = false;
             ObjectNode stats = mapper.createObjectNode();
@@ -709,25 +711,18 @@ public class Room implements HostApi.Target {
     }
 
     /**
-     * tick 을 모두에게 보낸다. 키 설명은 사람마다 다를 수 있어, 보이는 설명이 바뀐 사람의 tick 에만 담는다.
-     * 스크립트가 매 틱 다시 정해도 마지막으로 보낸 것과 같으면 담지 않는다.
+     * 키 설명은 사람마다 다를 수 있어, 보이는 설명이 바뀐 사람에게만 따로 보낸다. 모두에게 가는 tick 에 담으면 바뀐 블록까지 사람마다 다시 만들게 된다.
+     * 스크립트가 매 틱 다시 정해도 마지막으로 보낸 것과 같으면 보내지 않는다.
      */
-    private void sendTick(ObjectNode msg) {
-        TextMessage common = toText(msg);
-        Map<ArrayNode, TextMessage> byLabels = new HashMap<>(); // 같은 설명을 보는 사람끼리는 하나를 함께 쓴다
-        for (PlayerState p : players.values()) {
-            TextMessage text = common;
-            if (keyLabelsDirty || p.keyLabelsDirty) {
-                p.keyLabelsDirty = false;
-                ArrayNode labels = keyLabelsFor(p);
-                if (!labels.equals(p.sentKeyLabels)) {
-                    p.sentKeyLabels = labels;
-                    text = byLabels.computeIfAbsent(labels, l -> toText(msg.<ObjectNode>set("keyLabels", l)));
-                }
-            }
-            p.outbox.send(text);
-        }
-        keyLabelsDirty = false;
+    private void sendKeyLabels(PlayerState p) {
+        p.keyLabelsDirty = false;
+        ArrayNode labels = keyLabelsFor(p);
+        if (labels.equals(p.sentKeyLabels)) return;
+        p.sentKeyLabels = labels;
+        ObjectNode msg = mapper.createObjectNode().put("t", "tick");
+        msg.putArray("players");
+        msg.set("keyLabels", labels);
+        send(p, msg);
     }
 
     /**
