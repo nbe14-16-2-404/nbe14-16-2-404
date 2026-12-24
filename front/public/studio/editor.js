@@ -591,9 +591,10 @@ function openRowDialog() {
 rowForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const distance = ["dx", "dy", "dz"].map((k) => Number(rowForm[k].value));
-  const error = distance.some((v) => v !== 0)
+  // 자리는 0.01 단위라, 그보다 가까우면 반올림되어 겹친다
+  const error = distance.some((v) => Math.abs(v) >= 0.01)
     ? copySelected(Number(rowForm.count.value), distance)
-    : "모두 같은 자리에 겹칩니다. 거리를 하나는 0이 아니게 넣어 주세요";
+    : "블록이 겹칩니다. 거리 하나는 0.01 이상이나 -0.01 이하로 넣어 주세요";
   $("row-error").textContent = error;
   $("row-error").hidden = !error;
   if (!error) $("row-dialog").close();
