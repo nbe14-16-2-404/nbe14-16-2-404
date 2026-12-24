@@ -15,7 +15,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -25,6 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,7 +35,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * 같은 대화를 처음 읽음으로 표시하는 요청 두 개가 겹친 경우.
- * 실제로 겹치게 만들기 어려워서, 저장하려는 순간 다른 요청이 먼저 줄을 만든 상황을 흉내 낸다.
+ * 실제로 겹치게 만들기 어려워서, 줄이 있는지 확인한 직후에 다른 요청이 먼저 줄을 만든 상황을 흉내 낸다.
  * 읽음 표시는 트랜잭션을 직접 열고 실패하면 다시 하므로 @Transactional로 되돌리지 않고, 만든 것은 끝날 때 지운다.
  */
 @SpringBootTest
@@ -89,24 +90,31 @@ class DmReadRaceTest {
         long first = dmService.send(user2, user1.getId(), "하나").id();
         long last = dmService.send(user2, user1.getId(), "둘").id();
 
-        // 저장하려는 순간, 다른 요청이 first까지 읽었다는 줄을 먼저 만들고 커밋했다
+        // "이 대화에 줄이 있나"를 확인한 직후에 다른 요청이 first까지 읽었다는 줄을 만들고 커밋한 상황.
+        // 그러면 이 요청의 저장은 실제 유일 제약(uk_dm_read_member_other)에 걸려야 한다.
+        // (저장소가 인터페이스라 진짜 메서드를 부를 수 없어서, 조회는 같은 내용을 SQL로 대신한다)
         TransactionTemplate otherRequest = new TransactionTemplate(transactionManager);
         otherRequest.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        AtomicInteger lookups = new AtomicInteger();
         doAnswer(invocation -> {
-            otherRequest.executeWithoutResult(status -> jdbcTemplate.update(
+            Optional<Long> found = jdbcTemplate.queryForList(
+                    "select last_read_message_id from dm_read where member_id = ? and other_member_id = ?",
+                    Long.class, user1.getId(), user2.getId()
+            ).stream().findFirst();
+
+            if (lookups.getAndIncrement() == 0) otherRequest.executeWithoutResult(status -> jdbcTemplate.update(
                     "insert into dm_read (member_id, other_member_id, last_read_message_id) values (?, ?, ?)",
                     user1.getId(), user2.getId(), first
             ));
 
-            // 그래서 이 요청의 저장은 유일 제약에 걸린다
-            throw new DataIntegrityViolationException("uk_dm_read_member_other");
-        }).when(dmReadRepository).saveAndFlush(any(DmRead.class));
+            return found;
+        }).when(dmReadRepository).findLastReadMessageId(user1.getId(), user2.getId());
 
         DmReadDto result = dmReadService.markRead(user1, user2.getId(), last);
 
         assertThat(result.lastReadMessageId()).isEqualTo(last);
         assertThat(result.unreadCount()).isZero();
-        // 줄은 하나뿐이고, 저장은 한 번만 시도했다 (다시 할 때는 있는 줄을 옮겼다)
+        // 줄은 하나뿐이고, 저장은 한 번만 시도했다 (제약에 걸려 실패했고, 다시 할 때는 있는 줄을 옮겼다)
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from dm_read where member_id = ? and other_member_id = ?",
                 Integer.class, user1.getId(), user2.getId()

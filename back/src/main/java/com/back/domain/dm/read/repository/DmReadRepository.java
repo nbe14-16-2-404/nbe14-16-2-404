@@ -7,7 +7,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -51,27 +50,44 @@ public interface DmReadRepository extends Repository<DmRead, Long> {
     );
 
     /**
-     * 넘긴 상대들이 회원에게 보낸 메시지 중 안 읽은 것의 개수를 상대별로 센다. 안 읽은 것이 없는 상대는 나오지 않는다.
+     * 지금 친구인 상대가 회원에게 보낸 메시지 중 안 읽은 것의 개수를 상대별로 센다. 안 읽은 것이 없는 상대는 나오지 않는다.
      * <p>
-     * 대화를 찾는 인덱스(idx_dm_message_pair)를 쓰려고 (memberLowId, memberHighId)로 찾는다.
-     * 회원이 low인 대화와 high인 대화를 or로 나눈 것이고, 받는 사람 조건으로 내가 보낸 메시지를 뺀다.
-     *
-     * @param otherMemberIds 비어 있으면 안 된다
+     * 친구 관계에서 시작해 읽은 곳을 붙이고, 그 뒤의 메시지만 찾는다. 친구 관계의 (memberLow, memberHigh)가
+     * 메시지의 (memberLowId, memberHighId)와 같은 값이라, 대화를 찾는 인덱스(idx_dm_message_pair)에서
+     * "읽은 곳보다 큰 id" 범위만 읽을 수 있다. 이미 읽은 메시지는 훑지 않는다.
+     * 받는 사람 조건으로 내가 보낸 메시지를 뺀다.
      */
     @Query("""
             select new com.back.domain.dm.read.dto.DmUnreadCountDto(m.sender.id, count(m))
-            from DmMessage m
-            where m.receiver.id = :memberId
-              and ((m.memberLowId = :memberId and m.memberHighId in :otherMemberIds)
-                or (m.memberHighId = :memberId and m.memberLowId in :otherMemberIds))
-              and m.id > coalesce(
-                    (select r.lastReadMessageId from DmRead r where r.member.id = :memberId and r.other.id = m.sender.id),
-                    0L)
+            from Friendship f
+            left join DmRead r
+              on r.member.id = :memberId
+             and r.other.id = case when f.memberLow.id = :memberId then f.memberHigh.id else f.memberLow.id end
+            join DmMessage m
+              on m.memberLowId = f.memberLow.id
+             and m.memberHighId = f.memberHigh.id
+             and m.id > coalesce(r.lastReadMessageId, 0L)
+            where f.status = com.back.domain.friend.friendship.entity.FriendshipStatus.ACCEPTED
+              and (f.memberLow.id = :memberId or f.memberHigh.id = :memberId)
+              and m.receiver.id = :memberId
             group by m.sender.id
             order by m.sender.id
             """)
-    List<DmUnreadCountDto> countUnread(
+    List<DmUnreadCountDto> countUnreadFromFriends(@Param("memberId") long memberId);
+
+    /**
+     * 한 상대가 회원에게 보낸 메시지 중 id가 afterMessageId보다 큰 것의 개수. 친구인지는 보지 않는다.
+     * 작은 id를 memberLowId에 넘겨야 한다 (DmMessage 참고).
+     */
+    @Query("""
+            select count(m) from DmMessage m
+            where m.memberLowId = :memberLowId and m.memberHighId = :memberHighId and m.id > :afterMessageId
+              and m.receiver.id = :memberId
+            """)
+    long countReceivedAfter(
+            @Param("memberLowId") long memberLowId,
+            @Param("memberHighId") long memberHighId,
             @Param("memberId") long memberId,
-            @Param("otherMemberIds") Collection<Long> otherMemberIds
+            @Param("afterMessageId") long afterMessageId
     );
 }

@@ -1,11 +1,9 @@
 package com.back.domain.dm.read.service;
 
 import com.back.domain.dm.read.dto.DmReadDto;
-import com.back.domain.dm.read.dto.DmUnreadCountDto;
 import com.back.domain.dm.read.dto.DmUnreadDto;
 import com.back.domain.dm.read.entity.DmRead;
 import com.back.domain.dm.read.repository.DmReadRepository;
-import com.back.domain.friend.friendship.service.FriendshipService;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.repository.MemberRepository;
 import com.back.global.exception.ServiceException;
@@ -14,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 
@@ -28,7 +25,6 @@ import java.util.Optional;
 @Service
 public class DmReadService {
     private final DmReadRepository dmReadRepository;
-    private final FriendshipService friendshipService;
     private final MemberRepository memberRepository;
     // 읽음 표시는 실패하면 한 번 더 해야 해서(markRead) @Transactional 대신 직접 연다.
     private final TransactionTemplate writeTransaction;
@@ -36,12 +32,10 @@ public class DmReadService {
 
     public DmReadService(
             DmReadRepository dmReadRepository,
-            FriendshipService friendshipService,
             MemberRepository memberRepository,
             PlatformTransactionManager transactionManager
     ) {
         this.dmReadRepository = dmReadRepository;
-        this.friendshipService = friendshipService;
         this.memberRepository = memberRepository;
         this.writeTransaction = new TransactionTemplate(transactionManager);
         this.readOnlyTransaction = new TransactionTemplate(transactionManager);
@@ -56,12 +50,8 @@ public class DmReadService {
      * 다시 친구가 되면 그동안 읽지 않은 메시지가 다시 세어진다.
      */
     public DmUnreadDto findUnread(Member member) {
-        return readOnlyTransaction.execute(status -> {
-            List<Long> friendIds = friendshipService.findFriendIds(member.getId());
-            if (friendIds.isEmpty()) return new DmUnreadDto(List.of());
-
-            return new DmUnreadDto(dmReadRepository.countUnread(member.getId(), friendIds));
-        });
+        return readOnlyTransaction.execute(status ->
+                new DmUnreadDto(dmReadRepository.countUnreadFromFriends(member.getId())));
     }
 
     /**
@@ -95,11 +85,10 @@ public class DmReadService {
     private DmReadDto markReadOnce(long memberId, long otherMemberId, long messageId) {
         Member other = memberRepository.findById(otherMemberId).orElseThrow();
 
-        Optional<Long> target = dmReadRepository.findLatestMessageIdUpTo(
-                Math.min(memberId, otherMemberId),
-                Math.max(memberId, otherMemberId),
-                messageId
-        );
+        long memberLowId = Math.min(memberId, otherMemberId);
+        long memberHighId = Math.max(memberId, otherMemberId);
+
+        Optional<Long> target = dmReadRepository.findLatestMessageIdUpTo(memberLowId, memberHighId, messageId);
 
         if (target.isPresent()) {
             boolean exists = dmReadRepository.findLastReadMessageId(memberId, otherMemberId).isPresent();
@@ -110,14 +99,12 @@ public class DmReadService {
             );
         }
 
-        long unreadCount = dmReadRepository.countUnread(memberId, List.of(otherMemberId)).stream()
-                .mapToLong(DmUnreadCountDto::count)
-                .sum();
+        Optional<Long> lastReadMessageId = dmReadRepository.findLastReadMessageId(memberId, otherMemberId);
 
         return new DmReadDto(
                 otherMemberId,
-                dmReadRepository.findLastReadMessageId(memberId, otherMemberId).orElse(null),
-                unreadCount
+                lastReadMessageId.orElse(null),
+                dmReadRepository.countReceivedAfter(memberLowId, memberHighId, memberId, lastReadMessageId.orElse(0L))
         );
     }
 }
