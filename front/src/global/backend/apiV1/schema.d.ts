@@ -757,6 +757,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{gameId}/draft/datastore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 테스트 플레이에서 저장한 값 목록
+         * @description 스크립트가 datastore.set으로 저장한 값. 키 순서로 최대 1,000개. 긴 값은 앞 200자만 주고 length에 전체 글자 수를 담는다. 공개 게임의 저장값은 나오지 않는다. 주인이 아니면 403-3
+         */
+        get: operations["getEntries"];
+        put?: never;
+        post?: never;
+        /**
+         * 테스트 플레이 저장값 비우기
+         * @description 공개 게임의 저장값은 그대로다. 되돌릴 수 없다. 주인이 아니면 403-3
+         */
+        delete: operations["clear_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/templates": {
         parameters: {
             query?: never;
@@ -1406,6 +1430,17 @@ export interface components {
             count: number;
             /** Format: date-time */
             lastAt: string;
+        };
+        DraftDataDto: {
+            key: string;
+            valueJson: string;
+            /** Format: int32 */
+            length: number;
+        };
+        RsDataListDraftDataDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DraftDataDto"][];
         };
         GameTemplateDto: {
             name: string;
@@ -2908,6 +2943,68 @@ export interface operations {
         };
     };
     clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListDraftDataDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    clear_1: {
         parameters: {
             query?: never;
             header?: never;
