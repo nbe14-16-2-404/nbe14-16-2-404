@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import {
   GRID_Z,
@@ -89,4 +90,23 @@ test("메시만 밀고 블록의 자리는 그대로 둔다. 3D에서는 밀지 
 
   view.setDimension("3d");
   assert.deepEqual(mesh.position.toArray(), [5, 6, 0]);
+});
+
+test("에디터가 카메라를 움직여도 순서가 같은 블록은 높이와 상관없이 깊이가 같다", () => {
+  for (const [x, y] of [
+    [0, 5],
+    [13.37, 7.13],
+    [-120.4, 33.3],
+  ]) {
+    const camera = createOrthoCamera();
+    camera.position.set(x, y, camera.position.z);
+    const controls = new OrbitControls(camera, null);
+    controls.target.set(x, y, 0);
+    controls.update();
+    camera.updateMatrixWorld();
+    const depths = [-20, 0, 3, 12.25, 40].map(
+      (py) => new THREE.Vector3(x, py, 0).project(camera).z,
+    );
+    assert.equal(new Set(depths).size, 1, String(depths));
+  }
 });

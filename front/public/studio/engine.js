@@ -28,7 +28,10 @@ export const GRID_Z = -LAYER_GAP * (MAX_LAYER + 1);
 
 /** 2D 카메라. 가로세로 범위는 SceneView.resize 가 맞춘다 */
 export function createOrthoCamera() {
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, ORTHO_Z * 2);
+  // far를 ORTHO_Z의 꼭 두 배로 두지 않는다. z=0이 깊이 0이 되면 OrbitControls의 아주 작은 기울기 오차가 반올림으로 사라지지 않아,
+  // 순서가 같은 투명한 블록이 만든 순서가 아니라 높이 순으로 그려진다.
+  const far = ORTHO_Z * 2.1;
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, far);
   camera.position.set(0, 5, ORTHO_Z);
   return camera;
 }
