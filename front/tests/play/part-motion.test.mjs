@@ -244,28 +244,52 @@ test("발판을 타고 올라가 고정된 천장에 눌려도 튀거나 천장 
     }
 });
 
-test("내려가는 발판 위로 순간이동하면 화면의 발판에 살짝 파묻혀도 발판 위에 선다", () => {
+/** 내려가는 발판(폭 20)의 서버 윗면으로 순간이동해 walk로 걷는다. 발판에서 본 마지막 자리와 한 번에 옆으로 간 최대 거리 */
+function teleportOntoLift({ speed, walk, lockZ }) {
+  const lift = (sec) => part("a", [0, 60 - speed * sec, 0], [20, 1, 20]);
+  const { view, motion } = start(lift(0));
+  const pos = [0, 100, 0];
+  const vel = [0, 0, 0];
+  let grounded = false;
+  const path = [];
+  for (let i = 0; i < 90; i++) {
+    const now = (i * 1000) / 60;
+    if (i % 3 === 0) motion.update(lift(i / 60), now);
+    // 화면의 발판은 서버보다 늦어 이보다 위에 있다
+    if (i === 60) pos[1] = lift(1).position[1] + 0.5 + 2;
+    if (i >= 60) path.push([...pos]);
+    moveWithParts(pos, grounded, motion, view.parts, now, lockZ);
+    if (i < 60) continue;
+    vel[0] = walk;
+    vel[1] -= 1;
+    const solids = solidParts(motion, view.parts);
+    grounded = moveAndCollide(pos, vel, 1 / 60, solids, lockZ);
+  }
+  path.push([...pos]);
+  return {
+    height: pos[1] - view.parts.get("a").position[1],
+    step: farthestStep(path),
+  };
+}
+
+test("내려가는 발판 위로 순간이동하면 화면의 발판에 살짝 파묻혀도, 걷고 있어도 발판 위에 선다", () => {
   for (const speed of [1, 3, 6])
-    for (const lockZ of [false, true]) {
-      const lift = (sec) => part("a", [0, 60 - speed * sec, 0], [8, 1, 8]);
-      const { view, motion } = start(lift(0));
-      const pos = [0, 100, 0];
-      const vel = [0, 0, 0];
-      let grounded = false;
-      for (let i = 0; i < 180; i++) {
-        const now = (i * 1000) / 60;
-        if (i % 3 === 0) motion.update(lift(i / 60), now);
-        // 서버의 발판 윗면에 놓는다. 화면의 발판은 이보다 위에 있다
-        if (i === 60) pos[1] = lift(1).position[1] + 0.5 + 2;
-        moveWithParts(pos, grounded, motion, view.parts, now, lockZ);
-        if (i < 60) continue;
-        vel[1] -= 1;
-        const solids = solidParts(motion, view.parts);
-        grounded = moveAndCollide(pos, vel, 1 / 60, solids, lockZ);
+    for (const walk of [0, 4, -16])
+      for (const lockZ of [false, true]) {
+        const { height, step } = teleportOntoLift({ speed, walk, lockZ });
+        const label = `속도 ${speed}, 걷기 ${walk}, ${lockZ ? "2D" : "3D"}`;
+        assert.ok(Math.abs(height - 2.5) < 0.1, `${label}: ${height}`);
+        assert.ok(step < 0.3, `${label}: ${step}`);
       }
-      const height = pos[1] - view.parts.get("a").position[1];
-      assert.ok(Math.abs(height - 2.5) < 0.1, `속도 ${speed}: ${height}`);
-    }
+});
+
+test("순간이동한 자리의 머리 위가 막혀 있으면 막은 블록 속으로 올리지 않는다", () => {
+  const lift = part("a", [0, 5, 0], [20, 1, 20]); // 윗면 5.5. 위에 서려면 높이 4가 필요하다
+  const ceiling = part("b", [0, 9.4, 0], [20, 1, 20]); // 아랫면 8.9
+  const { view, motion } = start(lift, ceiling);
+  const pos = [0, 7.1, 0];
+  moveWithParts(pos, false, motion, view.parts, 0, false);
+  assert.deepEqual(pos, [0, 7.1, 0]);
 });
 
 test("조금씩 올라가며 옆에서 미는 블록과 벽 사이에서 뛰어도 튀지 않는다", () => {

@@ -161,10 +161,32 @@ export function moveWithParts(
     )
       motion.pressing.add(part.id);
   }
+  for (const part of alreadyInside)
+    if (!motion.pressing.has(part.id)) liftOnto(pos, part, parts, half);
   for (const id of motion.pressing) {
     const part = partsById.get(id);
     if (!part || !isInside(pos, part, half)) motion.pressing.delete(id);
   }
+}
+
+/**
+ * 블록의 위쪽에 파묻혀 있으면 윗면에 올려놓는다. 그대로 두면 걷는 순간 충돌 계산이 옆면에 부딪힌 것으로 보고 블록 끝으로 옮긴다.
+ * 올라간 자리가 막혀 있으면 그대로 둔다.
+ */
+function liftOnto(
+  pos: Vec3,
+  part: Part,
+  parts: Part[],
+  half: readonly number[],
+) {
+  if (part.canCollide === false || pos[1] <= part.position[1]) return;
+  if (!isInside(pos, part, half)) return;
+  const top = part.position[1] + part.size[1] / 2 + half[1] + 1e-4;
+  const above: Vec3 = [pos[0], top, pos[2]];
+  const isBlocked = parts.some(
+    (other) => other.canCollide !== false && isInside(above, other, half),
+  );
+  if (!isBlocked) pos[1] = top;
 }
 
 /** 내 캐릭터가 부딪히는 블록. 지금 누르고 있는 블록은 뺀다 */
