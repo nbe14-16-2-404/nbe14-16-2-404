@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useDmUnread, usePageVisible } from "@/domain/dm/DmUnreadProvider";
 import { getMessages, sendMessage } from "@/domain/dm/api";
 import {
   type ConversationState,
@@ -61,6 +62,11 @@ export default function Conversation({
   // 그동안에는 놓친 메시지가 있을 수 있어서, 실시간으로 온 메시지를 "빠짐없이 받은 것"으로 치지 않는다.
   const caughtUpRef = useRef(false);
 
+  const { markRead, setOpenConversation } = useDmUnread();
+  const visible = usePageVisible();
+  // 서버에 읽음으로 표시한 곳. 같은 곳을 다시 보내지 않으려고 기억한다.
+  const markedReadIdRef = useRef(0);
+
   const listRef = useRef<HTMLDivElement>(null);
   // 맨 아래를 보고 있었는지. 그럴 때만 새 메시지가 오면 따라 내려간다. (위의 옛 대화를 읽는 중이면 그대로 둔다)
   const stickToBottomRef = useRef(true);
@@ -88,7 +94,33 @@ export default function Conversation({
     };
   }, [friendId, reloadCount]);
 
-  // 실시간으로 온 메시지 중 이 대화의 것만 넣는다. 다른 친구의 메시지는 부모가 "새 메시지"로 표시한다.
+  // 이 대화를 열어 두었다고 알린다. 열어 둔 동안 이 상대에게서 온 메시지는 안 읽은 개수에 더해지지 않는다.
+  useEffect(() => {
+    setOpenConversation(friendId);
+
+    return () => setOpenConversation(null);
+  }, [friendId, setOpenConversation]);
+
+  // 대화를 열었거나 열어 둔 채 메시지를 받으면 읽음으로 표시한다.
+  // "빠짐없이 받은 곳"까지만 표시한다. 다시 연결된 직후에는 목록 끝의 메시지 앞에 아직 받지 못한 메시지가
+  // 있을 수 있는데, 끝까지 표시하면 보지 못한 메시지가 읽은 것이 된다.
+  // 탭이 보이지 않으면 읽은 것이 아니므로 미루고, 탭으로 돌아오면 그때 표시한다.
+  const syncedId = conversation.syncedId;
+  useEffect(() => {
+    if (!visible || syncedId === null || syncedId <= markedReadIdRef.current)
+      return;
+
+    const before = markedReadIdRef.current;
+    markedReadIdRef.current = syncedId;
+
+    markRead(friendId, syncedId).then((ok) => {
+      // 실패했으면 다음에 다시 보낼 수 있게 되돌린다. 그사이 더 뒤까지 보냈으면 그대로 둔다.
+      if (!ok && markedReadIdRef.current === syncedId)
+        markedReadIdRef.current = before;
+    });
+  }, [visible, syncedId, friendId, markRead]);
+
+  // 실시간으로 온 메시지 중 이 대화의 것만 넣는다. 다른 친구의 메시지는 안 읽은 개수로 표시된다.
   useDmEvents((message) => {
     if (!belongsTo(message, myId, friendId)) return;
 

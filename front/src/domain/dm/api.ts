@@ -29,3 +29,21 @@ export function sendMessage(memberId: number, content: string) {
     }),
   );
 }
+
+// GET /api/v1/dm/unread. 지금 친구인 상대에게서 받고 아직 읽지 않은 메시지의 개수.
+export function getUnread() {
+  return call<components["schemas"]["DmUnreadDto"]>(() =>
+    client.GET("/api/v1/dm/unread"),
+  );
+}
+
+// PUT /api/v1/dm/{memberId}/read. 그 상대와의 대화를 messageId까지 읽은 것으로 표시한다.
+// 읽은 곳은 앞으로만 가서, 같은 값이나 더 오래된 값을 다시 보내도 된다. 응답의 unreadCount가 남은 개수다.
+export function markRead(memberId: number, messageId: number) {
+  return call<components["schemas"]["DmReadDto"]>(() =>
+    client.PUT("/api/v1/dm/{memberId}/read", {
+      params: { path: { memberId } },
+      body: { messageId },
+    }),
+  );
+}
