@@ -144,16 +144,13 @@ export function moveWithParts(
   const carried = pos.map((v, i) => v - before[i]);
 
   for (const { part, delta } of moved) {
-    if (part === ground || motion.pressing.has(part.id)) continue;
+    if (motion.pressing.has(part.id)) continue;
     // 실려 간 캐릭터가 보기에 다가온 거리. 발판과 벽이 마주 오면 둘을 합친 만큼 파고든다.
     const approach = delta.map((v, i) => v - carried[i]) as Vec3;
-    push(pos, { part, delta: approach }, parts, lockZ, half);
-    // 아래에서 온 블록은 충돌 계산이 위로 올려 주므로 통과시키지 않는다
-    if (
-      approach[1] <= 0 &&
-      part.canCollide !== false &&
-      isInside(pos, part, half)
-    )
+    if (part !== ground)
+      push(pos, { part, delta: approach }, parts, lockZ, half);
+    // 밀려나고도 겹쳐 있으면 막혀서 더 갈 곳이 없는 것이다. 밟고 있던 발판도 천장에 막히면 캐릭터를 파고든다.
+    if (part.canCollide !== false && isInside(pos, part, half))
       motion.pressing.add(part.id);
   }
   for (const id of motion.pressing) {
