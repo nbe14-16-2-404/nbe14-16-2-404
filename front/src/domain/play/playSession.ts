@@ -16,9 +16,11 @@ import {
   SceneView,
   WALK_SPEED,
   createAvatar,
+  createBubble,
   disposeAvatar,
   moveAndCollide,
 } from "../../../public/studio/engine.js";
+import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
 import type {
   ClientMessage,
@@ -74,6 +76,7 @@ export function startPlaySession(
   let motion: PartMotion | null = null;
   let me: Me | null = null;
   const others = new Map<string, Other>();
+  const bubbles = new Bubbles();
   const keys = new Set<string>();
   let camYaw = 0;
   let camDist = 22;
@@ -103,7 +106,10 @@ export function startPlaySession(
     ws.close();
     container.style.cursor = "";
     for (const id of [...others.keys()]) removeOther(id);
-    if (me) disposeAvatar(me.avatar);
+    if (me) {
+      bubbles.hide(me.id);
+      disposeAvatar(me.avatar);
+    }
     me = null;
     view?.dispose();
     view = null;
@@ -171,6 +177,8 @@ export function startPlaySession(
         me.vel = [0, 0, 0];
         me.n = m.n;
         return;
+      case "chat":
+        return showBubble(m.id, m.text);
       case "movement":
         if (!me) return;
         me.walkSpeed = m.walkSpeed;
@@ -223,9 +231,24 @@ export function startPlaySession(
     others.set(p.id, { avatar, target: p.p, yaw: 0 });
   }
 
+  /** 말한 캐릭터의 머리 위에 띄운다 */
+  function showBubble(id: string, text: string) {
+    const avatar = id === me?.id ? me.avatar : others.get(id)?.avatar;
+    if (!avatar) return;
+    bubbles.show(id, performance.now(), () => {
+      const sprite = createBubble(text);
+      avatar.add(sprite);
+      return () => {
+        sprite.removeFromParent();
+        disposeAvatar(sprite);
+      };
+    });
+  }
+
   function removeOther(id: string) {
     const other = others.get(id);
     if (!other) return;
+    bubbles.hide(id);
     view?.scene.remove(other.avatar);
     disposeAvatar(other.avatar);
     others.delete(id);
@@ -328,6 +351,7 @@ export function startPlaySession(
       );
       other.avatar.rotation.y = other.yaw;
     }
+    bubbles.expire(now);
     view.render();
 
     sendAcc += dt;

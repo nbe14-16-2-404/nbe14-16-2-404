@@ -310,6 +310,80 @@ function makeLabel(text) {
   return sprite;
 }
 
+const BUBBLE_FONT = 32; // 말풍선 그림의 글자 크기(px)
+const BUBBLE_WIDTH = 480; // 한 줄의 가장 긴 폭(px)
+const BUBBLE_LINES = 3;
+
+/** 머리 위에 띄울 말풍선. 이름표 바로 위에 놓고, 긴 글은 줄을 바꾼다. 넘치면 "…"로 줄인다 */
+export function createBubble(text) {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const font = `${BUBBLE_FONT}px -apple-system, "Apple SD Gothic Neo", sans-serif`;
+  ctx.font = font;
+  const width = (line) => ctx.measureText(line).width;
+  const lines = wrapText(text, BUBBLE_LINES, (l) => width(l) <= BUBBLE_WIDTH);
+
+  const pad = 20;
+  const lineH = BUBBLE_FONT * 1.3;
+  canvas.width = Math.ceil(Math.max(...lines.map(width))) + pad * 2;
+  canvas.height = Math.ceil(lineH * lines.length) + pad * 2;
+  // 캔버스 크기를 바꾸면 글꼴 설정이 처음으로 돌아간다
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  ctx.beginPath();
+  ctx.roundRect(0, 0, canvas.width, canvas.height, pad);
+  ctx.fill();
+  ctx.fillStyle = "#111111";
+  lines.forEach((line, i) =>
+    ctx.fillText(line, canvas.width / 2, pad + lineH * (i + 0.5)),
+  );
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map, depthTest: false }),
+  );
+  sprite.scale.set(canvas.width / 45, canvas.height / 45, 1);
+  sprite.center.set(0.5, 0); // 줄이 늘면 위로 커진다
+  sprite.position.y = PLAYER_HALF[1] + 2;
+  sprite.renderOrder = 11;
+  return sprite;
+}
+
+// 국기나 가족 이모지는 코드 여러 개가 모여 한 글자로 보인다. 눈에 보이는 글자 단위로 나눠야 중간에서 잘리지 않는다.
+// Intl.Segmenter가 없는 옛 브라우저에서도 화면은 열리게, 없으면 코드 단위로 나눈다.
+const segmenter =
+  Intl.Segmenter && new Intl.Segmenter("ko", { granularity: "grapheme" });
+const splitChars = (text) =>
+  segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : [...text];
+
+/** 폭에 맞게 줄을 나눈다. 띄어쓰기에서 나누고, 한 단어가 한 줄보다 길면 글자에서 나눈다 */
+export function wrapText(text, maxLines, fits) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(/(?<= )/)) {
+    if (line && !fits((line + word).trimEnd())) {
+      lines.push(line.trimEnd());
+      line = "";
+    }
+    for (const char of splitChars(word)) {
+      if (line && !fits((line + char).trimEnd())) {
+        lines.push(line);
+        line = "";
+      }
+      line += char;
+    }
+  }
+  lines.push(line.trimEnd());
+  if (lines.length <= maxLines) return lines;
+
+  const last = splitChars(lines[maxLines - 1]);
+  while (last.length && !fits(last.join("") + "…")) last.pop();
+  return [...lines.slice(0, maxLines - 1), last.join("") + "…"];
+}
+
 // 글자 그림은 블록마다 하나씩이라, 글자 블록이 수백 개면 브라우저가 메모리를 GB 단위로 쓴다.
 // 그래서 지금까지 만든 그림의 픽셀 수가 이 값을 넘으면, 그다음 그림부터 해상도를 낮춘다.
 const FULL_TEXT_PIXELS = 16 * 1024 * 1024; // 512x512 그림 64개
