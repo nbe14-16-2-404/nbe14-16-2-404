@@ -22,6 +22,18 @@ test("줄 번호를 그 줄의 첫 글자 위치로 바꾼다", () => {
   }
 });
 
+test("그 줄에서 몇 번째 글자인지 주면 들여쓰기도 센 자리로 간다", () => {
+  const cases = [
+    [0, "  second"], // 0도 준 값이다. 들여쓰기 다음으로 가지 않는다
+    [1, " second"],
+    [5, "ond"],
+  ];
+  for (const [index, text] of cases) {
+    const { offset } = lineToOffset(CODE, 2, index);
+    assert.equal(CODE.slice(offset, offset + text.length), text);
+  }
+});
+
 test("빈 줄과 공백만 있는 줄은 줄 맨 앞으로 간다", () => {
   for (const line of [3, 4])
     assert.deepEqual(offsetToPosition(CODE, lineToOffset(CODE, line).offset), {
