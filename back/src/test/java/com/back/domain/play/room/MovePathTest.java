@@ -4,6 +4,8 @@ import com.back.domain.play.game.place.Part;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 닿은 면(onTouched 의 side) 계산. 캐릭터는 가로 2, 키 4, 깊이 2 이고, 부딪혀 멈추면 면에서 0.0001 떨어진다 */
@@ -53,6 +55,25 @@ class MovePathTest {
     }
 
     @Test
+    @DisplayName("이어 붙인 바닥에 뛰어내리거나 이어 붙인 벽에 비스듬히 다가가면, 이음새 근처에서 틱이 끊겨도 이음새의 옆면이 아니다")
+    void landNearSeam() {
+        Part floor = part(-4, -1, 0, 4, 2, 4); // next 의 왼쪽에 이어 붙임. 윗면 0
+        Part next = part(0, -1, 0, 4, 2, 4);
+        assertThat(sideNextTo(next, floor, at(-3.9, 3.1, 0), at(-3.1, 2.05, 0))).isEqualTo("top");
+        assertThat(sideNextTo(next, floor, at(-3.9, 3.1, 0), at(-3.1, 2.05, 0), at(-2.5, 2 + STOP, 0))).isEqualTo("top");
+        assertThat(sideNextTo(next, floor, at(-3.1, 3.1, 0), at(-3.1, 2.05, 0))).isEqualTo("top"); // 제자리에서 뛰었다 내려옴
+
+        // 옆이 비었거나 낮은 바닥이면 정말 옆면에 부딪힌다
+        assertThat(side(next, at(-3.9, 3.1, 0), at(-3.1, 2.05, 0))).isEqualTo("left");
+        Part low = part(-4, -2, 0, 4, 2, 4);
+        assertThat(sideNextTo(next, low, at(-3.9, 3.1, 0), at(-3.1, 2.05, 0))).isEqualTo("left");
+
+        Part wall = part(10, 0, 4, 2, 20, 4);
+        Part nextWall = part(10, 0, 8, 2, 20, 4);
+        assertThat(sideNextTo(nextWall, wall, at(7.28, 0, 4.364), at(7.935, 0, 4.922))).isEqualTo("left");
+    }
+
+    @Test
     @DisplayName("쌓은 벽을 타고 내려오면 아래 블록도 옆면이다. 블록의 윗면 높이에서 틱이 끊겨도 같다")
     void slideDownWall() {
         for (double end = 3.14; end > -1; end -= 0.01) {
@@ -79,18 +100,22 @@ class MovePathTest {
         assertThat(side(box, at(-1.8, 0.5, 0))).isEqualTo("left");
         Part thin = part(0, 0, 0, 3, 3, 0.1);
         assertThat(side(thin, at(-1, 0, -0.2))).isEqualTo("back");
-        assertThat(path(at(-1, 0, 0)).touchedSide(thin, thin.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, true)).isEqualTo("left");
+        assertThat(path(at(-1, 0, 0)).touchedSide(thin, thin.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, true, List.of())).isEqualTo("left");
     }
 
     /** 이 길로 움직였을 때 닿은 면. 닿지 않았으면 null */
     private static String side(Part part, double[]... points) {
         MovePath path = path(points);
         if (points.length > 1 && path.firstTouch(part, Room.PLAYER_HALF, Room.TOUCH_MARGIN) == Double.POSITIVE_INFINITY) return null;
-        return path.touchedSide(part, part.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false);
+        return path.touchedSide(part, part.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false, List.of());
+    }
+
+    private static String sideNextTo(Part part, Part neighbor, double[]... points) {
+        return path(points).touchedSide(part, part.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false, List.of(neighbor, part));
     }
 
     private static String sideMoved(Part part, double[] from, double[]... points) {
-        return path(points).touchedSide(part, from, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false);
+        return path(points).touchedSide(part, from, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false, List.of());
     }
 
     private static MovePath path(double[]... points) {

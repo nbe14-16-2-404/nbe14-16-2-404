@@ -774,11 +774,13 @@ public class Room implements HostApi.Target {
                 double at = p.path.firstTouch(part, half, TOUCH_MARGIN);
                 if (at < Double.POSITIVE_INFINITY || overlaps(p.pos, half, part, TOUCH_MARGIN)) {
                     touchedAt.put(part.id, at);
-                    if (!p.touching.contains(part.id)) {
-                        double[] from = partFrom(part, partsFrom);
-                        sides.put(part.id, p.path.touchedSide(part, from, half, TOUCH_MARGIN, "2d".equals(dimension)));
-                    }
                 }
+            }
+            List<Part> solids = touchedAt.keySet().stream().map(parts::get).filter(part -> part.canCollide).toList();
+            for (String partId : touchedAt.keySet()) {
+                if (p.touching.contains(partId)) continue;
+                Part part = parts.get(partId);
+                sides.put(partId, p.path.touchedSide(part, partFrom(part, partsFrom), half, TOUCH_MARGIN, "2d".equals(dimension), solids));
             }
             p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
 

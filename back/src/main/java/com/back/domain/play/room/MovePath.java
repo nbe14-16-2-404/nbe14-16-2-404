@@ -3,6 +3,7 @@ package com.back.domain.play.room;
 import com.back.domain.play.game.place.Part;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -59,21 +60,28 @@ final class MovePath {
      * 캐릭터가 처음 닿은 블록의 면. 블록도 움직였으면 블록에서 본 캐릭터의 움직임으로 정한다.
      *
      * @param partFrom 지난 틱에 블록이 있던 자리. 움직이지 않았거나 순간이동했으면 지금 자리
+     * @param solids   함께 닿은 부딪히는 블록. 이어 붙인 블록이면 이음새의 옆면이 아니라 이어진 면으로 정한다
      */
-    String touchedSide(Part part, double[] partFrom, double[] half, double margin, boolean flat) {
+    String touchedSide(Part part, double[] partFrom, double[] half, double margin, boolean flat, Collection<Part> solids) {
         int[] axes = flat ? AXES_2D : AXES_3D;
-        String side = sweepSide(part, partFrom, half, margin, axes);
+        String side = sweepSide(part, partFrom, half, margin, axes, solids);
         // 닿음은 블록의 지금 자리로만 판정하므로, 블록의 움직임까지 넣으면 스치지도 않는 때가 있다
-        if (side == null) side = sweepSide(part, part.position, half, margin, axes);
+        if (side == null) side = sweepSide(part, part.position, half, margin, axes, solids);
         return side != null ? side : shallowestSide(points.getLast(), part, half, axes);
     }
 
-    private String sweepSide(Part part, double[] partFrom, double[] half, double margin, int[] axes) {
+    private String sweepSide(Part part, double[] partFrom, double[] half, double margin, int[] axes, Collection<Part> solids) {
+        // 정말 겹치거나 부딪힌 구간이 있으면 그 구간으로 정한다. 여유에만 들어온 구간에서는 어느 면에 닿을지 아직 모른다
+        String side = firstEnteredSide(part, partFrom, half, FLUSH, axes, solids);
+        return side != null ? side : firstEnteredSide(part, partFrom, half, margin, axes, solids);
+    }
+
+    private String firstEnteredSide(Part part, double[] partFrom, double[] half, double margin, int[] axes, Collection<Part> solids) {
         int segments = Math.max(1, points.size() - 1); // 가만히 있었으면 제자리에 머문 구간 하나로 본다
         double[] from = seenFromPart(points.getFirst(), part, partFrom, 0);
         for (int i = 1; i <= segments; i++) {
             double[] to = seenFromPart(points.get(Math.min(i, points.size() - 1)), part, partFrom, (double) i / segments);
-            if (enter(from, to, part, half, margin) <= 1) return enteredSide(from, to, part, half, axes);
+            if (enter(from, to, part, half, margin) <= 1) return enteredSide(from, to, part, half, axes, solids);
             from = to;
         }
         return null;
@@ -90,11 +98,13 @@ final class MovePath {
      * from 에서 to 로 가다가 닿은 면. 축마다 언제부터 겹치는지 보고, 가장 나중에 겹치는 축의 면을 고른다.
      * 닿음의 여유(margin)를 넣으면 바닥에 선 캐릭터가 옆 바닥과 위아래로 이미 겹친 것이 되어 옆면이 나오므로, 여기서는 여유 없이 잰다.
      * 그래서 이 구간 안에서 아직 겹치지 않은 축은 같은 빠르기로 더 간다고 본다. 면에 붙어 있는 축은 끝까지 겹치지 않는다.
+     * 다만 이어 붙인 블록의 이음새에서는 더 가지 못하고 옆 블록에 먼저 막히므로, 막히는 그 면을 고른다.
      */
-    private static String enteredSide(double[] from, double[] to, Part part, double[] half, int[] axes) {
+    private static String enteredSide(double[] from, double[] to, Part part, double[] half, int[] axes, Collection<Part> solids) {
         int best = -1;
         double bestAt = 0;
         double bestGap = 0;
+        double[] entersAt = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
         for (int axis : axes) {
             double fromGap = gap(from, part, half, axis);
             if (fromGap < -FLUSH) continue; // 처음부터 겹쳐 있던 축으로 들어온 것은 아니다
@@ -103,6 +113,7 @@ final class MovePath {
             boolean closing = move * (from[axis] - part.position[axis]) < 0;
             boolean stopped = Math.abs(toGap) <= FLUSH; // 면에 막혀 멈췄다
             double at = closing && !stopped ? (fromGap + FLUSH) / Math.abs(move) : Double.POSITIVE_INFINITY;
+            entersAt[axis] = closing && stopped ? 1 : at;
             // 둘 다 겹치지 않으면 더 가까운 면. 처음부터 붙어 있던 면이 먼저라, 벽을 타고 내려오다 블록의 윗면 높이에서 멈춰도 옆면이다
             double gap = fromGap <= FLUSH ? 0 : FLUSH + Math.max(0, Math.min(fromGap, toGap));
             if (best < 0 || at > bestAt || (at == bestAt && gap < bestGap)) {
@@ -111,8 +122,26 @@ final class MovePath {
                 bestGap = gap;
             }
         }
+        for (int axis : axes) {
+            if (entersAt[axis] < bestAt && isStoppedByNeighbor(from, to, entersAt[axis], axis, part, half, solids)) best = axis;
+        }
         // 처음부터 파묻혀 있었다. 블록이 그 자리에 생겼거나, 블록이나 캐릭터가 순간이동한 경우다
         return best < 0 ? shallowestSide(from, part, half, axes) : side(from, part, best);
+    }
+
+    /** 이 축의 면에 닿는 순간, 같은 높이로 이어 붙인 다른 블록의 면에 막히는지 */
+    private static boolean isStoppedByNeighbor(double[] from, double[] to, double at, int axis, Part part, double[] half, Collection<Part> solids) {
+        double[] pos = new double[3];
+        for (int i = 0; i < 3; i++) pos[i] = from[i] + (to[i] - from[i]) * at;
+        double sign = from[axis] < part.position[axis] ? -1 : 1;
+        double face = part.position[axis] + sign * part.size[axis] / 2;
+        for (Part other : solids) {
+            if (other == part || Math.abs(other.position[axis] + sign * other.size[axis] / 2 - face) > FLUSH) continue;
+            boolean inFront = true;
+            for (int i = 0; i < 3; i++) if (i != axis && gap(pos, other, half, i) >= 0) inFront = false;
+            if (inFront) return true;
+        }
+        return false;
     }
 
     /** 가장 얕게 겹친 축의 면 */
