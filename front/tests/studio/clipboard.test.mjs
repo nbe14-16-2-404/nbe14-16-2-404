@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  copyInRow,
   hasOverlap,
+  isRowHidden,
   placeParts,
   readParts,
 } from "../../public/studio/clipboard.js";
@@ -109,4 +111,44 @@ test("z만 다르던 블록은 2D 맵에서 겹친다고 알린다", () => {
   assert.equal(hasOverlap(pillars), false);
   placeParts(pillars, [], "2d");
   assert.equal(hasOverlap(pillars), true);
+});
+
+test("줄지어 복제하면 거리만큼씩 떨어지고, 원래 블록은 그대로이고, 잠금은 풀린다", () => {
+  const step = { ...at(0, 0.125, 0), locked: true };
+  const copies = copyInRow([step, at(0, 5, 0)], 3, [0.1, 0, -4]);
+
+  assert.deepEqual(positions(copies), [
+    [0.1, 0.125, -4],
+    [0.1, 5, -4],
+    [0.2, 0.125, -8],
+    [0.2, 5, -8],
+    [0.3, 0.125, -12], // 소수 오차 없이, 옮기지 않는 축은 반올림하지 않는다
+    [0.3, 5, -12],
+  ]);
+  assert.ok(copies.every((copy) => copy.locked === false));
+  copies[0].size[0] = 99;
+  assert.deepEqual(step, { ...at(0, 0.125, 0), locked: true });
+});
+
+test("줄지어 복제한 블록이 하나라도 맵의 범위를 넘으면 만들지 않는다", () => {
+  assert.equal(copyInRow([at(0, 0, 0)], 5, [0, -1000, 0]).length, 5);
+  assert.equal(copyInRow([at(0, 0, 0)], 6, [0, -1000, 0]), null);
+});
+
+test("줄지어 복제한 블록이 다른 블록과 자리도 크기도 똑같으면 알린다", () => {
+  const isHidden = (parts, count, distance, others = []) =>
+    isRowHidden(copyInRow(parts, count, distance), parts.length, [
+      ...parts,
+      ...others,
+    ]);
+  const pair = [at(0, 0, 0), at(4, 0, 0)];
+
+  assert.equal(isHidden(pair, 3, [4, 0, 0]), true); // 묶음의 간격과 거리가 같다
+  assert.equal(isHidden(pair, 3, [8, 0, 0]), false);
+  assert.equal(isHidden([pair[0]], 3, [0, 0, 0]), true);
+  assert.equal(isHidden([pair[0]], 3, [0.001, 0, 0]), true); // 반올림되어 겹친다
+  assert.equal(isHidden([pair[0]], 3, [2, 0, 0], [pair[1]]), true); // 고르지 않은 블록
+  const small = { ...pair[1], size: [1, 1, 1] };
+  assert.equal(isHidden([pair[0]], 3, [2, 0, 0], [small]), false); // 크기가 달라 보인다
+  assert.equal(isHidden([pair[0], { ...pair[0] }], 2, [4, 0, 0]), false); // 처음부터 겹쳐 있었다
 });

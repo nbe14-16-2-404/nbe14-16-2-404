@@ -113,3 +113,40 @@ test("글자 칸은 고른 블록 중에 상자가 하나라도 있을 때만 �
   assert.equal(hasBlock([{ shape: "Ball" }, { shape: "Block" }]), true);
   assert.equal(hasBlock([{ shape: "Ball" }, {}]), true); // shape 가 없는 예전 블록
 });
+
+test("함께 옮기다가 하나라도 맵의 범위에 닿으면 모두 멈춰 간격을 지킨다", () => {
+  const parts = [part([4990, 0, 0]), part([4980, 0, 0])];
+
+  assert.deepEqual(moveAll(parts, [50, -5, 0]), [10, -5, 0]);
+  assert.deepEqual(
+    parts.map((p) => p.position),
+    [
+      [5000, -5, 0],
+      [4990, -5, 0],
+    ],
+  );
+  assert.deepEqual(moveAll(parts, [50, 0, 0]), [0, 0, 0]);
+});
+
+test("이미 맵의 범위 밖에 있는 블록은 더 나가지 않고 안쪽으로만 움직인다", () => {
+  const parts = [part([5003, 0, 0])];
+
+  assert.deepEqual(moveAll(parts, [0, 0.5, 0]), [0, 0.5, 0]); // 옮기지 않은 축은 그대로다
+  assert.deepEqual(moveAll(parts, [1, 0, 0]), [0, 0, 0]);
+  assert.deepEqual(moveAll(parts, [-1, 0, 0]), [-1, 0, 0]);
+  assert.deepEqual(parts[0].position, [5002, 0.5, 0]);
+});
+
+test("속성 칸에 넣은 자리와 크기는 서버와 같은 범위로 맞춘다", () => {
+  const p = part([0, 0, 0]);
+  for (const [field, value] of [
+    ["px", "-9999"],
+    ["py", "9999"],
+    ["sx", "3000"],
+    ["sy", "0"],
+  ])
+    setField([p], field, value, [p]);
+
+  assert.deepEqual(p.position, [-5000, 5000, 0]);
+  assert.deepEqual(p.size, [2000, 0.1, 4]);
+});

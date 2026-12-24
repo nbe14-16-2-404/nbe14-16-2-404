@@ -13,7 +13,9 @@ import * as api from "./api.js";
 import {
   MAX_PARTS,
   PARTS_TYPE,
+  copyInRow,
   hasOverlap,
+  isRowHidden,
   placeParts,
   readParts,
 } from "./clipboard.js";
@@ -40,6 +42,7 @@ import {
   readStep,
 } from "./nudge.js";
 import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
+import { clampPosition } from "./part-limits.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
@@ -321,13 +324,16 @@ function onGizmoChange() {
   } else {
     const delta = dragDelta(drag.position, object.position.toArray(), step);
     if (dimension === "2d") delta[2] = 0;
-    moveAll(
+    // 맵의 범위에 닿으면 끈 만큼 다 가지 못한다
+    const moved = moveAll(
       parts,
       delta.map((v, axis) => v - drag.moved[axis]),
     );
-    drag.moved = delta;
-    // 손잡이도 간격에 맞는 자리에 둔다
-    object.position.set(...drag.position.map((v, axis) => v + delta[axis]));
+    drag.moved = drag.moved.map((v, axis) => v + moved[axis]);
+    // 손잡이도 블록이 있는 자리에 둔다
+    object.position.set(
+      ...drag.position.map((v, axis) => v + drag.moved[axis]),
+    );
   }
   for (const part of parts) upsert(part);
   if (parts.length === 1) fillPlacement(parts[0]);
@@ -470,6 +476,7 @@ treeFilter.addEventListener("keydown", (e) => {
 });
 
 const form = $("props");
+const rowForm = $("row-form");
 const MIXED = "여러 값";
 // 색 칸은 비워 둘 수 없다. 고를 일이 없는 색으로 두어야, 고른 블록 중 하나의 색으로 모두 맞출 때도 바뀐 것으로 알아챈다
 const MIXED_COLOR = "#fefeff";
@@ -570,9 +577,11 @@ function addPart(kind) {
     id: newId(),
     name: kind === "Spawn" ? "SpawnLocation" : "Part",
     kind,
-    position: is2d
+    // 화면은 맵의 범위 밖으로도 옮길 수 있다
+    position: (is2d
       ? [Math.round(t.x), Math.round(t.y), 0]
-      : [Math.round(t.x), 0.5, Math.round(t.z)],
+      : [Math.round(t.x), 0.5, Math.round(t.z)]
+    ).map(clampPosition),
     size: kind === "Spawn" ? [6, 0.5, is2d ? 4 : 6] : [4, 1, is2d ? 6 : 4],
     color: kind === "Spawn" ? "#dfe6e9" : "#a3a3a3",
     transparency: 0,
@@ -598,16 +607,65 @@ function addCopies(copies) {
   recordEdit();
 }
 
+/** 맵에 count 개를 더 놓을 수 없으면 이유, 있으면 null */
+function overLimit(count) {
+  const total = view.parts.size + count;
+  return total > MAX_PARTS
+    ? `블록은 ${MAX_PARTS}개까지 놓을 수 있는데 ${total}개가 됩니다`
+    : null;
+}
+
+/**
+ * 고른 블록을 distance 만큼씩 옮기며 count 번 복제한다.
+ * @param canHide 다른 블록과 자리도 크기도 똑같아도 만들지
+ * @returns 하지 못하면 이유, 했으면 null
+ */
+function copySelected(count, distance, { canHide }) {
+  const parts = partsToCopy();
+  const error = overLimit(parts.length * count);
+  if (error) return error;
+  const copies = copyInRow(parts, count, distance);
+  if (!copies) return "맵의 범위를 넘는 블록이 생깁니다";
+  if (!canHide && isRowHidden(copies, parts.length, view.parts.values()))
+    return "다른 블록과 똑같은 자리에 겹치는 블록이 생깁니다. 거리를 바꿔 주세요";
+  addCopies(copies);
+  return null;
+}
+
 function duplicate() {
   if (!selected.size || gizmo.dragging) return;
-  const copies = structuredClone(partsToCopy());
-  const distance = copyDistance(copies);
-  for (const copy of copies) {
-    copy.position[0] += distance;
-    copy.locked = false; // 붙여넣기처럼 바로 자리를 잡을 수 있게 푼다
-  }
-  addCopies(copies);
+  const error = copySelected(1, [copyDistance(partsToCopy()), 0, 0], {
+    canHide: true, // 같은 블록을 골라 두 번 복제할 수 있다
+  });
+  if (error) setStatus(`복제하지 못함: ${error}`, "error");
 }
+
+/** 개수와 거리를 정해 줄지어 복제하는 창을 연다 */
+function openRowDialog() {
+  if (!selected.size || !canEditMap()) return;
+  // 블록이나 고른 묶음의 크기가 다르면 앞에 쓰던 거리가 맞지 않으므로, 열 때마다 바로 옆에 놓이는 거리로 채운다
+  rowForm.dx.value = copyDistance(partsToCopy());
+  rowForm.dy.value = 0;
+  rowForm.dz.value = 0;
+  rowForm.dz.disabled = dimension === "2d";
+  $("row-error").hidden = true;
+  $("row-dialog").showModal();
+  rowForm.count.select();
+}
+
+rowForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const distance = ["dx", "dy", "dz"].map((k) => Number(rowForm[k].value));
+  const error = copySelected(Number(rowForm.count.value), distance, {
+    canHide: false,
+  });
+  $("row-error").textContent = error;
+  $("row-error").hidden = !error;
+  if (!error) $("row-dialog").close();
+});
+
+/** 창이 떠 있는지. 떠 있으면 뒤의 맵이 단축키로 바뀌지 않게 한다 */
+const isDialogOpen = () => document.querySelector("dialog[open]") !== null;
 
 /** 복사·붙여넣기가 맵의 블록에 대한 것인지. 입력칸이나 코드 편집기에 있거나 글자를 골랐으면 브라우저에 맡긴다 */
 function isClipboardForMap() {
@@ -616,7 +674,7 @@ function isClipboardForMap() {
     !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) &&
     !isTextField(el) &&
     getSelection().isCollapsed &&
-    !$("lost-draft").open &&
+    !isDialogOpen() &&
     canEditMap()
   );
 }
@@ -638,12 +696,9 @@ addEventListener(
     e.preventDefault();
     e.stopPropagation();
     if (!isClipboardForMap()) return;
-    const total = view.parts.size + parts.length;
-    if (total > MAX_PARTS) {
-      setStatus(
-        `붙여넣지 못함: 블록은 ${MAX_PARTS}개까지 놓을 수 있는데 ${total}개가 됩니다`,
-        "error",
-      );
+    const error = overLimit(parts.length);
+    if (error) {
+      setStatus(`붙여넣지 못함: ${error}`, "error");
       return;
     }
     if (!placeParts(parts, view.parts.values(), dimension)) {
@@ -732,6 +787,8 @@ function setMode(mode) {
 $("add-part").onclick = () => addPart("Part");
 $("add-spawn").onclick = () => addPart("Spawn");
 $("dup").onclick = duplicate;
+$("dup-row").onclick = openRowDialog;
+$("row-cancel").onclick = () => $("row-dialog").close();
 $("del").onclick = remove;
 $("undo").onclick = undo;
 $("redo").onclick = redo;
@@ -888,7 +945,7 @@ addEventListener("keydown", (e) => {
     if (!$("lost-draft").open) save();
     return;
   }
-  if ($("lost-draft").open) return;
+  if (isDialogOpen()) return;
   const run = historyShortcut(e);
   if (run && !isTextField(document.activeElement)) {
     e.preventDefault();

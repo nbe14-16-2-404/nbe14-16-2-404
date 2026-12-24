@@ -186,6 +186,14 @@
             placeholder="앞뒤 면에 표시 (줄바꿈 가능)"
           ></textarea>
         </label>
+        <button
+          id="dup-row"
+          class="btn small"
+          type="button"
+          title="개수와 거리를 정해 한 번에 여러 개 복제. 계단이나 징검다리를 만들 때"
+        >
+          줄지어 복제
+        </button>
         <p class="muted small">
           스크립트에서 <code>workspace.find('이름')</code> 으로 찾습니다.
         </p>
@@ -341,6 +349,35 @@
       </div>
     </dialog>
 
+    <dialog id="row-dialog" class="row-dialog" aria-labelledby="row-title">
+      <form id="row-form">
+        <h2 id="row-title">줄지어 복제</h2>
+        <label
+          >개수
+          <input
+            name="count"
+            type="number"
+            min="1"
+            max="100"
+            step="1"
+            value="5"
+            required
+        /></label>
+        <fieldset>
+          <legend>하나마다 옮길 거리</legend>
+          <label>X <input name="dx" type="number" step="any" required /></label>
+          <label>Y <input name="dy" type="number" step="any" required /></label>
+          <label>Z <input name="dz" type="number" step="any" required /></label>
+        </fieldset>
+        <p class="muted small">Y를 넣으면 계단이 됩니다.</p>
+        <p id="row-error" class="row-error" role="alert" hidden></p>
+        <div>
+          <button class="btn primary">복제</button>
+          <button id="row-cancel" class="btn" type="button">취소</button>
+        </div>
+      </form>
+    </dialog>
+
     <div id="blocked" class="blocked" hidden>
       <p id="blocked-msg"></p>
       <div>
@@ -413,6 +450,7 @@ players.onRespawn((player) => { })  // 떨어지거나 respawn()으로 되살아
 player.name / player.position
 player.respawn()
 player.color = '#ff0000'  // 캐릭터 색. 팀을 나눌 때
+player.transparency = 1  // 캐릭터 투명도 0~1, 처음 0. 1이면 남에게 안 보임
 player.respawnPosition = [x, y, z]  // 되살아날 자리. null이면 시작 지점
 player.message('텍스트')
 player.screenText = '남은 시간 30초'  // 화면 위쪽에 계속 떠 있는 글자. ''로 지움
