@@ -125,3 +125,9 @@ test("기억해 둔 간격이 고를 수 없는 값이면 0.5로 본다", () => 
     assert.equal(readStep(saved), 0.5, String(saved));
   assert.equal(readStep("0.1"), 0.1);
 });
+
+test("크기는 최대 크기를 넘기 전에 간격에 맞는 값에서 멈춘다", () => {
+  assert.deepEqual(dragSize([1998, 4, 1], [5000, 4, 1], 0.5), [2000, 4, 1]);
+  assert.deepEqual(dragSize([1998, 4, 1], [5000, 4, 1], 5), [1998, 4, 1]);
+  assert.deepEqual(dragSizeEvenly([1000, 100, 1], 9999, 1), [2000, 200, 2]);
+});
