@@ -1203,7 +1203,7 @@ export interface components {
              * Format: date-time
              * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
              */
-            baseSavedAt?: string | null;
+            baseSavedAt: string | null;
         };
         GameCreateReqBody: {
             title: string;
