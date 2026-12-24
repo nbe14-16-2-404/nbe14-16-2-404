@@ -26,12 +26,12 @@ export function focus3d(parts, forward, { fov, aspect, far }) {
   const radius = Math.max(MIN_RADIUS, Math.hypot(...half));
   const fit = (radius * MARGIN) / Math.sin(Math.min(halfV, halfH));
 
-  // far 보다 먼 곳은 그려지지 않는다. 블록의 뒤쪽 끝까지 far 안에 들게 다가가되, 블록 속으로 들어가지는 않는다
+  // far 보다 먼 곳은 그려지지 않는다. 블록의 뒤쪽 끝까지 far 안에 들게 다가가되, 블록 속으로 들어가거나 멀리 흩어진 블록들 사이의 빈 곳을 바짝 확대하지는 않는다
   const depth = half.reduce((sum, h, i) => sum + h * Math.abs(forward[i]), 0);
   const surface = Math.min(...half.map((h, i) => h / Math.abs(forward[i])));
   const distance = Math.min(
     fit,
-    Math.max(far - depth, surface * MARGIN),
+    Math.max(far - depth, surface * MARGIN, far / 2),
     far * 0.9, // 아주 멀리 흩어진 블록들은 한 화면에 담을 수 없다. 가운데라도 far 안에 둔다
   );
   return {

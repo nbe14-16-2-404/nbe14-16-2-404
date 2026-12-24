@@ -68,6 +68,11 @@ const selectedParts = () => [...selected].map((id) => view.parts.get(id));
 const treeFilter = $("tree-filter");
 /** 탐색기에 보이는 블록. 이름으로 거르는 중이면 일부만이다 */
 const partsInTree = () => filterByName(view.parts.values(), treeFilter.value);
+/** 걸러서 안 보이는 블록은 모르고 지울 수 있어 뺀다. 맵을 크게 봐서 탐색기가 없으면 거르는 중인 것도 모르므로 모두 고른다 */
+const selectAllTargets = () =>
+  document.body.classList.contains("max-view")
+    ? [...view.parts.values()]
+    : partsInTree();
 
 // ---------------------------------------------------------------- 불러오기
 const loaded = api.hasGameId
@@ -766,7 +771,7 @@ addEventListener("keydown", (e) => {
     // 코드를 크게 보는 동안에는 맵이 가려져, 고른 줄 모르고 모두 지울 수 있다
     // 손잡이를 끄는 동안에 바꾸면 손잡이 자리가 바뀌어 블록이 튄다
     if (!document.body.classList.contains("max-script") && !gizmo.dragging)
-      select(partsInTree().map((part) => part.id)); // 걸러서 안 보이는 블록은 모르고 지울 수 있어 뺀다
+      select(selectAllTargets().map((part) => part.id));
   } else if (e.key === "Delete" || e.key === "Backspace") {
     // 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
     if (document.activeElement === document.body) remove();

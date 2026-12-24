@@ -91,12 +91,14 @@ test("3D: 가장 큰 블록에서도 블록 속으로 들어가지 않는다", (
   }
 });
 
-test("3D: 맵 끝에서 끝까지 흩어져 있어도 가운데는 far 안에 있다", () => {
-  const parts = [
-    box([-5000, -5000, -5000], [4, 1, 4]),
-    box([5000, 5000, 5000], [4, 1, 4]),
-  ];
-  assert.ok(look(parts, [-30, -30, -50]).distance < FAR);
+test("3D: 한 화면에 담을 수 없게 흩어져 있어도 빈 곳을 바짝 확대하지 않고, 가운데는 far 안에 둔다", () => {
+  for (const at of [1500, 3000, 5000]) {
+    const parts = [box([-at, 0, -at], [2, 2, 2]), box([at, 0, at], [2, 2, 2])];
+    for (const direction of DIRECTIONS) {
+      const { distance } = look(parts, direction);
+      assert.ok(distance >= FAR / 2 && distance < FAR, `${at}: ${distance}`);
+    }
+  }
 });
 
 test("2D: 가운데로 옮기고, 가로와 세로가 모두 들어오게 zoom 을 맞춘다", () => {
