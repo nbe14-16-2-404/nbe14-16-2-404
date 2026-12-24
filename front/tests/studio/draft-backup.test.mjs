@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 
 import { DraftBackup } from "../../public/studio/draft-backup.js";
+import { DraftSaver } from "../../public/studio/draft-saver.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 let storage;
@@ -13,6 +14,12 @@ let time;
 function openTab(gameId) {
   const tab = new DraftBackup(gameId, { storage, locks, now: () => time });
   return Object.assign(tab, { close: () => locks.names.delete(tab.key) });
+}
+
+function fillStorage() {
+  Object.getPrototypeOf(storage).setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
 }
 
 beforeEach(() => {
@@ -31,7 +38,12 @@ beforeEach(() => {
   });
   locks = {
     names: new Set(),
-    request: (name) => locks.names.add(name),
+    request(name, ...rest) {
+      const run = rest.at(-1);
+      if (locks.names.has(name)) return run(null); // ifAvailable
+      locks.names.add(name);
+      return run({ name });
+    },
     query: async () => ({ held: [...locks.names].map((name) => ({ name })) }),
   };
 });
@@ -48,6 +60,7 @@ test("닫힌 탭이 저장하지 못한 편집을 고치던 초안의 시각과 
     at: time,
     baseSavedAt: "t1",
     content: { title: "점프맵" },
+    olderCount: 0,
   });
 });
 
@@ -81,22 +94,65 @@ test("여러 개면 가장 최근 것을 준다. 읽을 수 없거나 30일이 �
   storage.setItem(broken.key, "{");
   tabs.forEach((tab) => tab.close());
 
-  assert.equal((await openTab(1).findLost()).key, recent.key);
+  const lost = await openTab(1).findLost();
+  assert.equal(lost.key, recent.key);
+  assert.equal(lost.olderCount, 1);
   assert.deepEqual(
     [broken, expired, older].map((tab) => storage.getItem(tab.key) !== null),
     [false, false, true],
   );
 });
 
-test("저장 공간이 가득 차면 앞서 보관한 것을 남긴다", () => {
-  const tab = openTab(1);
-  tab.write({ title: "앞" }, "t1");
-  const saved = storage.getItem(tab.key);
-  Object.getPrototypeOf(storage).setItem = () => {
-    throw new Error("QuotaExceededError");
-  };
+test("되살린 편집은 저장 공간이 가득 차도 남아 있고, 고치기 시작한 초안의 시각으로 저장한다", async () => {
+  const closed = openTab(1);
+  closed.write({ title: "되살릴 것" }, "t1");
+  closed.close();
+  const [tab, other] = [openTab(1), openTab(1)];
+  const lost = await tab.findLost();
+  const requests = [];
+  const saver = new DraftSaver({
+    savedAt: "t2", // 그 뒤에 다른 곳에서 저장했다
+    api: {
+      saveDraft: async (body) => {
+        requests.push(body);
+        return { data: { savedAt: "t3" } };
+      },
+    },
+  });
+  fillStorage();
 
-  tab.write({ title: "뒤" }, "t1");
+  let shown;
+  await tab.restore(lost, saver, (content) => (shown = content));
+  await other.discard(lost); // 두 탭이 함께 물었을 때 늦게 고른 쪽
+
+  assert.deepEqual(shown, { title: "되살릴 것" });
+  assert.deepEqual(tab.read(tab.key).content, { title: "되살릴 것" });
+  assert.equal(await openTab(1).findLost(), null);
+
+  await saver.send(shown);
+  assert.equal(requests[0].baseSavedAt, "t1");
+  tab.clear();
+  assert.deepEqual(Object.keys(storage), []);
+});
+
+test("버리면 다시 묻지 않는다", async () => {
+  const closed = openTab(1);
+  closed.write({}, "t1");
+  closed.close();
+  const tab = openTab(1);
+
+  await tab.discard(await tab.findLost());
+
+  assert.deepEqual(Object.keys(storage), []);
+});
+
+test("저장 공간이 가득 차면 앞서 보관한 것을 남기고 알린다", () => {
+  const tab = openTab(1);
+  assert.equal(tab.write({ title: "앞" }, "t1"), true);
+  const saved = storage.getItem(tab.key);
+  fillStorage();
+
+  assert.equal(tab.write({ title: "뒤" }, "t1"), false);
 
   assert.equal(storage.getItem(tab.key), saved);
 });

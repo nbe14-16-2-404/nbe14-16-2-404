@@ -573,7 +573,11 @@ function readContent() {
 function backUp() {
   clearTimeout(backupTimer);
   backupTimer = null;
-  if (dirty) backup.write(readContent(), saver.savedAt);
+  if (dirty && !backup.write(readContent(), saver.savedAt))
+    setStatus(
+      "저장 안 됨: 이 브라우저에 보관하지 못했습니다. 저장해 주세요",
+      "error",
+    );
 }
 addEventListener("pagehide", backUp); // 마지막 1초 안에 고친 것까지
 
@@ -586,6 +590,8 @@ async function askLostDraft() {
     dateStyle: "short",
     timeStyle: "short",
   });
+  $("lost-draft-older").hidden = !lost.olderCount;
+  $("lost-draft-older-count").textContent = lost.olderCount;
   $("lost-draft-conflict").hidden = lost.baseSavedAt === saver.savedAt;
   // Esc 로 닫으면 되살릴지 버릴지 알 수 없다. 둘 중 하나를 고르게 한다
   dialog.oncancel = (e) => e.preventDefault();
@@ -596,16 +602,14 @@ async function askLostDraft() {
   };
   $("lost-draft-restore").onclick = () => {
     close();
-    replaceContent({ ...lost.content, game: lost.content });
-    // 그때 고치기 시작한 초안을 그대로 이어받는다. 그 뒤에 다른 곳에서 저장했으면 저장할 때 서버가 알려 준다
-    saver.savedAt = lost.baseSavedAt;
-    backUp(); // 이 탭의 이름으로 보관한 다음에 지운다
-    backup.remove(lost.key);
+    backup.restore(lost, saver, (content) =>
+      replaceContent({ ...content, game: content }),
+    );
     setStatus("되살림 (저장 안 됨)");
   };
   $("lost-draft-discard").onclick = () => {
     close();
-    backup.remove(lost.key);
+    backup.discard(lost);
   };
   dialog.showModal();
 }
