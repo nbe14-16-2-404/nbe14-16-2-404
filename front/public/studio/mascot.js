@@ -9,14 +9,35 @@ const FADE_SECONDS = 0.15; // 동작이 바뀔 때 섞는 시간. 없으면 자�
 const WALK_CLIP_SPEED = 8; // 걷기 동작을 1배속으로 재생할 이동 속도(칸/초)
 
 let loading = null;
+let loaded = null; // 다 받은 모델. releaseMascot 이 쓴다
 
 /** 모델 파일을 한 번만 받아서 모든 캐릭터가 함께 쓴다. 실패하면 다음에 다시 받는다 */
 function loadMascot() {
-  loading ??= new GLTFLoader().loadAsync(MODEL_URL).catch((error) => {
-    loading = null;
-    throw error;
-  });
+  loading ??= new GLTFLoader()
+    .loadAsync(MODEL_URL)
+    .then((gltf) => {
+      // clone()은 모양을 나눠 쓴다. 한 명이 나갈 때 지우지 않게 표시해 둔다 (disposeAvatar)
+      gltf.scene.traverse((o) => {
+        if (o.isMesh) o.geometry.userData.shared = true;
+      });
+      loaded = gltf;
+      return gltf;
+    })
+    .catch((error) => {
+      loading = null;
+      throw error;
+    });
   return loading;
+}
+
+/**
+ * 함께 쓰던 모양의 그래픽 메모리를 돌려준다. 게임 화면을 닫을 때 부른다.
+ * 받은 모델은 그대로 있어서, 다음 게임에서는 다시 받지 않고 그래픽 카드에만 새로 올린다.
+ */
+export function releaseMascot() {
+  loaded?.scene.traverse((o) => {
+    if (o.isMesh) o.geometry.dispose();
+  });
 }
 
 /**

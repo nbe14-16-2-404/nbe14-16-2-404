@@ -24,7 +24,11 @@ import {
   setAvatarTransparency,
   shownTransparency,
 } from "../../../public/studio/engine.js";
-import { animateMascot, attachMascot } from "../../../public/studio/mascot.js";
+import {
+  animateMascot,
+  attachMascot,
+  releaseMascot,
+} from "../../../public/studio/mascot.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
 import { keyToSend } from "./keyInput";
@@ -35,15 +39,12 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
+import { MoveGuess } from "./moveGuess";
 import { Follower, PartMotion, moveWithParts, ridingOf } from "./partMotion";
 import { halfOf, isStuck, liftOf, placeResized } from "./playerSize";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
-// 다른 사람이 위아래로 이보다 빨리 움직이면(칸/초) 점프나 추락으로 본다
-const AIR_SPEED = 4;
-// 점프 꼭대기에서는 잠깐 느려진다. 그때 선 자세로 깜빡이지 않게 이만큼(ms) 더 공중으로 본다
-const AIR_HOLD = 200;
 // variableJump일 때 Space를 떼면 올라가는 속도를 뛰는 힘의 이 비율까지 줄인다
 const JUMP_CUT_RATIO = 0.4;
 
@@ -73,8 +74,7 @@ type Other = {
   follower: Follower;
   yaw: number;
   scale: number;
-  /** 이 시각까지는 공중에 있는 것으로 본다 */
-  airUntil: number;
+  moveGuess: MoveGuess;
 };
 
 type Handlers = {
@@ -145,6 +145,7 @@ export function startPlaySession(
       disposeAvatar(me.avatar);
     }
     me = null;
+    releaseMascot();
     view?.dispose();
     view = null;
   };
@@ -306,7 +307,7 @@ export function startPlaySession(
       follower: new Follower(p.p),
       yaw: 0,
       scale,
-      airUntil: 0,
+      moveGuess: new MoveGuess(),
     });
     fadeAvatar(p.id, p.transparency ?? 0);
   }
@@ -469,18 +470,17 @@ export function startPlaySession(
       updateCamera(view, me);
     }
     for (const other of others.values()) {
-      const [px, py, pz] = other.follower.pos;
       // 서버에서 받은 위치 쪽으로 부드럽게 따라간다 (보간)
-      other.follower.advance(view.parts, Math.min(1, dt * 12));
-      const [x, y, z] = other.follower.pos;
-      other.avatar.position.set(x, y, z);
+      const moved = other.follower.advance(view.parts, Math.min(1, dt * 12));
+      other.avatar.position.set(...other.follower.pos);
       other.avatar.rotation.y = other.yaw;
-      // 서버는 속도와 점프 여부를 주지 않아서, 위치가 바뀐 만큼으로 짐작한다
-      const seconds = Math.max(dt, 0.001); // 0으로 나누지 않게
-      const speed = Math.hypot(x - px, z - pz) / seconds;
-      if (Math.abs(y - py) / seconds > AIR_SPEED)
-        other.airUntil = now + AIR_HOLD;
-      animateMascot(other.avatar, speed, now > other.airUntil, dt);
+      const { speed, grounded } = other.moveGuess.guess(
+        moved,
+        other.follower.isRiding,
+        dt,
+        now,
+      );
+      animateMascot(other.avatar, speed, grounded, dt);
     }
     bubbles.expire(now);
     view.render();

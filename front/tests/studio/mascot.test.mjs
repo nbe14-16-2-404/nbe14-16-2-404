@@ -25,9 +25,9 @@ globalThis.fetch = async ({ url }) => {
 };
 
 const THREE = await import("three");
-const { createAvatar, setAvatarColor, setAvatarTransparency } =
+const { createAvatar, disposeAvatar, setAvatarColor, setAvatarTransparency } =
   await import("../../public/studio/engine.js");
-const { animateMascot, attachMascot } =
+const { animateMascot, attachMascot, releaseMascot } =
   await import("../../public/studio/mascot.js");
 
 /** 장면에 들어와 있는 캐릭터 */
@@ -91,4 +91,21 @@ test("움직임에 맞는 동작을 고른다", async () => {
   assert.equal(after(16, true), "Walk");
   assert.equal(after(16, false), "Jump");
   assert.equal(after(0, true), "Idle");
+});
+
+test("한 명이 나가도 함께 쓰는 모양은 남기고, 화면을 닫을 때 지운다", async () => {
+  const [leaving, staying] = [enter(), enter()];
+  await Promise.all([attachMascot(leaving), attachMascot(staying)]);
+  const { geometry, skeleton } = leaving.userData.body;
+  assert.equal(geometry, staying.userData.body.geometry);
+  let disposed = 0;
+  geometry.addEventListener("dispose", () => disposed++);
+  skeleton.computeBoneTexture(); // 화면에 그릴 때 three.js 가 만드는 것
+
+  disposeAvatar(leaving);
+  assert.equal(disposed, 0);
+  assert.equal(skeleton.boneTexture, null);
+
+  releaseMascot();
+  assert.equal(disposed, 1);
 });

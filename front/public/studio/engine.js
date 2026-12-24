@@ -261,6 +261,7 @@ export class SceneView {
       // 블록이 같이 쓰는 모양은 다음 장면에서도 쓰므로 남긴다.
       if (object.geometry && !SHARED_GEOMETRIES.includes(object.geometry))
         object.geometry.dispose();
+      object.skeleton?.dispose();
       const materials = Array.isArray(object.material)
         ? object.material
         : object.material
@@ -371,10 +372,14 @@ function fadeMaterial(material, transparency) {
   material.depthWrite = transparency < 0.5;
 }
 
-/** 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다 */
+/**
+ * 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다.
+ * 여러 캐릭터가 함께 쓰는 모양(userData.shared)은 남은 사람이 쓰고 있으므로 두고 간다
+ */
 export function disposeAvatar(avatar) {
   avatar.traverse((o) => {
-    o.geometry?.dispose();
+    if (!o.geometry?.userData.shared) o.geometry?.dispose();
+    o.skeleton?.dispose(); // 뼈대는 캐릭터마다 따로 만든다
     o.material?.map?.dispose();
     o.material?.dispose();
   });
