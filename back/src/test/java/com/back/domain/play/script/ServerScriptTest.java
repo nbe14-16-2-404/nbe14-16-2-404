@@ -35,6 +35,7 @@ class ServerScriptTest {
         public void setPart(String id, String key, String v) { calls.add("setPart " + id + " " + key + " " + v); }
         public String createPart(String json) { calls.add("create " + json); return json.replace("{", "{\"id\":\"s1\","); }
         public void destroyPart(String id) { calls.add("destroy " + id); }
+        public void setClickable(String id) { calls.add("clickable " + id); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
@@ -87,6 +88,23 @@ class ServerScriptTest {
                 "respawn u1",
                 "setPart a color \"#00ff00\"");
         assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void 블록을_클릭하면_onClicked가_실행되고_지운_블록은_실행하지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const lava = workspace.find('Lava');
+                lava.onClicked((player, part) => player.message(part.name));
+                lava.onClicked((player, part) => part.destroy());
+                lava.onClicked((player) => player.message('지운 뒤'));
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("touch", "{\"playerId\":\"u1\",\"partId\":\"a\"}"); // 닿은 것은 클릭이 아니다
+            s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+            s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
+        }
+        assertThat(r.calls).containsExactly("clickable a", "message u1 Lava", "destroy a");
     }
 
     @Test

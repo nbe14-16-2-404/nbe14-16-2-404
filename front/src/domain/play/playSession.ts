@@ -19,6 +19,7 @@ import {
   disposeAvatar,
   moveAndCollide,
 } from "../../../public/studio/engine.js";
+import { ClickGesture, canReach } from "./click";
 import type {
   ClientMessage,
   InitMessage,
@@ -73,6 +74,11 @@ export function startPlaySession(
   let camYaw = 0;
   let camDist = 22;
   let dragging = false;
+  // 스크립트가 클릭을 받는 블록
+  const clickable = new Set<string>();
+  const gesture = new ClickGesture();
+  // 마우스가 있는 자리. 아직 움직인 적이 없으면 null
+  let pointer: { x: number; y: number } | null = null;
   let frameId = 0;
   let last = 0;
   let sendAcc = 0;
@@ -91,6 +97,7 @@ export function startPlaySession(
     cancelAnimationFrame(frameId);
     silenceWatch.stop();
     ws.close();
+    container.style.cursor = "";
     for (const id of [...others.keys()]) removeOther(id);
     if (me) disposeAvatar(me.avatar);
     me = null;
@@ -142,7 +149,11 @@ export function startPlaySession(
           }
         }
         for (const part of m.parts ?? []) view?.upsertPart(part);
-        for (const id of m.removed ?? []) view?.removePart(id);
+        for (const id of m.removed ?? []) {
+          view?.removePart(id);
+          clickable.delete(id);
+        }
+        for (const id of m.clickable ?? []) clickable.add(id);
         return;
       case "join":
         return addOther(m.player);
@@ -168,6 +179,8 @@ export function startPlaySession(
       return;
     }
     for (const part of m.parts) view.upsertPart(part);
+    // 백엔드가 아직 옛 버전이면 clickable이 없다.
+    for (const id of m.clickable ?? []) clickable.add(id);
     for (const p of m.players) {
       if (p.id !== m.you) {
         addOther(p);
@@ -230,17 +243,42 @@ export function startPlaySession(
   window.addEventListener("keyup", (e) => keys.delete(e.code), { signal });
   window.addEventListener("blur", () => keys.clear(), { signal });
 
-  container.addEventListener("pointerdown", () => (dragging = true), {
-    signal,
-  });
-  window.addEventListener("pointerup", () => (dragging = false), { signal });
+  container.addEventListener(
+    "pointerdown",
+    (e) => {
+      dragging = true;
+      gesture.down(e.button);
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "pointerup",
+    (e) => {
+      dragging = false;
+      if (!gesture.up()) return;
+      const id = clickableAt(e.clientX, e.clientY);
+      if (id) send({ t: "click", id });
+    },
+    { signal },
+  );
   window.addEventListener(
     "pointermove",
     (e) => {
+      pointer = { x: e.clientX, y: e.clientY };
+      gesture.move(e.movementX, e.movementY);
       if (dragging) camYaw -= e.movementX * 0.006;
     },
     { signal },
   );
+
+  /** 그 자리에 보이는 블록이 클릭을 받고 가까이 있으면 그 id. 아니면 null */
+  function clickableAt(x: number, y: number) {
+    if (!view || !me || clickable.size === 0) return null;
+    const id = view.partAt(x, y, (partId: string) => clickable.has(partId));
+    if (id === null || !clickable.has(id)) return null;
+    const part = view.parts.get(id);
+    return part && canReach(me.pos, part) ? id : null;
+  }
   container.addEventListener(
     "wheel",
     (e) => {
@@ -282,6 +320,10 @@ export function startPlaySession(
       sendAcc = 0;
       const [x, y, z] = me.pos.map((v) => Math.round(v * 1000) / 1000);
       send({ t: "pos", n: me.n, p: [x, y, z], r: me.yaw });
+      // 마우스를 가만히 두어도 캐릭터나 블록이 움직이면 가리키는 블록이 바뀐다.
+      const canClick =
+        !dragging && pointer && clickableAt(pointer.x, pointer.y);
+      container.style.cursor = canClick ? "pointer" : "";
     }
     frameId = requestAnimationFrame(frame);
   }
