@@ -48,6 +48,8 @@ export type HudAction =
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
   | { t: "closePurchase" }
+  /** 질문에 답했다. 그사이 새 질문이 왔으면 새 질문은 남긴다 */
+  | { t: "closeQuestion"; id: number }
   | ServerMessage;
 
 export const initialHud: HudState = {
@@ -116,6 +118,10 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       };
     case "closePurchase":
       return { ...state, purchase: null };
+    case "closeQuestion":
+      return state.question?.id === action.id
+        ? { ...state, question: null }
+        : state;
     case "init":
       return {
         ...state,

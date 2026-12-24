@@ -1055,6 +1055,28 @@ class PlaySocketTest {
         assertThat(b.messages).noneMatch(m -> m.path("t").asString().equals("question"));
     }
     @Test
+    @DisplayName("질문: 누른 답을 알리기 전에 새 질문으로 바뀌어도, 앞의 ask 는 그 답을 받는다")
+    void askAnsweredThenReplaced() throws Exception {
+        long id = publishScript("""
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                players.onKey('K', (player) => {
+                  player.ask('첫째', ['O']).then((pick) => player.message('첫째 ' + pick));
+                  const end = Date.now() + 600;
+                  while (Date.now() < end) long.indexOf('b');
+                });
+                players.onChat((player) => { player.ask('둘째', ['X']).then((pick) => player.message('둘째 ' + pick)); });
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        a.send(Map.of("t", "key", "key", "K"));
+        a.send(Map.of("t", "answer", "id", a.next("question").path("question").path("id").asInt(), "choice", 0));
+        a.chat("새 질문"); // 방이 아직 쉬고 있어 앞의 답은 스크립트에 알리지 않았다
+        assertThat(a.nextText()).isEqualTo("첫째 O");
+        a.send(Map.of("t", "answer", "id", a.next("question").path("question").path("id").asInt(), "choice", 0));
+        assertThat(a.nextText()).isEqualTo("둘째 X");
+    }
+
+    @Test
     @DisplayName("질문: 느린 스크립트 때문에 방이 쉬는 동안 시간이 끝나도, 그 전에 누른 답을 준다")
     void askAnsweredWhileResting() throws Exception {
         long id = publishScript("""

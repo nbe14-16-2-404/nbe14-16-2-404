@@ -46,7 +46,7 @@ class ServerScriptTest {
         public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }
         public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
         public String setScreenText(String id, String text) { calls.add("screenText " + id + " " + text); return text; }
-        public void ask(String id, int askId, String question, String choices) { calls.add("ask " + id + " " + askId + " " + question + " " + choices); }
+        public int ask(String id, int askId, String question, String choices) { calls.add("ask " + id + " " + askId + " " + question + " " + choices); return -1; }
         public int closeQuestion(String id) { calls.add("closeQuestion " + id); return -1; }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
@@ -156,6 +156,24 @@ class ServerScriptTest {
             s.dispatch("answer", "{\"playerId\":\"u1\",\"id\":3,\"choice\":1}");
         }
         assertThat(r.calls).contains("message u1 정답").noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 타이머가_꽉_차서_ask가_실패해도_떠_있던_질문은_그대로다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  player.ask('첫째', ['O']).then((pick) => print('첫째 ' + pick));
+                  for (let i = 0; i < 499; i++) after(600, () => {});
+                  try { player.ask('둘째', ['X'], 5); } catch (e) { print(e.message); }
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            for (int id : r.timerIds()) s.dispatch("timer", "{\"id\":" + id + "}");
+            s.dispatch("answer", "{\"playerId\":\"u1\",\"id\":1,\"choice\":0}");
+        }
+        assertThat(r.calls).contains("log info 타이머는 동시에 500개까지입니다", "log info 첫째 O")
+                .doesNotContain("closeQuestion u1").noneMatch(c -> c.startsWith("ask u1 2"));
     }
 
     @Test

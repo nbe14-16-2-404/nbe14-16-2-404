@@ -871,28 +871,27 @@ public class Room implements HostApi.Target {
 
     /** 한 번에 여러 번 물어도 메시지는 하나만 가게, 다음 틱에 마지막 질문만 보낸다 */
     @Override
-    public void ask(String playerId, int askId, String question, String choicesJson) {
+    public int ask(String playerId, int askId, String question, String choicesJson) {
         PlayerState p = players.get(playerId);
-        if (p == null) return;
+        if (p == null) return -1;
+        int previousAnswer = p.takeAnswer();
         ObjectNode shown = mapper.createObjectNode().put("id", askId).put("text", clip(question, MAX_QUESTION_CHARS));
         ArrayNode choices = shown.putArray("choices");
         for (JsonNode choice : mapper.readTree(choicesJson)) {
             if (choices.size() < MAX_CHOICES) choices.add(clip(choice.asString(""), MAX_CHOICE_CHARS));
         }
         p.question = new Question(askId, choices.size());
-        p.answer = null;
         p.newQuestion = mapper.createObjectNode().put("t", "question");
         p.newQuestion.set("question", shown);
+        return previousAnswer;
     }
 
     @Override
     public int closeQuestion(String playerId) {
         PlayerState p = players.get(playerId);
         if (p == null || p.question == null) return -1;
-        // 방이 입력을 쉬는 동안 시간이 끝나도, 그 전에 누른 답은 버리지 않는다
-        int answer = p.answer == null ? -1 : p.answer;
+        int answer = p.takeAnswer();
         p.question = null;
-        p.answer = null;
         p.newQuestion = mapper.createObjectNode().put("t", "question");
         p.newQuestion.putNull("question");
         return answer;
@@ -1312,6 +1311,13 @@ public class Room implements HostApi.Target {
         /** 화면에 구매 확인 창이 떠 있는지 */
         boolean purchaseOpen;
         long nextPurchaseAt = Long.MIN_VALUE;
+
+        /** 질문이 끝나거나 바뀔 때, 이미 눌렀지만 스크립트에 알리지 않은 답을 꺼낸다. 방이 입력을 쉬는 동안에도 누른 답을 버리지 않으려는 것이다. 없으면 -1 */
+        int takeAnswer() {
+            int taken = answer == null ? -1 : answer;
+            answer = null;
+            return taken;
+        }
     }
 
     static final class Timer {

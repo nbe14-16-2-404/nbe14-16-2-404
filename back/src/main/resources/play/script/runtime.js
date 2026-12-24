@@ -286,23 +286,19 @@
   const MAX_ASK_CHOICES = 6; // Room.MAX_CHOICES 와 같아야 한다
   const MAX_ASK_SECONDS = 600;
   const REPLACED_ASK_SECONDS = 1;
-  let replacedAsks = []; // 새 질문으로 바뀌어 null 을 받을 질문의 resolve
+  let replacedAsks = null; // 새 질문으로 바뀌어 null 을 받을 질문의 resolve 들. 줄 때를 기다리는 타이머가 없으면 null
   /**
-   * 기다리던 질문이 새 질문으로 바뀐다. null 은 잠시 뒤에 준다.
+   * 새 질문으로 바뀐 질문에 줄 null 을 예약한다. 바로 주지 않고 잠시 뒤에 준다.
    * 바로 주면 되묻는 스크립트 둘이 서로를 끝없이 끊어 방이 멈추고, 너무 빨리 주면 질문이 계속 바뀌어 누를 수 없다
    */
-  const replaceAsk = (playerId) => {
-    const ask = asks.get(playerId);
-    if (!ask) return;
-    if (!replacedAsks.length)
-      schedule(REPLACED_ASK_SECONDS, () => {
-        const resolves = replacedAsks;
-        replacedAsks = [];
-        for (const resolve of resolves) resolve(null);
-      }, false);
-    if (ask.cancelTimer) ask.cancelTimer();
-    asks.delete(playerId);
-    replacedAsks.push(ask.resolve);
+  const scheduleReplacedAsks = () => {
+    if (replacedAsks) return;
+    schedule(REPLACED_ASK_SECONDS, () => {
+      const resolves = replacedAsks;
+      replacedAsks = null;
+      for (const resolve of resolves) resolve(null);
+    }, false);
+    replacedAsks = [];
   };
   const isLabel = (v) => (typeof v === 'string' && v.trim() !== '') || (typeof v === 'number' && isFinite(v));
   /** 기다리던 답을 정하고 질문을 끝낸다 */
@@ -363,13 +359,20 @@
         throw new TypeError('ask 의 시간(초)은 0보다 크고 ' + MAX_ASK_SECONDS + ' 이하인 숫자여야 합니다');
       // null 로 답하면 while (true) 로 되묻는 스크립트가 끝없이 돈다
       if (!playerObjs.has(this.id)) throw new Error('이미 나간 플레이어에게는 물을 수 없습니다: ' + this.name);
+      // 타이머가 꽉 차면 schedule 이 오류를 낸다. 그때 떠 있던 질문이 그대로 남도록 예약부터 한다
+      const replaced = asks.get(this.id);
+      if (replaced) scheduleReplacedAsks();
       const cancelTimer = seconds && schedule(seconds, () => {
         const answer = host.closeQuestion(this.id);
         endAsk(this.id, answer < 0 ? null : asks.get(this.id).choices[answer]);
       }, false);
-      replaceAsk(this.id);
       const id = nextAsk++;
-      host.ask(this.id, id, String(question), toJson(choices.map(String)));
+      const replacedAnswer = host.ask(this.id, id, String(question), toJson(choices.map(String)));
+      if (replaced) {
+        if (replaced.cancelTimer) replaced.cancelTimer();
+        if (replacedAnswer < 0) replacedAsks.push(replaced.resolve);
+        else replaced.resolve(replaced.choices[replacedAnswer]); // 바뀌기 직전에 누른 답
+      }
       return new Promise((resolve) => asks.set(this.id, { id, choices: choices.slice(), resolve, cancelTimer }));
     }
     /** 이 플레이어 화면에만 메시지 */

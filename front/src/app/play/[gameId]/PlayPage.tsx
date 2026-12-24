@@ -161,7 +161,7 @@ export default function PlayPage() {
   }, [gameId, draft, roomId, roomCode, attempt]);
 
   const answer = (questionId: number, choice: number) => {
-    dispatch({ t: "question", question: null });
+    dispatch({ t: "closeQuestion", id: questionId });
     sessionRef.current?.sendAnswer(questionId, choice);
   };
 

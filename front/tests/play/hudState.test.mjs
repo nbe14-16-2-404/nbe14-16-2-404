@@ -25,6 +25,9 @@ test("질문은 새 질문으로 바뀌고, null이 오거나 다시 연결하�
 
   assert.equal(second.question.id, 2);
   assert.equal(ask(second, null).question, null);
+  const close = (id) => hudReducer(second, { t: "closeQuestion", id });
+  assert.equal(close(2).question, null);
+  assert.equal(close(1).question.id, 2); // 앞 질문에 답하는 사이 온 새 질문은 남는다
   assert.equal(hudReducer(second, { t: "reconnect" }).question, null);
 });
 
