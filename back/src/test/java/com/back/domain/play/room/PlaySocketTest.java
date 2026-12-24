@@ -1567,8 +1567,7 @@ class PlaySocketTest {
         assertThat(a.nextText()).isEqualTo("열림");
         assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 문 닫기");
 
-        Thread.sleep(200); // 같은 키의 최소 간격
-        a.send(Map.of("t", "key", "key", "E"));
+        a.pressAfterRest("E");
         assertThat(a.nextText()).isEqualTo("닫힘"); // 함수가 쌓였다면 "열림"이 먼저 온다
         assertThat(keyLabels(a.nextKeyLabels())).isEmpty();
         assertThat(keyLabels(join(id, "서연").next("init"))).isEmpty();
