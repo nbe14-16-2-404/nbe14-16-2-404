@@ -135,6 +135,10 @@ export function moveWithParts(
   const ground = grounded
     ? partUnder(pos, solidParts(motion, partsById), half)
     : null;
+  // 순간이동해 온 자리에 이미 겹쳐 있던 블록은 누른 것이 아니다. 내려가는 발판 위로 오면 화면의 발판이 서버보다 늦어 살짝 파묻힌 채 시작한다.
+  const alreadyInside = new Set(
+    [...partsById.values()].filter((part) => isInside(pos, part, half)),
+  );
   const moved = motion.advance(now);
   const parts = [...partsById.values()];
 
@@ -150,7 +154,11 @@ export function moveWithParts(
     if (part !== ground)
       push(pos, { part, delta: approach }, parts, lockZ, half);
     // 밀려나고도 겹쳐 있으면 막혀서 더 갈 곳이 없는 것이다. 밟고 있던 발판도 천장에 막히면 캐릭터를 파고든다.
-    if (part.canCollide !== false && isInside(pos, part, half))
+    if (
+      part.canCollide !== false &&
+      !alreadyInside.has(part) &&
+      isInside(pos, part, half)
+    )
       motion.pressing.add(part.id);
   }
   for (const id of motion.pressing) {

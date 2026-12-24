@@ -240,6 +240,31 @@ test("발판을 타고 올라가 고정된 천장에 눌려도 튀거나 천장 
       assert.ok(farthestStep(path) < 0.1, `${label}: ${farthestStep(path)}`);
       const top = Math.max(...path.map(([, y]) => y));
       assert.ok(top > 6 && top < 6.51, `${label}: ${top}`); // 천장에 머리가 닿는 높이
+      assert.equal(path.at(-1)[1].toFixed(2), "2.00", label); // 발판을 통과해 바닥으로 떨어진다
+    }
+});
+
+test("내려가는 발판 위로 순간이동하면 화면의 발판에 살짝 파묻혀도 발판 위에 선다", () => {
+  for (const speed of [1, 3, 6])
+    for (const lockZ of [false, true]) {
+      const lift = (sec) => part("a", [0, 60 - speed * sec, 0], [8, 1, 8]);
+      const { view, motion } = start(lift(0));
+      const pos = [0, 100, 0];
+      const vel = [0, 0, 0];
+      let grounded = false;
+      for (let i = 0; i < 180; i++) {
+        const now = (i * 1000) / 60;
+        if (i % 3 === 0) motion.update(lift(i / 60), now);
+        // 서버의 발판 윗면에 놓는다. 화면의 발판은 이보다 위에 있다
+        if (i === 60) pos[1] = lift(1).position[1] + 0.5 + 2;
+        moveWithParts(pos, grounded, motion, view.parts, now, lockZ);
+        if (i < 60) continue;
+        vel[1] -= 1;
+        const solids = solidParts(motion, view.parts);
+        grounded = moveAndCollide(pos, vel, 1 / 60, solids, lockZ);
+      }
+      const height = pos[1] - view.parts.get("a").position[1];
+      assert.ok(Math.abs(height - 2.5) < 0.1, `속도 ${speed}: ${height}`);
     }
 });
 
