@@ -8,6 +8,7 @@ import {
   EMPTY_CONVERSATION,
   MAX_CONTENT_LENGTH,
   applyLatestPage,
+  applyLiveMessage,
   belongsTo,
   canSend,
   draftAfterSent,
@@ -56,6 +57,10 @@ export default function Conversation({
   // "다시 시도"를 누르거나 STOMP가 다시 연결될 때마다 올려서 최근 쪽을 다시 받는다.
   const [reloadCount, setReloadCount] = useState(0);
 
+  // 목록이 서버와 맞춰져 있고 연결이 이어지고 있는지. 처음과, 다시 연결된 뒤 최근 쪽을 반영하기 전에는 false다.
+  // 그동안에는 놓친 메시지가 있을 수 있어서, 실시간으로 온 메시지를 "빠짐없이 받은 것"으로 치지 않는다.
+  const caughtUpRef = useRef(false);
+
   const listRef = useRef<HTMLDivElement>(null);
   // 맨 아래를 보고 있었는지. 그럴 때만 새 메시지가 오면 따라 내려간다. (위의 옛 대화를 읽는 중이면 그대로 둔다)
   const stickToBottomRef = useRef(true);
@@ -74,6 +79,7 @@ export default function Conversation({
 
       // 받는 동안 실시간 메시지가 붙었을 수 있어, 반영하는 시점의 상태에 합친다.
       setConversation((prev) => applyLatestPage(prev, res.data));
+      caughtUpRef.current = true;
       setErrorMsg("");
     });
 
@@ -86,14 +92,20 @@ export default function Conversation({
   useDmEvents((message) => {
     if (!belongsTo(message, myId, friendId)) return;
 
-    setConversation((prev) => ({
-      ...prev,
-      messages: mergeMessages(prev.messages, [message]),
-    }));
+    const caughtUp = caughtUpRef.current;
+    setConversation((prev) =>
+      applyLiveMessage(prev, message, {
+        caughtUp,
+        fromMe: message.senderId === myId,
+      }),
+    );
   });
 
   // 끊긴 동안 온 메시지는 실시간으로 받지 못했으므로, 다시 연결되면 최근 쪽을 다시 받는다.
-  useStompConnected(() => setReloadCount((count) => count + 1));
+  useStompConnected(() => {
+    caughtUpRef.current = false;
+    setReloadCount((count) => count + 1);
+  });
 
   // 목록이 바뀐 뒤 스크롤 위치를 맞춘다. 그리기 전에 해야 화면이 튀지 않는다.
   useLayoutEffect(() => {

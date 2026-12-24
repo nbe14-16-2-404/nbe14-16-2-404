@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   EMPTY_CONVERSATION,
   applyLatestPage,
+  applyLiveMessage,
   belongsTo,
   canSend,
   draftAfterSent,
@@ -155,6 +156,68 @@ test("다시 받았는데 비어 있으면 그대로 둔다", () => {
     applyLatestPage(before, { messages: [], nextCursor: null }),
     before,
   );
+});
+
+const live = { caughtUp: true, fromMe: false };
+
+test("실시간으로 한 쪽보다 많이 받은 뒤 다시 연결돼도 목록을 새로 시작하지 않는다", () => {
+  // 1~60을 갖고 있고(더 불러온 옛 메시지 포함) 60까지 받은 것이 확인돼 있다
+  let current = state(
+    Array.from({ length: 60 }, (_, i) => i + 1),
+    null,
+    60,
+  );
+  // 연결된 채로 61~100을 실시간으로 모두 받았다
+  for (let id = 61; id <= 100; id++)
+    current = applyLiveMessage(current, msg(id), live);
+
+  const result = applyLatestPage(current, page(71, 100, 71));
+
+  assert.equal(result.messages.length, 100);
+  assert.equal(result.messages[0].id, 1);
+  assert.equal(result.nextCursor, null);
+});
+
+test("다시 연결된 뒤 최근 쪽을 반영하기 전에 온 메시지는 받은 곳을 올리지 않는다", () => {
+  // 3까지 받고 끊겼다. 다시 연결되자마자 61이 먼저 왔다(4~60은 놓쳤다).
+  const current = applyLiveMessage(state([1, 2, 3], null, 3), msg(61), {
+    caughtUp: false,
+    fromMe: false,
+  });
+
+  assert.equal(current.syncedId, 3);
+  assert.deepEqual(ids(current.messages), [1, 2, 3, 61]);
+  // 그래서 빠진 구간을 알아챈다
+  assert.equal(applyLatestPage(current, page(32, 61, 32)).messages[0].id, 32);
+});
+
+test("내가 보낸 메시지는 받은 곳을 올리지 않는다", () => {
+  const current = applyLiveMessage(
+    state([1, 2, 3], null, 3),
+    msg(60, ME, FRIEND),
+    {
+      caughtUp: true,
+      fromMe: true,
+    },
+  );
+
+  assert.equal(current.syncedId, 3);
+});
+
+test("첫 쪽을 받기 전에 온 메시지는 붙이기만 한다", () => {
+  const current = applyLiveMessage(EMPTY_CONVERSATION, msg(60), live);
+
+  assert.equal(current.syncedId, null);
+  assert.deepEqual(ids(current.messages), [60]);
+});
+
+test("같은 메시지가 실시간으로 두 번 와도 한 번만 들어가고, 받은 곳은 뒤로 가지 않는다", () => {
+  let current = applyLiveMessage(state([1, 2], null, 2), msg(5), live);
+  current = applyLiveMessage(current, msg(5), live);
+  current = applyLiveMessage(current, msg(4), live);
+
+  assert.deepEqual(ids(current.messages), [1, 2, 4, 5]);
+  assert.equal(current.syncedId, 5);
 });
 
 test("보낸 뒤 입력창: 그대로면 비우고, 이어 쓴 글은 남기고, 고친 글은 건드리지 않는다", () => {

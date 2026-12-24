@@ -89,6 +89,29 @@ export function applyLatestPage(
   };
 }
 
+// 실시간으로 온 메시지를 목록에 붙인다.
+// caughtUp은 "지금 목록이 서버와 맞춰져 있고 연결이 이어지고 있다"는 뜻이다. 그때 상대에게서 온 메시지는
+// 앞의 것에 빠짐없이 이어지므로 받은 곳(syncedId)도 함께 올린다. 올리지 않으면, 실시간으로 한 쪽보다 많이
+// 받은 뒤 다시 연결됐을 때 빠진 것이 없는데도 목록을 새로 시작해서 읽던 자리를 잃는다.
+// 다시 연결된 뒤 최근 쪽을 반영하기 전(caughtUp이 false)에는 끊긴 동안 놓친 메시지가 있을 수 있어 올리지 않는다.
+// 내가 보낸 메시지(fromMe)도 올리지 않는다. 연결이 끊긴 동안에도 보낼 수 있기 때문이다.
+export function applyLiveMessage(
+  state: ConversationState,
+  message: DmMessage,
+  { caughtUp, fromMe }: { caughtUp: boolean; fromMe: boolean },
+): ConversationState {
+  const canAdvance = caughtUp && !fromMe && state.syncedId !== null;
+
+  return {
+    ...state,
+    messages: mergeMessages(state.messages, [message]),
+    syncedId:
+      canAdvance && state.syncedId !== null
+        ? Math.max(state.syncedId, message.id)
+        : state.syncedId,
+  };
+}
+
 // 보낸 뒤 입력창에 남길 글. 보내는 동안 이어서 쓴 글은 지우지 않는다.
 // 보낸 내용 뒤에 이어 썼으면 보낸 부분만 걷어 내고, 내용을 고쳤으면 그대로 둔다.
 export function draftAfterSent(current: string, sent: string): string {

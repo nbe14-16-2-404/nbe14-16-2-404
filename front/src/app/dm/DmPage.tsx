@@ -35,6 +35,9 @@ export default withLogin(function DmPage() {
     friend: FriendDto | null;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  // 다음 쪽들에서 친구를 찾다가 난 오류. 첫 쪽 조회의 오류(errorMsg)와 따로 둔다.
+  // 같이 두면 "다시 시도" 때 첫 쪽 조회가 나중에 성공하면서 찾기 오류까지 지워, 찾는 중 표시에서 멈춘다.
+  const [lookupErrorMsg, setLookupErrorMsg] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
   // 목록을 받은 뒤 실시간으로 온 접속 상태 (회원 ID → 온라인 여부). 다시 연결되면 비우고 목록을 새로 받는다.
   const [liveOnline, setLiveOnline] = useState<ReadonlyMap<number, boolean>>(
@@ -108,6 +111,8 @@ export default withLogin(function DmPage() {
 
     let ignore = false;
 
+    setLookupErrorMsg("");
+
     (async () => {
       for (let page = 2; page <= friendTotalPages; page++) {
         const res = await getFriends(page, FRIEND_PAGE_SIZE);
@@ -115,7 +120,7 @@ export default withLogin(function DmPage() {
 
         // 찾다가 실패하면 "없는 회원"으로 단정하지 않고 오류를 보여 준다. 다시 시도하면 처음부터 찾는다.
         if (res.error) {
-          setErrorMsg(res.error.msg);
+          setLookupErrorMsg(res.error.msg);
           return;
         }
 
@@ -138,9 +143,9 @@ export default withLogin(function DmPage() {
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">메시지</h1>
 
-      {errorMsg && (
+      {(errorMsg || lookupErrorMsg) && (
         <div className="flex items-center gap-2">
-          <p className="text-red-600">{errorMsg}</p>
+          <p className="text-red-600">{errorMsg || lookupErrorMsg}</p>
           <button
             type="button"
             onClick={() => setReloadCount((count) => count + 1)}
@@ -220,7 +225,7 @@ export default withLogin(function DmPage() {
             )}
           </div>
 
-          {lookingUp && !errorMsg && (
+          {lookingUp && !errorMsg && !lookupErrorMsg && (
             <p className="m-auto p-4 text-gray-500">친구를 찾는 중</p>
           )}
 
