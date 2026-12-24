@@ -400,9 +400,7 @@ public class Room implements HostApi.Target {
         String text = raw.replaceAll("[\\p{Cntrl}\\p{Cs}]", " ").strip();
         if (text.isEmpty()) return;
         text = clip(text, 100);
-        long t = now();
-        if (t - p.lastChatAt < CHAT_MIN_INTERVAL_MS) return; // 도배 방지
-        p.lastChatAt = t;
+        if (now() < p.nextChatAt) return; // 도배 방지
         ObjectNode msg = mapper.createObjectNode();
         msg.put("t", "chat");
         msg.put("id", p.id);
@@ -410,6 +408,8 @@ public class Room implements HostApi.Target {
         msg.put("text", text);
         broadcast(msg);
         dispatch("chat", mapper.createObjectNode().put("playerId", p.id).put("text", text));
+        // 클릭처럼 스크립트가 끝난 때부터 센다
+        p.nextChatAt = now() + CHAT_MIN_INTERVAL_MS;
     }
 
     /**
@@ -981,7 +981,7 @@ public class Room implements HostApi.Target {
         int seq;
         /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
         final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
-        long lastChatAt;
+        long nextChatAt = Long.MIN_VALUE;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
         long nextClickAt = Long.MIN_VALUE;

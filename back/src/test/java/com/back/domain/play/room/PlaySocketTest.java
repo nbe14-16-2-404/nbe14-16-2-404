@@ -1233,6 +1233,32 @@ class PlaySocketTest {
         for (Client client : List.of(a, b)) assertThat(client.nextText()).isEqualTo("클릭 1");
     }
 
+    @Test
+    @DisplayName("느린 스크립트가 도는 동안 밀린 채팅은 이어서 실행하지 않고, 끝나고 0.3초가 지난 채팅은 받는다")
+    void chatWhileScriptIsSlow() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                const button = workspace.create({ name: '버튼', position: [5, 2, 0], size: [2, 2, 2] });
+                players.onChat(() => {
+                  count++;
+                  const end = Date.now() + 500;
+                  while (Date.now() < end) long.indexOf('b');
+                });
+                button.onClicked((player) => player.message('채팅 ' + count));
+                """);
+        Client a = join(id, "하준");
+        String button = a.next("init").path("clickable").get(0).asString();
+
+        for (int i = 0; i < 3; i++) a.send(Map.of("t", "chat", "text", "도배"));
+        a.send(Map.of("t", "click", "id", button)); // 채팅을 모두 처리한 뒤에 실행된다
+        assertThat(a.nextText()).isEqualTo("채팅 1");
+
+        a.chat("다시");
+        a.send(Map.of("t", "click", "id", button));
+        assertThat(a.nextText()).isEqualTo("채팅 2");
+    }
+
     long publishScript(String script) {
         Place place = Place.template("3d");
         place.script = script;
