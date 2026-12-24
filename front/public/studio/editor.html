@@ -411,6 +411,7 @@ player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
 players.onChat((player, text) => { })
 players.onKey('E', (player) => { })  // 키를 누르면. 영문자나 숫자 하나, W A S D 제외
 players.onKey('E', (player) => { }, '문 열기')  // 플레이 화면에 "E 문 열기"로 알려 줌
+players.setKeyLabel('E', '문 닫기')  // 설명만 바꾸기. ''이면 지우기
 part.text = '전광판\n두 번째 줄'
 
 const res = await http.fetch('https://...', { query, headers, body })

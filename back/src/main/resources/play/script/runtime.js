@@ -321,6 +321,10 @@
     toString() { return 'Player(' + this.name + ')'; }
   }
 
+  const checkKeyLabel = (label) => {
+    if (typeof label !== 'string') throw new TypeError("키 설명은 문자열이어야 합니다. 예: '문 열기'");
+  };
+
   const players = Object.freeze({
     onJoin(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); joinHandlers.push(fn); },
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
@@ -333,14 +337,21 @@
       if (typeof key !== 'string' || !/^[a-zA-Z0-9]$/.test(key)) throw new TypeError("onKey 의 키는 영문자나 숫자 한 글자여야 합니다. 예: 'E', '1'");
       if (/[wasd]/i.test(key)) throw new TypeError('W, A, S, D 는 이동에 쓰는 키라 onKey 로 받을 수 없습니다');
       if (typeof fn !== 'function') throw new TypeError('onKey 에는 함수를 넘겨야 합니다');
-      if (label !== undefined && typeof label !== 'string') throw new TypeError("onKey 의 설명은 문자열이어야 합니다. 예: '문 열기'");
+      if (label !== undefined) checkKeyLabel(label);
       const name = key.toUpperCase();
       if (!keyHandlers.has(name)) {
         keyHandlers.set(name, []);
         host.listenKey(name);
       }
       keyHandlers.get(name).push(fn);
-      if (label) host.setKeyLabel(name, label);
+      if (label !== undefined) host.setKeyLabel(name, label);
+    },
+    /** 받고 있는 키의 설명만 바꾼다. onKey 를 다시 부르면 함수가 하나 더 쌓여 한 번 눌러도 두 번 실행된다. 빈 글자면 설명을 지운다 */
+    setKeyLabel(key, label) {
+      const name = typeof key === 'string' ? key.toUpperCase() : '';
+      if (!keyHandlers.has(name)) throw new TypeError('setKeyLabel 의 키는 먼저 onKey 로 받아야 합니다');
+      checkKeyLabel(label);
+      host.setKeyLabel(name, label);
     },
     /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
     onPurchase(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); purchaseHandlers.push(fn); },

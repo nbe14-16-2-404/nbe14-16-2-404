@@ -25,7 +25,7 @@ export type HudState = {
   rows: StatRow[];
   /** 스크립트가 player.screenText로 정한 글자. 없으면 빈 문자열 */
   screenText: string;
-  /** 스크립트가 players.onKey에 설명을 적은 키 */
+  /** 스크립트가 설명을 적은 키 (players.onKey, players.setKeyLabel) */
   keyLabels: KeyLabel[];
   chat: { key: number; name: string; text: string }[];
   toasts: { key: number; text: string }[];

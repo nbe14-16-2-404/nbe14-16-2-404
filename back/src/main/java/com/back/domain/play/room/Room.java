@@ -746,7 +746,8 @@ public class Room implements HostApi.Target {
         // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
         String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
         String shown = clip(line, MAX_KEY_LABEL_CHARS).strip();
-        if (!shown.isEmpty() && !shown.equals(keyLabels.put(key, shown))) keyLabelsDirty = true;
+        String before = shown.isEmpty() ? keyLabels.remove(key) : keyLabels.put(key, shown);
+        if (!shown.equals(before == null ? "" : before)) keyLabelsDirty = true;
     }
 
     /** 키를 등록한 순서대로 모두 담는다. {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다 */
