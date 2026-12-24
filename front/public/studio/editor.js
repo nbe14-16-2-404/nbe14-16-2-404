@@ -556,6 +556,12 @@ form.addEventListener("change", (e) => {
   showProps(); // 고친 칸은 이제 모든 블록이 같은 값이다. "여러 값" 표시를 지운다
 });
 form.addEventListener("submit", (e) => e.preventDefault());
+// "여러 값"인 숫자 칸에서 화살표를 누르면 브라우저가 빈칸을 0으로 보고 모두 가장 작은 값으로 바꾼다
+form.addEventListener("keydown", (e) => {
+  const isArrow = e.key === "ArrowUp" || e.key === "ArrowDown";
+  if (isArrow && e.target.matches("input[type=number]:placeholder-shown"))
+    e.preventDefault();
+});
 
 // ---------------------------------------------------------------- 툴바
 function addPart(kind) {

@@ -594,3 +594,8 @@ textarea#script {
   display: flex;
   gap: 8px;
 }
+
+/* "여러 값"인 숫자 칸은 화살표 버튼도 숨긴다. 이유는 editor.js 의 form keydown */
+#props input[type="number"]:placeholder-shown {
+  appearance: textfield;
+}
