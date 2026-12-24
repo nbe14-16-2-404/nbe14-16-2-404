@@ -95,7 +95,7 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
                 gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
-                place.dimension, writePlaceJson(place), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules)));
         return gameApp;
     }
@@ -172,7 +172,7 @@ public class GameAppService {
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
         checkNotSavedElsewhere(draft, baseSavedAt);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
-                place.dimension, writePlaceJson(place), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules));
         gameApp.draftSaved(draft);
 
@@ -308,26 +308,10 @@ public class GameAppService {
         place.dimension = version.getDimension();
         place.script = version.getScript();
         place.modules = readModules(version);
-        String placeJson = version.getPlaceJson();
-        if (placeJson.startsWith("{")) {
-            PlaceWithSky saved = objectMapper.readValue(placeJson, PlaceWithSky.class);
-            place.skyColor = saved.skyColor();
-            place.parts = saved.parts();
-        } else {
-            place.parts = objectMapper.readValue(placeJson, new TypeReference<ArrayList<Part>>() {
-            });
-        }
+        if (version.getSkyColor() != null) place.skyColor = version.getSkyColor();
+        place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
+        });
         return place;
-    }
-
-    /** 배경색을 바꾼 맵이 placeJson에 저장되는 모양 */
-    private record PlaceWithSky(String skyColor, ArrayList<Part> parts) {
-    }
-
-    /** 배경색이 기본색이면 배경색이 생기기 전처럼 블록 목록만 저장한다. 그래야 옛 버전의 서버도 읽을 수 있다. */
-    private String writePlaceJson(Place place) {
-        if (Place.DEFAULT_SKY_COLOR.equals(place.skyColor)) return objectMapper.writeValueAsString(place.parts);
-        return objectMapper.writeValueAsString(new PlaceWithSky(place.skyColor, new ArrayList<>(place.parts)));
     }
 
     private List<ScriptModule> readModules(GameVersion version) {

@@ -30,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -354,7 +355,7 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @DisplayName("배경색: 초안과 발행한 버전에 남는다. 색이 없거나 색이 아닌 값이면 하늘색이고, 그때는 예전처럼 블록 목록만 저장한다")
+    @DisplayName("배경색: 초안과 발행한 버전에 남는다. 색이 없거나 색이 아닌 값이거나 배경색이 생기기 전에 저장한 게임이면 하늘색이다")
     @WithUserDetails("user1")
     void skyColor() throws Exception {
         saveSky("\"skyColor\": \"#101030\",").andExpect(jsonPath("$.data.place.skyColor").value("#101030"));
@@ -362,10 +363,10 @@ class ApiV1GameAppControllerTest {
 
         for (String skyJson : List.of("", "\"skyColor\": null,", "\"skyColor\": \"red\",", "\"skyColor\": \"#10103\",", "\"skyColor\": 5,")) {
             saveSky(skyJson).andExpect(jsonPath("$.data.place.skyColor").value("#bfe3ff"));
-            assertThat(gameVersionRepository.findByGameAppIdAndVersion(gameId, GameVersion.DRAFT).get().getPlaceJson())
-                    .startsWith("[");
         }
 
+        ReflectionTestUtils.setField(gameVersionRepository.findByGameAppIdAndVersion(gameId, GameVersion.DRAFT).get(),
+                "skyColor", null);
         mvc.perform(get(URL + "/" + gameId + "/draft"))
                 .andExpect(jsonPath("$.data.place.skyColor").value("#bfe3ff"))
                 .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"));
