@@ -207,7 +207,7 @@ class ApiV1GameAppControllerTest {
                 .andExpect(jsonPath("$.data.place.script").value(original.place().script))
                 .andExpect(jsonPath("$.data.place.parts.length()").value(original.place().parts.size()))
                 // 끝말잇기는 사전을 korean API로 확인해서 허용 도메인이 없다
-                .andExpect(jsonPath("$.data.allowedHosts.length()").value(original.allowedHosts().size()))
+                .andExpect(jsonPath("$.data.allowedHosts.length()").value(0))
                 .andExpect(jsonPath("$.data.scriptError").doesNotExist());
 
         save("print(1);").andExpect(status().isOk());

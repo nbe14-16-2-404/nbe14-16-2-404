@@ -648,6 +648,25 @@ class ServerScriptTest {
     }
 
     @Test
+    void 끝말잇기_샘플_봇은_쓴_단어가_여러_번_나와도_남은_단어를_찾아_낸다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            chat(s, "u1", "!시작");
+            chat(s, "u1", "사과");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+
+            fireTimers(s, r, 1500);
+            // 쓴 단어가 아홉 번 나와도 포기하지 않고, 열 번째에 나온 새 단어를 낸다
+            for (int id = 2; id <= 10; id++) s.dispatch("randomNoun", "{\"id\":" + id + ",\"word\":\"사과\"}");
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 11 과 100");
+            s.dispatch("randomNoun", "{\"id\":11,\"word\":\"과자\"}");
+            assertThat(r.calls).contains("broadcast 🤖 봇: 과자").noneMatch(c -> c.contains("탈락"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
     void 끝말잇기_샘플_봇은_사전이_안_되면_다시_고르고_이을_단어가_없으면_진다() {
         Recorder r = new Recorder();
         try (ServerScript s = sample("word-chain", r)) {

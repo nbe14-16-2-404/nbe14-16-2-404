@@ -211,27 +211,43 @@ public class PlayVocabularyService {
 
     private RandomNoun tryRandomNoun(long gameId, char firstChar, int maxLength) {
         try {
-            // DB에 고를 단어가 넉넉하면 사전 자리와 하루 한도를 쓰지 않는다. 봇은 차례마다 부르므로 매번 세면 한도가 금방 바닥난다
-            List<String> names = fitting(withDb(() -> wordService.findSavedNounNamesStartingWith(firstChar)), maxLength);
-            if (names.size() < ENOUGH_SAVED_NOUNS) {
-                if (!acquireDictionary()) return RandomNoun.failed(DICTIONARY_BUSY);
+            List<String> saved = withDb(() -> wordService.findSavedNounNamesStartingWith(firstChar));
+            List<String> names = fitting(saved, maxLength);
+            // 넉넉한지는 maxLength로 거르기 전 개수로 본다. 사전 조회도 그 글자를 이미 받아 DB에 넣었으면 사전을 부르지 않으므로,
+            // 거른 뒤 개수로 보면 좁은 조건에서 사전도 부르지 않으면서 사전 자리와 하루 한도만 쓴다.
+            // 봇은 차례마다 부르므로 매번 한도를 세면 모든 게임이 함께 쓰는 하루 한도가 금방 바닥난다.
+            if (saved.size() >= ENOUGH_SAVED_NOUNS) return pick(names);
+
+            String failure = null;
+            if (!acquireDictionary()) {
+                failure = DICTIONARY_BUSY;
+            } else {
                 try {
-                    if (!budget.tryCall()) return RandomNoun.failed("오늘은 사전에서 단어를 더 고를 수 없습니다");
-                    names = fitting(wordService.findNounsStartingWith(firstChar).stream().map(DictionaryEntry::name).toList(), maxLength);
+                    if (!budget.tryCall()) failure = "오늘은 사전에서 단어를 더 고를 수 없습니다";
+                    else names = fitting(wordService.findNounsStartingWith(firstChar).stream().map(DictionaryEntry::name).toList(), maxLength);
+                } catch (ServiceException e) {
+                    // 사전 장애(503-1). 고를 단어가 없는 것(null)과 구분한다
+                    failure = e.getRsData().msg();
+                } catch (RuntimeException e) {
+                    log.warn("게임 {}의 사전 단어 고르기 실패", gameId, e);
+                    failure = CHECK_FAILED;
                 } finally {
                     dictionary.release();
                 }
             }
-            if (names.isEmpty()) return RandomNoun.of(null);
-            // 항상 첫 후보를 내면 매번 같은 판이 된다
-            return RandomNoun.of(names.get(ThreadLocalRandom.current().nextInt(names.size())));
-        } catch (ServiceException e) {
-            // 사전 장애(503-1). 고를 단어가 없는 것(null)과 구분한다
-            return RandomNoun.failed(e.getRsData().msg());
+            // 사전에서 받지 못해도 DB에 고를 단어가 있으면 그 안에서 고른다. 끝말잇기 봇이 이을 단어가 있는데 시간 초과로 지지 않게 한다
+            if (failure != null && names.isEmpty()) return RandomNoun.failed(failure);
+            return pick(names);
         } catch (RuntimeException e) {
             log.warn("게임 {}의 사전 단어 고르기 실패", gameId, e);
             return RandomNoun.failed(CHECK_FAILED);
         }
+    }
+
+    /** 항상 첫 후보를 내면 매번 같은 판이 되므로 무작위로 고른다. 없으면 null */
+    private static RandomNoun pick(List<String> names) {
+        if (names.isEmpty()) return RandomNoun.of(null);
+        return RandomNoun.of(names.get(ThreadLocalRandom.current().nextInt(names.size())));
     }
 
     private static List<String> fitting(List<String> names, int maxLength) {

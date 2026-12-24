@@ -15,7 +15,7 @@
 //  - datastore           : 누적 승수 저장
 
 const TURN_SEC = 20; // v1 끝말잇기와 같다
-const BOT_PICK_TRIES = 5; // 이미 쓴 단어가 나오면 다시 고르는 횟수
+const BOT_PICK_TRIES = 10; // 이미 쓴 단어가 나오면 다시 고르는 횟수. 후보의 70%를 썼어도 열 번 모두 겹칠 확률은 약 3%
 
 const board = workspace.find('Board');
 const pads = workspace.findAll('Pad');
