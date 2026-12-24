@@ -552,6 +552,22 @@ class ServerScriptTest {
     }
 
     @Test
+    void 블록_모양은_정해진_값만_받는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const part = workspace.find('Lava');
+                part.shape = 'Ball';
+                for (const bad of ['ball', null, 'constructor'])
+                  try { part.shape = bad; } catch (e) { print(e.message); }
+                print(part.shape);
+                """, List.of(), PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        String error = "log info shape 는 'Block', 'Ball', 'Cylinder' 중 하나여야 합니다";
+        assertThat(r.calls).containsExactly("setPart a shape \"Ball\"", error, error, error, "log info Ball");
+    }
+
+    @Test
     void korean_두음법칙은_v1과_같다() {
         assertThat(eval("korean.allowedFirstChars('력')")).isEqualTo("[\"력\",\"역\"]");
         assertThat(eval("korean.allowedFirstChars('사과')")).isEqualTo("[\"과\"]");

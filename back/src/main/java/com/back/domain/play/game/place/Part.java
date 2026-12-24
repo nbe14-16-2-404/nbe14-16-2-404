@@ -1,6 +1,7 @@
 package com.back.domain.play.game.place;
 
 import java.util.Arrays;
+import java.util.Set;
 
 /**
  * 맵을 이루는 블록 하나. 로블록스의 Part 에 해당한다.
@@ -16,9 +17,15 @@ public class Part {
     public static final String KIND_PART = "Part";
     public static final String KIND_SPAWN = "Spawn";
 
+    /** Block: 상자, Ball: 공, Cylinder: 세워 둔 원기둥 */
+    public static final String SHAPE_BLOCK = "Block";
+    private static final Set<String> SHAPES = Set.of(SHAPE_BLOCK, "Ball", "Cylinder");
+
     public String id;
     public String name = "Part";
     public String kind = KIND_PART;
+    /** 보이는 모양. 충돌과 닿음은 모양과 상관없이 size 크기의 상자로 판정한다 */
+    public String shape = SHAPE_BLOCK;
     public double[] position = {0, 0, 0};
     public double[] size = {4, 1, 4};
     public String color = "#a3a3a3";
@@ -34,6 +41,7 @@ public class Part {
         p.id = id;
         p.name = name;
         p.kind = kind;
+        p.shape = shape;
         p.position = position.clone();
         p.size = size.clone();
         p.color = color;
@@ -48,6 +56,7 @@ public class Part {
         if (name == null || name.isBlank()) name = "Part";
         if (name.length() > 50) name = name.substring(0, 50);
         if (!KIND_SPAWN.equals(kind)) kind = KIND_PART;
+        if (shape == null || !SHAPES.contains(shape)) shape = SHAPE_BLOCK;
         position = vec(position, -5000, 5000, 0);
         size = vec(size, 0.1, 2000, 1);
         if (color == null || !color.matches("#[0-9a-fA-F]{6}")) color = "#a3a3a3";

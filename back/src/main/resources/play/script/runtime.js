@@ -132,6 +132,7 @@
   const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && isFinite(x));
   const SETTERS = {
     name: (v) => { if (typeof v !== 'string' || !v) throw new TypeError('name 은 빈 문자열이 아닌 문자열이어야 합니다'); return v.slice(0, 50); },
+    shape: (v) => { if (!['Block', 'Ball', 'Cylinder'].includes(v)) throw new TypeError("shape 는 'Block', 'Ball', 'Cylinder' 중 하나여야 합니다"); return v; },
     position: (v) => { if (!isVec(v)) throw new TypeError('position 은 [x, y, z] 숫자 배열이어야 합니다'); return v.slice(); },
     size: (v) => { if (!isVec(v) || v.some((x) => x < 0.1)) throw new TypeError('size 는 0.1 이상인 [x, y, z] 숫자 배열이어야 합니다'); return v.slice(); },
     color: (v) => { if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new TypeError("color 는 '#rrggbb' 형식이어야 합니다"); return v; },

@@ -404,6 +404,8 @@ function showProps() {
   form.name.value = name ?? "";
   form.name.placeholder = name === null ? MIXED : "";
   form.kind.value = sharedValue(parts, (p) => p.kind || "Part") ?? ""; // 없는 값을 넣으면 빈칸이 된다
+  const shape = sharedValue(parts, (p) => p.shape || "Block");
+  form.shape.value = shape ?? "";
   const color = sharedValue(parts, (p) => p.color);
   form.color.value = color ?? MIXED_COLOR;
   $("props-color-mixed").hidden = color !== null;
@@ -415,7 +417,12 @@ function showProps() {
   form.canCollide.indeterminate = canCollide === null;
   const text = sharedValue(parts, (p) => p.text || "");
   form.text.value = text ?? "";
-  form.text.placeholder = text === null ? MIXED : TEXT_PLACEHOLDER;
+  form.text.disabled = shape === "Ball" || shape === "Cylinder"; // 글자는 상자에만 보인다
+  form.text.placeholder = form.text.disabled
+    ? "상자 모양에만 보입니다"
+    : text === null
+      ? MIXED
+      : TEXT_PLACEHOLDER;
 }
 
 function fillPlacement(p) {

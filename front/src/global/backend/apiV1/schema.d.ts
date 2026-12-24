@@ -1164,6 +1164,7 @@ export interface components {
             id: string;
             name: string;
             kind: string;
+            shape: string;
             position: number[];
             size: number[];
             color: string;

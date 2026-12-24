@@ -14,12 +14,13 @@ const isVector = (v) =>
 
 /** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매긴다 */
 function cleanPart(part) {
-  const { name, kind, position, size, color, transparency, canCollide, text } =
-    part;
+  const { name, kind, shape, position, size, color } = part;
+  const { transparency, canCollide, text } = part;
   return {
     name:
       (typeof name === "string" && name.trim() && name.slice(0, 50)) || "Part",
     kind: kind === "Spawn" ? "Spawn" : "Part",
+    shape: ["Ball", "Cylinder"].includes(shape) ? shape : "Block",
     position: position.map((v) => clamp(v, -MAX_POSITION, MAX_POSITION)),
     size: size.map((v) => clamp(v, 0.1, 2000)),
     color:
