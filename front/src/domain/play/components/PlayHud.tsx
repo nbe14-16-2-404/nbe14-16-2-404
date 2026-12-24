@@ -5,7 +5,7 @@ import { editorUrl } from "@/domain/studio/api";
 // 에디터(정적 파일)와 같은 규칙으로 오류 위치를 읽는다.
 import { parseErrorLocation } from "../../../../public/studio/error-location.js";
 import type { HudState } from "../hudState";
-import type { StatRow } from "../messages";
+import type { KeyLabel, StatRow } from "../messages";
 
 const TOAST_MS = 4000;
 
@@ -37,6 +37,25 @@ export function Leaderboard({ rows, myId }: { rows: StatRow[]; myId: string }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// 스크립트가 받는 키의 설명. 많이 등록해도 채팅을 밀어 올리지 않게 다섯 줄까지만 보인다.
+export function KeyLabels({ labels }: { labels: KeyLabel[] }) {
+  return (
+    <ul
+      aria-label="게임 키"
+      className="flex max-h-31 w-fit max-w-full flex-wrap gap-x-3 gap-y-1 overflow-hidden rounded bg-black/50 px-3 py-1 text-xs"
+    >
+      {labels.map(({ key, label }) => (
+        <li key={key} className="flex h-5 max-w-full items-center gap-1">
+          <kbd className="flex size-5 shrink-0 items-center justify-center rounded border border-white/60 font-sans font-bold">
+            {key}
+          </kbd>
+          <span className="truncate">{label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

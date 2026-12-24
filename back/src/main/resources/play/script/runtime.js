@@ -328,17 +328,19 @@
     onRespawn(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); respawnHandlers.push(fn); },
     /** 플레이어가 채팅을 치면 (player, text) */
     onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
-    /** 플레이어가 키를 누르면 (player). 누르고 있어도 한 번만 실행된다 */
-    onKey(key, fn) {
+    /** 플레이어가 키를 누르면 (player). 누르고 있어도 한 번만 실행된다. label 을 적으면 플레이 화면에 "E 문 열기"처럼 보인다 */
+    onKey(key, fn, label) {
       if (typeof key !== 'string' || !/^[a-zA-Z0-9]$/.test(key)) throw new TypeError("onKey 의 키는 영문자나 숫자 한 글자여야 합니다. 예: 'E', '1'");
       if (/[wasd]/i.test(key)) throw new TypeError('W, A, S, D 는 이동에 쓰는 키라 onKey 로 받을 수 없습니다');
       if (typeof fn !== 'function') throw new TypeError('onKey 에는 함수를 넘겨야 합니다');
+      if (label !== undefined && typeof label !== 'string') throw new TypeError("onKey 의 설명은 문자열이어야 합니다. 예: '문 열기'");
       const name = key.toUpperCase();
       if (!keyHandlers.has(name)) {
         keyHandlers.set(name, []);
         host.listenKey(name);
       }
       keyHandlers.get(name).push(fn);
+      if (label) host.setKeyLabel(name, label);
     },
     /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
     onPurchase(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); purchaseHandlers.push(fn); },

@@ -38,6 +38,7 @@ class ServerScriptTest {
         public void destroyPart(String id) { calls.add("destroy " + id); }
         public void setClickable(String id) { calls.add("clickable " + id); }
         public void listenKey(String key) { calls.add("listenKey " + key); }
+        public void setKeyLabel(String key, String label) { calls.add("keyLabel " + key + " " + label); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
         public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }

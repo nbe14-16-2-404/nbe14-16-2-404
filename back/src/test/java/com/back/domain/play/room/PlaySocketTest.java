@@ -1505,6 +1505,45 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("키 설명: 적은 키만 등록한 순서대로 알리고, 플레이하는 중에 바뀌면 tick 과 나중에 들어온 사람의 init 에 담는다")
+    void keyLabels() throws Exception {
+        long id = publishScript("""
+                const noop = () => {};
+                players.onKey('E', noop, '  문\\n\\t  열기 ');
+                players.onKey('E', noop);
+                players.onKey('F', noop);
+                players.onKey('G', noop, ' \\n ');
+                players.onKey('1', noop, '가'.repeat(19) + '🍎');
+                let error = '';
+                try { players.onKey('H', noop, 1); } catch (e) { error = e.name; }
+                players.onChat((player) => {
+                  players.onKey('F', noop, '줍기');
+                  players.onKey('E', noop, '문 닫기');
+                  player.message(error);
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        assertThat(keyLabels(init)).containsExactly("E 문 열기", "1 " + "가".repeat(19));
+        assertThat(init.path("keys")).extracting(JsonNode::asString).containsExactly("E", "F", "G", "1");
+
+        a.send(Map.of("t", "chat", "text", "바꾸기"));
+        assertThat(a.nextText()).isEqualTo("TypeError");
+        List<String> changed = List.of("E 문 닫기", "F 줍기", "1 " + "가".repeat(19));
+        // 바뀐 것은 다음 틱에 한 번만 온다
+        assertThat(keyLabels(a.next("tick"))).isEqualTo(changed);
+        assertThat(a.next("tick").has("keyLabels")).isFalse();
+
+        assertThat(keyLabels(join(id, "서연").next("init"))).isEqualTo(changed);
+    }
+
+    private static List<String> keyLabels(JsonNode message) {
+        List<String> labels = new ArrayList<>();
+        for (JsonNode k : message.path("keyLabels")) labels.add(k.path("key").asString() + " " + k.path("label").asString());
+        return labels;
+    }
+
+    @Test
     @DisplayName("느린 스크립트가 도는 동안 밀린 클릭과 키는 번갈아 보내도 이어서 실행하지 않는다")
     void keyAndClickWhileScriptIsSlow() throws Exception {
         long id = publishScript("""

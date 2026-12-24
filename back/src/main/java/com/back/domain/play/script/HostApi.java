@@ -30,6 +30,9 @@ public final class HostApi {
         /** 스크립트가 이 키(대문자나 숫자 한 글자)를 받기 시작했다. 누르면 "key" 이벤트({playerId, key})를 보낸다 */
         void listenKey(String key);
 
+        /** 받는 키가 무엇을 하는지 플레이 화면에 보여 줄 설명을 정한다. 빈칸뿐이면 앞의 설명을 그대로 둔다 */
+        void setKeyLabel(String key, String label);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
@@ -125,6 +128,11 @@ public final class HostApi {
     @HostAccess.Export
     public void listenKey(String key) {
         target.listenKey(key);
+    }
+
+    @HostAccess.Export
+    public void setKeyLabel(String key, String label) {
+        target.setKeyLabel(key, label);
     }
 
     @HostAccess.Export
