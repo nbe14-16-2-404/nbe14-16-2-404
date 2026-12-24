@@ -246,6 +246,19 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("맵의 배경색을 들어올 때 알려 준다. 고르지 않은 맵은 하늘색이다")
+    void skyColor() throws Exception {
+        assertThat(join(gameId, "하준").next("init").path("skyColor").asString()).isEqualTo("#bfe3ff");
+
+        Place place = Place.template("3d");
+        place.skyColor = "#101030";
+        long id = gameAppService.create(owner, "밤", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        assertThat(join(id, "하준").next("init").path("skyColor").asString()).isEqualTo("#101030");
+    }
+
+    @Test
     @DisplayName("발행 전 게임이나 없는 게임에 접속하면 연결이 닫힌다")
     void t5() throws Exception {
         long draftOnly = createGame(false);

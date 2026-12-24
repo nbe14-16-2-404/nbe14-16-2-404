@@ -23,7 +23,7 @@ import {
 import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
-import { SceneView, UNIT_EDGES } from "./engine.js";
+import { DEFAULT_SKY_COLOR, SceneView, UNIT_EDGES } from "./engine.js";
 import { focus2d, focus3d } from "./focus-view.js";
 import { MapHistory } from "./history.js";
 import {
@@ -60,6 +60,7 @@ const $ = (id) => document.getElementById(id);
 
 let view, orbit, gizmo, grid;
 let dimension = "3d";
+let skyColor;
 let selected = new Set(); // 고른 블록의 id
 const pivot = new THREE.Object3D(); // 여러 개를 골랐을 때 이동 손잡이를 붙이는, 보이지 않는 점
 let drag = null; // 손잡이를 끌기 시작한 때의 자리와 크기, 그동안 블록들을 옮긴 거리
@@ -108,9 +109,10 @@ mountCodeEditor($("script")); // 기다리지 않는다. 늦게 떠도 맵은 �
 $("dimension").value = dimension;
 document.title = game.title + " - 에디터";
 
-view = new SceneView($("viewport"), { dimension, background: "#cfd8e3" });
+view = new SceneView($("viewport"), { dimension });
+showSky(place.skyColor);
 for (const p of place.parts) upsert(p);
-let mapHistory = new MapHistory(dimension, view.parts.values());
+let mapHistory = new MapHistory(dimension, view.parts.values(), skyColor);
 setupControls();
 renderTree();
 setStatus(
@@ -134,6 +136,12 @@ function showInfo({ game, allowedHosts }) {
   $("title").value = game.title;
   $("description").value = game.description || "";
   $("hosts").value = allowedHosts.join("\n");
+}
+
+/** 백엔드가 아직 옛 버전이거나 예전에 보관한 편집이면 배경색이 없다 */
+function showSky(color = DEFAULT_SKY_COLOR) {
+  skyColor = $("sky-color").value = color;
+  view.scene.background.set(color);
 }
 
 /** 발행한 뒤에만 쓰는 칸들 */
@@ -168,13 +176,14 @@ function replaceContent(data) {
   select([]);
   view.clearParts();
   for (const part of data.place.parts) upsert(part);
+  showSky(data.place.skyColor);
   if (data.place.dimension !== dimension) {
     dimension = $("dimension").value = data.place.dimension;
     view.setDimension(dimension);
     setupControls();
   }
   // 되돌리기로 맵만 옛 모습이 되어 스크립트와 어긋나지 않게 기록을 새로 시작한다
-  mapHistory = new MapHistory(dimension, view.parts.values());
+  mapHistory = new MapHistory(dimension, view.parts.values(), skyColor);
   updateHistoryButtons();
   renderTree();
   showScriptError(data.scriptError);
@@ -576,6 +585,14 @@ function arrange(axis, how) {
 for (const button of alignButtons)
   button.onclick = () => arrange(Number(button.dataset.axis), button.value);
 
+// 블록의 색 칸처럼 고르는 동안 바로 보여 주고, 다 골랐을 때 한 번만 기록한다
+$("sky-color").addEventListener("input", (e) => {
+  showSky(e.target.value);
+  markDirty();
+  $("undo").disabled = false;
+});
+$("sky-color").addEventListener("change", () => recordEdit());
+
 // ---------------------------------------------------------------- 툴바
 function addPart(kind) {
   const t = orbit.target;
@@ -733,7 +750,7 @@ function remove() {
 
 // ---------------------------------------------------------------- 되돌리기 / 다시 실행 (맵만. 스크립트는 코드 편집기가 따로 한다)
 function recordEdit(mergeKey = null) {
-  mapHistory.record(dimension, view.parts.values(), mergeKey);
+  mapHistory.record(dimension, view.parts.values(), mergeKey, skyColor);
   updateHistoryButtons();
 }
 
@@ -767,6 +784,7 @@ function restore(step) {
   const parts = step.ids.map((id) => view.parts.get(id));
   view.parts.clear();
   for (const part of parts) view.parts.set(part.id, part);
+  showSky(step.skyColor);
   selected = new Set([...selected].filter((id) => view.parts.has(id)));
   const isDimensionChanged = step.dimension !== dimension;
   if (isDimensionChanged) {
@@ -1003,6 +1021,7 @@ function readContent() {
     description: $("description").value,
     place: {
       dimension,
+      skyColor,
       parts: [...view.parts.values()],
       ...getScripts(),
     },

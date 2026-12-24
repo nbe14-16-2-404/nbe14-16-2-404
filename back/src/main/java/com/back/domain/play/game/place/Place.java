@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 맵 하나 = 차원(2D/3D) + 블록 목록 + 서버 스크립트. 로블록스의 Place 파일에 해당한다.
+ * 맵 하나 = 차원(2D/3D) + 배경색 + 블록 목록 + 서버 스크립트. 로블록스의 Place 파일에 해당한다.
  * 에디터와 주고받는 JSON 모양은 데모와 같다. (에디터 화면을 옮길 때 그대로 쓰려고)
  */
 public class Place {
@@ -15,9 +15,13 @@ public class Place {
     /** server.js 와 모듈을 모두 합친 글자 수 */
     public static final int MAX_SCRIPT_CHARS = 100_000;
     public static final int MAX_MODULES = 50;
+    /** 배경색을 고르지 않은 맵의 하늘색. front/public/studio/engine.js 의 DEFAULT_SKY_COLOR 와 같아야 한다 */
+    public static final String DEFAULT_SKY_COLOR = "#bfe3ff";
 
     /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
     public String dimension = "3d";
+    /** 맵의 배경(하늘) 색 */
+    public String skyColor = DEFAULT_SKY_COLOR;
     public List<Part> parts = new ArrayList<>();
     /** 서버에서 GraalJS로 실행되는 스크립트(server.js) */
     public String script = "";
@@ -60,6 +64,7 @@ public class Place {
     /** 에디터에서 온 값을 안전한 범위로 맞춘다. */
     public void normalize() {
         if (!"2d".equals(dimension)) dimension = "3d";
+        if (skyColor == null || !skyColor.matches("#[0-9a-fA-F]{6}")) skyColor = DEFAULT_SKY_COLOR;
         if (script == null) script = "";
         modules = modules == null ? new ArrayList<>() : new ArrayList<>(modules);
         parts = parts == null ? new ArrayList<>() : new ArrayList<>(parts);

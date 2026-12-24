@@ -74,6 +74,17 @@ test("2D/3D 전환도 되돌린다", () => {
   assert.equal(history.undo().dimension, "3d");
 });
 
+test("배경색도 되돌리고, 색만 바뀌면 블록은 다시 그리지 않는다", () => {
+  history = new MapHistory("3d", [part("a")], "#bfe3ff");
+  history.record("3d", [part("a")], null, "#bfe3ff");
+  assert.equal(history.canUndo, false);
+  history.record("3d", [part("a")], null, "#101030");
+  const undone = history.undo();
+  assert.equal(undone.skyColor, "#bfe3ff");
+  assert.deepEqual(undone.changed, []);
+  assert.equal(history.redo().skyColor, "#101030");
+});
+
 test("같은 칸을 1초 안에 이어서 바꾸면 한 단계로 묶고, 앞의 기록은 남는다", () => {
   history.record("3d", [part("a", 1)]);
   for (let x = 2; x <= 300; x++) {

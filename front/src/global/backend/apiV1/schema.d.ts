@@ -1236,6 +1236,7 @@ export interface components {
         };
         Place: {
             dimension: string;
+            skyColor: string;
             parts: components["schemas"]["Part"][];
             script: string;
             modules: components["schemas"]["ScriptModule"][];

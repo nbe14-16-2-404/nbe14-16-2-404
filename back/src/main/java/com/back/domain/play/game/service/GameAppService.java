@@ -95,7 +95,7 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
                 gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules)));
         return gameApp;
     }
@@ -172,7 +172,7 @@ public class GameAppService {
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
         checkNotSavedElsewhere(draft, baseSavedAt);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules));
         gameApp.draftSaved(draft);
 
@@ -308,6 +308,7 @@ public class GameAppService {
         place.dimension = version.getDimension();
         place.script = version.getScript();
         place.modules = readModules(version);
+        if (version.getSkyColor() != null) place.skyColor = version.getSkyColor();
         place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
         });
         return place;
