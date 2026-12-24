@@ -163,6 +163,20 @@ declare const korean: {
   allowedFirstChars(last: string): string[];
   /** 초성만 뽑는다. 예: korean.chosung('사과') 는 'ㅅㄱ' */
   chosung(word: string): string;
+  /**
+   * 표준국어대사전에 있는 명사인지. 두 글자 이상의 한글이 아니면 false.
+   * 한도를 넘었거나 사전이 고장 나 확인하지 못하면 예외가 난다. 예: await korean.isNoun('사과') 는 true
+   */
+  isNoun(word: string): Promise<boolean>;
+  /**
+   * startsWith(한 글자)로 시작하는 사전 명사 하나를 무작위로 고른다. 고를 단어가 없으면 null.
+   * 두 글자 이상의 한글만 고르고, maxLength 를 주면 그보다 긴 단어는 고르지 않는다. 이미 쓴 단어가 나올 수 있다.
+   * 한도를 넘었거나 사전이 고장 나 고르지 못하면 예외가 난다. 예: await korean.randomNoun({ startsWith: '과' })
+   */
+  randomNoun(options: {
+    startsWith: string;
+    maxLength?: number;
+  }): Promise<string | null>;
 };
 
 /** 모듈(이름.js)이 return 한 값을 돌려준다. 모듈은 처음 부를 때 한 번만 실행된다. 예: const shop = require('shop') */

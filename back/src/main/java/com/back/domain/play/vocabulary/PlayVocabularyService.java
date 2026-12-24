@@ -4,6 +4,7 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.common.MinuteLimiter;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
+import com.back.domain.word.word.dto.DictionaryEntry;
 import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.service.WordService;
 import com.back.global.exception.ServiceException;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -21,13 +23,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * 스크립트의 player.saveToVocabulary를 v1 단어장에 저장하고, korean.isNoun으로 사전에 있는 명사인지 확인한다.
- * 둘 다 DB에 저장된 단어를 먼저 보고, 없을 때만 플랫폼 키로 사전 API를 부른다. 하루 한도(budget)도 함께 쓴다.
+ * 스크립트의 player.saveToVocabulary를 v1 단어장에 저장하고, korean.isNoun으로 사전에 있는 명사인지 확인하고,
+ * korean.randomNoun으로 조건에 맞는 명사를 하나 고른다.
+ * 모두 DB에 저장된 단어를 먼저 보고, 없을 때만 플랫폼 키로 사전 API를 부른다. 하루 한도(budget)도 함께 쓴다.
  * <p>
  * 저장은 게임마다 줄을 따로 세워 한 번에 하나씩 한다. 사전이 느려도 한 게임이 다른 게임의 저장을 막지 못하고, 부른 순서도 지켜진다.
  */
@@ -35,7 +39,9 @@ import java.util.function.Supplier;
 @Slf4j
 public class PlayVocabularyService {
     static final int MAX_SAVES_PER_MINUTE = 60;
+    /** korean 사전 조회(isNoun, randomNoun)를 합쳐 센다. 기획서 4-1의 "korean 사전 조회, 게임당 분당 60회" */
     static final int MAX_NOUN_CHECKS_PER_MINUTE = 60;
+    private static final String KOREAN_LIMIT = "사전 조회 한도 초과 (게임당 분당 " + MAX_NOUN_CHECKS_PER_MINUTE + "회)";
     /** 운영 DB 연결이 5개뿐이라, 저장이 몰려도 다른 API가 쓸 연결을 남긴다. 사전 응답을 기다리는 동안은 자리를 잡지 않는다. */
     private static final int DB_PERMITS = 2;
     /**
@@ -49,6 +55,9 @@ public class PlayVocabularyService {
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
     private static final String FAILED = "단어장에 저장하지 못했습니다";
     private static final String CHECK_FAILED = "사전을 확인하지 못했습니다";
+    /** DB에 이만큼 있으면 사전을 부르지 않고 그 안에서 고른다. 사전이 고장 났을 때 DB로만 답하는 기준(StdictDictionaryService.FALLBACK_CANDIDATES)과 같다 */
+    private static final int ENOUGH_SAVED_NOUNS = 10;
+    private static final String DICTIONARY_BUSY = "사전 확인이 밀려 있습니다. 잠시 후 다시 시도해 주세요.";
 
     private final MemberService memberService;
     private final WordService wordService;
@@ -144,7 +153,7 @@ public class PlayVocabularyService {
         }
         // 스크립트가 부른 횟수로 센다. DB에 있어 사전을 부르지 않은 확인도 센다
         if (!nounLimiter.tryAcquire(gameId)) {
-            done.accept(NounCheck.failed("사전 확인 한도 초과 (게임당 분당 " + MAX_NOUN_CHECKS_PER_MINUTE + "회)"));
+            done.accept(NounCheck.failed(KOREAN_LIMIT));
             return;
         }
         String name = word.strip();
@@ -173,6 +182,60 @@ public class PlayVocabularyService {
             log.warn("게임 {}의 사전 확인 실패", gameId, e);
             return NounCheck.failed(CHECK_FAILED);
         }
+    }
+
+    /**
+     * firstChar로 시작하는 명사 중 하나를 다른 스레드에서 무작위로 골라 done으로 넘긴다. 바로 거절할 때는 이 스레드에서 done을 부른다.
+     * done은 방 루프로 다시 넘겨야 한다. 예외는 던지지 않는다.
+     * <p>
+     * v1 봇(BotWordSelector)처럼 두 글자 이상의 한글만 고른다. 이미 쓴 단어인지는 스크립트가 거른다.
+     *
+     * @param maxLength 이 글자 수보다 긴 단어는 고르지 않는다
+     */
+    public void randomNoun(long gameId, char firstChar, int maxLength, Consumer<RandomNoun> done) {
+        if (closing) {
+            done.accept(RandomNoun.failed(CHECK_FAILED));
+            return;
+        }
+        if (!nounLimiter.tryAcquire(gameId)) {
+            done.accept(RandomNoun.failed(KOREAN_LIMIT));
+            return;
+        }
+        try {
+            executor.execute(() -> done.accept(tryRandomNoun(gameId, firstChar, maxLength)));
+        } catch (RejectedExecutionException e) {
+            // 서버를 내리는 중
+            done.accept(RandomNoun.failed(CHECK_FAILED));
+        }
+    }
+
+    private RandomNoun tryRandomNoun(long gameId, char firstChar, int maxLength) {
+        try {
+            // DB에 고를 단어가 넉넉하면 사전 자리와 하루 한도를 쓰지 않는다. 봇은 차례마다 부르므로 매번 세면 한도가 금방 바닥난다
+            List<String> names = fitting(withDb(() -> wordService.findSavedNounNamesStartingWith(firstChar)), maxLength);
+            if (names.size() < ENOUGH_SAVED_NOUNS) {
+                if (!acquireDictionary()) return RandomNoun.failed(DICTIONARY_BUSY);
+                try {
+                    if (!budget.tryCall()) return RandomNoun.failed("오늘은 사전에서 단어를 더 고를 수 없습니다");
+                    names = fitting(wordService.findNounsStartingWith(firstChar).stream().map(DictionaryEntry::name).toList(), maxLength);
+                } finally {
+                    dictionary.release();
+                }
+            }
+            if (names.isEmpty()) return RandomNoun.of(null);
+            // 항상 첫 후보를 내면 매번 같은 판이 된다
+            return RandomNoun.of(names.get(ThreadLocalRandom.current().nextInt(names.size())));
+        } catch (ServiceException e) {
+            // 사전 장애(503-1). 고를 단어가 없는 것(null)과 구분한다
+            return RandomNoun.failed(e.getRsData().msg());
+        } catch (RuntimeException e) {
+            log.warn("게임 {}의 사전 단어 고르기 실패", gameId, e);
+            return RandomNoun.failed(CHECK_FAILED);
+        }
+    }
+
+    private static List<String> fitting(List<String> names, int maxLength) {
+        return names.stream().filter(name -> name.length() <= maxLength).distinct().toList();
     }
 
     /**
@@ -210,7 +273,7 @@ public class PlayVocabularyService {
         if (saved != null) return new Lookup(saved, false);
 
         // 자리는 서버 전체가 함께 쓴다. 사전이 느릴 때 한 게임의 새 단어가 다른 게임을 오래 붙잡지 않게 기다리는 시간을 정한다
-        if (!acquireDictionary()) throw new ServiceException("503-1", "사전 확인이 밀려 있습니다. 잠시 후 다시 시도해 주세요.");
+        if (!acquireDictionary()) throw new ServiceException("503-1", DICTIONARY_BUSY);
         Word word;
         try {
             // 자리를 얻은 뒤에 센다. 기다리다 실패한 요청이 하루 한도를 쓰지 않게 한다
@@ -262,6 +325,22 @@ public class PlayVocabularyService {
 
         static NounCheck failed(String error) {
             return new NounCheck(false, error);
+        }
+    }
+
+    /**
+     * korean.randomNoun 결과.
+     *
+     * @param word  고른 단어. 조건에 맞는 단어가 없으면 null
+     * @param error 고르지 못했으면 그 이유(한도 초과, 사전 장애). 골랐거나 단어가 없으면 null
+     */
+    public record RandomNoun(String word, String error) {
+        static RandomNoun of(String word) {
+            return new RandomNoun(word, null);
+        }
+
+        static RandomNoun failed(String error) {
+            return new RandomNoun(null, error);
         }
     }
 

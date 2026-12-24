@@ -2403,6 +2403,19 @@ class PlaySocketTest {
         }
     }
 
+    @Test
+    @DisplayName("스크립트가 사전에서 그 글자로 시작하는 명사를 기다렸다 받는다. 고를 단어가 없으면 null")
+    void t59() throws Exception {
+        long id = publishScript("""
+                players.onJoin(async (p) => {
+                  const word = await korean.randomNoun({ startsWith: '과' });
+                  const none = await korean.randomNoun({ startsWith: '뷁' });
+                  p.message(word + ' / ' + none);
+                });
+                """);
+        assertThat(join(id, "하준").next("msg").path("text").asString()).isEqualTo("과자 / null");
+    }
+
     /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */
     void privateRoomGrace(long millis) {
         long before = roomManager.privateRoomEmptyGraceMs;

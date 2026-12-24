@@ -455,7 +455,7 @@
     if (v.length > MAX_WORD) throw new TypeError(what + ' 은(는) ' + MAX_WORD + '자까지입니다');
     return v;
   };
-  // 사전 확인은 다른 스레드에서 하고 결과는 나중에 'noun' 이벤트로 온다. (http.fetch 와 같은 방식)
+  // 사전 확인과 단어 고르기는 다른 스레드에서 하고 결과는 나중에 'noun', 'randomNoun' 이벤트로 온다. (http.fetch 와 같은 방식)
   const pendingNounChecks = new Map(); // id -> { resolve, reject }
   let nextNounCheck = 1;
   const korean = Object.freeze({
@@ -487,6 +487,33 @@
       return new Promise((resolve, reject) => {
         const id = nextNounCheck++;
         const err = host.checkNoun(id, clean);
+        if (err) { reject(new Error(err)); return; }
+        pendingNounChecks.set(id, { resolve, reject });
+      });
+    },
+    /**
+     * startsWith 로 시작하는 표준국어대사전 명사 하나를 무작위로 고른다. await 하면 단어를, 고를 단어가 없으면 null 을 받는다.
+     * v1 끝말잇기 봇처럼 두 글자 이상의 한글만 고르고, maxLength 를 주면 그보다 긴 단어는 고르지 않는다.
+     * 이미 쓴 단어가 나올 수 있으니 스크립트에서 거른다. 한도를 넘었거나 사전이 고장 나 고르지 못하면 예외를 던진다.
+     */
+    randomNoun(options) {
+      let first, max;
+      try {
+        if (options === null || typeof options !== 'object') throw new TypeError('randomNoun 에는 { startsWith, maxLength } 를 넘겨야 합니다');
+        const chars = [...checkWord(options.startsWith, 'startsWith')];
+        if (chars.length !== 1) throw new TypeError('startsWith 는 한 글자여야 합니다');
+        first = chars[0];
+        if (options.maxLength === undefined) max = MAX_WORD;
+        else if (Number.isInteger(options.maxLength) && options.maxLength >= 2 && options.maxLength <= MAX_WORD) max = options.maxLength;
+        else throw new TypeError('maxLength 는 2~' + MAX_WORD + ' 사이의 정수여야 합니다');
+      } catch (e) {
+        return Promise.reject(e);
+      }
+      // 한글 음절로 시작하는 명사만 고르므로, 다른 글자는 사전을 부르지 않고 바로 null
+      if (!/^[가-힣]$/.test(first)) return Promise.resolve(null);
+      return new Promise((resolve, reject) => {
+        const id = nextNounCheck++;
+        const err = host.randomNoun(id, first, max);
         if (err) { reject(new Error(err)); return; }
         pendingNounChecks.set(id, { resolve, reject });
       });
@@ -632,6 +659,14 @@
         pendingNounChecks.delete(e.id);
         if (e.error) c.reject(new Error(e.error));
         else c.resolve(e.noun === true);
+        break;
+      }
+      case 'randomNoun': {
+        const c = pendingNounChecks.get(e.id);
+        if (!c) break;
+        pendingNounChecks.delete(e.id);
+        if (e.error) c.reject(new Error(e.error));
+        else c.resolve(typeof e.word === 'string' ? e.word : null);
         break;
       }
       case 'vocabulary': {
