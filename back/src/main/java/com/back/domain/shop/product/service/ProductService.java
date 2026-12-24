@@ -37,6 +37,19 @@ public class ProductService {
     }
 
     /**
+     * 주인이 자기 게임에 등록한 상품을 먼저 등록한 순서로 본다.
+     *
+     * @throws java.util.NoSuchElementException 없는 게임이면 (404-1로 응답)
+     * @throws ServiceException                 게임 주인이 아니면 403-3
+     */
+    @Transactional(readOnly = true)
+    public List<Product> findMyGameProducts(Member actor, long gameAppId) {
+        gameAppRepository.findById(gameAppId).get().checkOwner(actor);
+
+        return productRepository.findByGameAppIdOrderById(gameAppId);
+    }
+
+    /**
      * 플랫폼 상품을 등록한다. 운영자만 부를 수 있게 컨트롤러 주소(/api/v1/adm/**)에서 막는다.
      *
      * @throws ServiceException 같은 코드의 플랫폼 상품이 있으면 409-6

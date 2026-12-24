@@ -298,7 +298,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 내 게임의 상품 목록 (에디터)
+         * @description 먼저 등록한 순서. 없는 게임이면 404-1, 주인이 아니면 403-3
+         */
+        get: operations["getProducts"];
         put?: never;
         /**
          * 게임 상품 등록
@@ -1266,13 +1270,6 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameTurnCreateResBody"];
         };
-        GamePublishReqBody: {
-            /**
-             * Format: date-time
-             * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
-             */
-            baseSavedAt: string | null;
-        };
         GameCreateReqBody: {
             title: string;
             description?: string;
@@ -1283,6 +1280,13 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameAppDto"];
+        };
+        GamePublishReqBody: {
+            /**
+             * Format: date-time
+             * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
+             */
+            baseSavedAt: string | null;
         };
         PrivateRoomDto: {
             roomId: string;
@@ -1562,6 +1566,19 @@ export interface components {
             msg: string;
             data: components["schemas"]["DraftDataDto"][];
         };
+        ProductDto: {
+            /** Format: int64 */
+            id: number;
+            code: string;
+            name: string;
+            /** Format: int64 */
+            price: number;
+        };
+        RsDataListProductDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["ProductDto"][];
+        };
         GameTemplateDto: {
             name: string;
             title: string;
@@ -1572,15 +1589,6 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameTemplateDto"][];
-        };
-        PageDtoGameAppDto: {
-            content: components["schemas"]["GameAppDto"][];
-            pageable: components["schemas"]["PageableDto"];
-        };
-        RsDataPageDtoGameAppDto: {
-            resultCode: string;
-            msg: string;
-            data: components["schemas"]["PageDtoGameAppDto"];
         };
         MyGameAppDto: {
             /** Format: int64 */
@@ -1688,6 +1696,15 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["DmMessagePageDto"];
+        };
+        PageDtoGameAppDto: {
+            content: components["schemas"]["GameAppDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoGameAppDto"];
         };
     };
     responses: never;
@@ -2281,6 +2298,37 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPrivateRoomDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameAppId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListProductDto"];
                 };
             };
             /** @description Bad Request */
