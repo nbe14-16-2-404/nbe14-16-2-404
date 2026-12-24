@@ -36,6 +36,11 @@ export class PartMotion {
   private readonly view: PartView;
   private readonly motions = new Map<string, Motion>();
   private readonly moving = new Set<string>();
+  /**
+   * 내 캐릭터를 누르고 있는 블록. 바닥과 천장 사이처럼 밀려날 자리가 없을 때다. 겹쳐 있는 동안에는 통과한다.
+   * 부딪히는 것으로 두면 걷는 순간 블록 끝으로 튀거나 블록 꼭대기로 올라간다.
+   */
+  readonly pressing = new Set<string>();
 
   constructor(view: PartView) {
     this.view = view;
@@ -127,7 +132,9 @@ export function moveWithParts(
   half: readonly number[] = PLAYER_HALF,
 ) {
   // 블록을 옮기기 전에 찾아야 한다. 옮긴 뒤에는 발판이 이미 발밑에 없을 수 있다.
-  const ground = grounded ? partUnder(pos, partsById.values(), half) : null;
+  const ground = grounded
+    ? partUnder(pos, solidParts(motion, partsById), half)
+    : null;
   const moved = motion.advance(now);
   const parts = [...partsById.values()];
 
@@ -137,12 +144,30 @@ export function moveWithParts(
   const carried = pos.map((v, i) => v - before[i]);
 
   for (const { part, delta } of moved) {
-    if (part === ground) continue;
+    if (part === ground || motion.pressing.has(part.id)) continue;
     // 실려 간 캐릭터가 보기에 다가온 거리. 발판과 벽이 마주 오면 둘을 합친 만큼 파고든다.
     const approach = delta.map((v, i) => v - carried[i]) as Vec3;
     push(pos, { part, delta: approach }, parts, lockZ, half);
+    // 아래에서 온 블록은 충돌 계산이 위로 올려 주므로 통과시키지 않는다
+    if (
+      approach[1] <= 0 &&
+      part.canCollide !== false &&
+      isInside(pos, part, half)
+    )
+      motion.pressing.add(part.id);
+  }
+  for (const id of motion.pressing) {
+    const part = partsById.get(id);
+    if (!part || !isInside(pos, part, half)) motion.pressing.delete(id);
   }
 }
+
+/** 내 캐릭터가 부딪히는 블록. 지금 누르고 있는 블록은 뺀다 */
+export const solidParts = (motion: PartMotion, parts: Map<string, Part>) =>
+  [...parts.values()].filter(({ id }) => !motion.pressing.has(id));
+
+const isInside = (pos: Vec3, part: Part, half: readonly number[]) =>
+  [0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0);
 
 /** 캐릭터가 밟고 있는 블록. 여러 개에 걸쳐 있으면 가장 많이 밟은 것 */
 export function partUnder(
@@ -183,9 +208,7 @@ export function carry(
   half: readonly number[] = PLAYER_HALF,
 ) {
   // 이미 겹친 블록은 뺀다. 발판과 함께 온 난간이 캐릭터보다 먼저 옮겨져 겹친 것이라, 부딪히면 난간 반대쪽으로 밀려난다.
-  const others = [...parts].filter(
-    (part) => ![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0),
-  );
+  const others = [...parts].filter((part) => !isInside(pos, part, half));
   moveAndCollide(pos, [...delta], 1, others, lockZ, half);
 }
 
@@ -201,7 +224,7 @@ export function push(
   half: readonly number[] = PLAYER_HALF,
 ) {
   if (part.canCollide === false) return;
-  if (![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0)) return;
+  if (!isInside(pos, part, half)) return;
   for (const i of lockZ ? [0, 1] : [0, 2, 1]) {
     const depth = overlapLength(pos, part, i, half);
     // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다. 1e-6은 소수 계산 오차만큼의 여유다.
@@ -222,7 +245,9 @@ export function ridingOf(
   parts: Map<string, Part>,
   half: readonly number[] = PLAYER_HALF,
 ): Riding | undefined {
-  const ground = grounded ? partUnder(pos, parts.values(), half) : null;
+  const ground = grounded
+    ? partUnder(pos, solidParts(motion, parts), half)
+    : null;
   if (!ground || !motion.isMoving(ground.id)) return undefined;
   const offset = pos.map(
     (v, i) => Math.round((v - ground.position[i]) * 1000) / 1000,
