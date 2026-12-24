@@ -1008,6 +1008,39 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("튕기기: 순간이동한 뒤에 마지막 값만 그 플레이어에게 보내고, 순간이동하기 전에 튕긴 것은 버린다")
+    void launch() throws Exception {
+        long id = publishScript("""
+                players.onChat((player, text) => {
+                  player.launch(10);
+                  if (text === '되살리기') player.respawn();
+                  else player.teleport([0, 20, 0]);
+                  if (text === '튕기기') { player.launch(20); player.launch(30); }
+                  player.variableJump = true;
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        a.next("init");
+        b.next("init");
+
+        for (String text : List.of("옮기기", "되살리기")) {
+            a.chat(text);
+            a.next("teleport");
+            assertThat(a.next("movement").path("variableJump").asBoolean()).isTrue();
+            Thread.sleep(150);
+            assertThat(a.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("launch");
+        }
+
+        a.chat("튕기기");
+        a.next("teleport");
+        assertThat(a.next("launch").path("power").asDouble()).isEqualTo(30);
+        Thread.sleep(150);
+        assertThat(a.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("launch");
+        assertThat(b.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("launch");
+    }
+
+    @Test
     @DisplayName("속도 바꾸기: 다시 연결하면 처음 값에서 시작하고, onJoin 에서 정한 값을 새 연결에 다시 보낸다")
     void movementAfterReconnect() throws Exception {
         long id = publishScript("""
@@ -1313,6 +1346,33 @@ class PlaySocketTest {
         JsonNode changed = nextChangedPart(a);
         assertThat(changed.path("shape").asString()).isEqualTo("Cylinder");
         assertThat(changed.has("locked")).isFalse(); // 에디터에서만 쓰는 값은 tick 에서도 뺀다
+    }
+
+    @Test
+    @DisplayName("블록의 그리는 순서: 맵에 놓은 값과 스크립트로 만들고 바꾼 값을 화면에 보낸다")
+    void partLayer() throws Exception {
+        Place place = Place.template("2d");
+        place.parts.get(1).layer = -2;
+        place.script = """
+                let part;
+                players.onChat((player) => {
+                  if (part) part.layer = -1;
+                  else part = workspace.create({ layer: 3 });
+                });
+                """;
+        long id = gameAppService.create(owner, "순서 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        Client a = join(id, "하준");
+        JsonNode parts = a.next("init").path("parts");
+        assertThat(parts.get(0).path("layer").asInt(99)).isZero();
+        assertThat(parts.get(1).path("layer").asInt()).isEqualTo(-2);
+
+        a.chat("만들기");
+        assertThat(nextChangedPart(a).path("layer").asInt()).isEqualTo(3);
+        a.chat("바꾸기");
+        assertThat(nextChangedPart(a).path("layer").asInt()).isEqualTo(-1);
     }
 
     /** 바뀐 블록이 담긴 상태가 올 때까지 기다린다. 상태는 계속 오므로 시간을 따로 잰다 */
@@ -2047,7 +2107,7 @@ class PlaySocketTest {
         assertThat(a.nextText()).isEqualTo("TypeError");
         List<String> changed = List.of("E 문 닫기", "F 줍기", "1 " + "가".repeat(19));
         // 바뀐 것은 다음 틱에 한 번만 온다
-        assertThat(keyLabels(a.next("tick"))).isEqualTo(changed);
+        assertThat(keyLabels(a.nextKeyLabels())).isEqualTo(changed);
         assertThat(a.next("tick").has("keyLabels")).isFalse();
 
         assertThat(keyLabels(join(id, "서연").next("init"))).isEqualTo(changed);
@@ -2090,6 +2150,99 @@ class PlaySocketTest {
 
         a.chat("오류");
         assertThat(a.nextText()).isEqualTo("TypeError,TypeError,TypeError,TypeError");
+    }
+
+    @Test
+    @DisplayName("player.setKeyLabel: 그 사람의 설명만 바꾸거나 숨기고, null 이면 모두의 설명으로 돌아간다. 같은 값을 매 틱 정해도 다시 보내지 않는다")
+    void playerKeyLabel() throws Exception {
+        long id = publishScript("""
+                const noop = () => {};
+                players.onKey('F', noop);
+                players.onKey('E', noop, '문 열기');
+                players.onJoin((player) => {
+                  if (player.name !== '하준') return;
+                  player.setKeyLabel('e', '');
+                  player.setKeyLabel('F', ' 줍기\\n' + '가'.repeat(30));
+                });
+                every(0.05, () => {
+                  for (const player of players.all()) if (player.name === '하준') {
+                    player.setKeyLabel('F', '잠깐');
+                    player.setKeyLabel('F', '줍기 ' + '가'.repeat(30));
+                  }
+                });
+                players.onChat((player, text) => {
+                  if (text === '모두') players.setKeyLabel('E', '문 닫기');
+                  if (text === '되돌리기') player.setKeyLabel('E', null);
+                  if (text === '오류') player.message([['G', '줍기'], ['E', 1], ['E']].map((args) => {
+                    try { player.setKeyLabel(...args); return '통과'; } catch (e) { return e.name; }
+                  }).join());
+                });
+                """);
+        String pick = "F 줍기 " + "가".repeat(17);
+        Client a = join(id, "하준");
+        assertThat(keyLabels(a.next("init"))).containsExactly("E 문 열기"); // onJoin 은 init 을 보낸 뒤에 실행된다
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly(pick);
+        Client b = join(id, "서연");
+        assertThat(keyLabels(b.next("init"))).containsExactly("E 문 열기");
+
+        a.chat("모두");
+        assertThat(keyLabels(b.nextKeyLabels())).containsExactly("E 문 닫기");
+        a.chat("되돌리기");
+        // 그사이 모두의 설명이 바뀌고 매 틱 같은 값을 정했어도, 다음에 오는 것은 되돌린 뒤의 설명이다
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly(pick, "E 문 닫기");
+
+        a.chat("오류");
+        assertThat(a.nextText()).isEqualTo("TypeError,TypeError,TypeError");
+        assertThat(b.received).filteredOn(m -> m.contains("\"keyLabels\"")).hasSize(2); // init 과 "모두"
+    }
+
+    @Test
+    @DisplayName("player.setKeyLabel: 한꺼번에 서로 다르게 바꿔도 각자 자기 것만 받고, 나갔다 들어오면 모두의 설명으로 돌아간다")
+    void playerKeyLabelsAtOnce() throws Exception {
+        long id = publishScript("""
+                players.onKey('E', () => {}, '문 열기');
+                players.onChat(() => { for (const player of players.all()) player.setKeyLabel('E', player.name); });
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        Client b = join(id, "서연");
+        b.next("init");
+
+        a.chat("바꾸기");
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 하준");
+        assertThat(keyLabels(b.nextKeyLabels())).containsExactly("E 서연");
+
+        b.session.close();
+        a.next("leave");
+        assertThat(keyLabels(join(id, "서연").next("init"))).containsExactly("E 문 열기");
+    }
+
+    @Test
+    @DisplayName("player.setKeyLabel: 문에 닿은 채 나가도 onTouchEnded 에서 오류 없이 지나가고, 남은 사람의 설명은 그대로다")
+    void playerKeyLabelOnLeave() throws Exception {
+        long id = publishScript("""
+                players.onKey('E', () => {});
+                let door;
+                players.onJoin((player) => {
+                  if (door) return;
+                  door = workspace.create({ position: player.position, size: [1, 1, 1], canCollide: false });
+                  door.onTouched((p) => p.setKeyLabel('E', '문 열기'));
+                  door.onTouchEnded((p) => {
+                    p.setKeyLabel('E', '');
+                    broadcast('숨김 ' + p.name);
+                  });
+                });
+                """);
+        Client a = join(id, "하준");
+        assertThat(keyLabels(a.next("init"))).isEmpty();
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 문 열기");
+        Client b = join(id, "서연");
+        assertThat(keyLabels(b.nextKeyLabels())).containsExactly("E 문 열기");
+
+        b.session.close();
+        assertThat(a.nextText()).isEqualTo("숨김 서연");
+        a.next("tick");
+        assertThat(a.received).filteredOn(m -> m.contains("\"keyLabels\"")).hasSize(2); // init 과 문에 닿았을 때
     }
 
     @Test

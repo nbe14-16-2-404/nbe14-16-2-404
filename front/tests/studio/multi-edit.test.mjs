@@ -92,6 +92,18 @@ test("값이 서로 다른 칸에 쳤다가 다시 비우면 원래 값으로 �
   assert.deepEqual(parts, shown);
 });
 
+test("그리는 순서는 -10~10 정수로 맞추고, 비우면 0이다", () => {
+  const parts = [{ layer: 1 }, { layer: 1 }];
+  const shown = structuredClone(parts);
+  const typed = (value) => {
+    setField(parts, "layer", value, shown);
+    return parts.map((p) => p.layer);
+  };
+  assert.deepEqual(typed("-99"), [-10, -10]);
+  assert.deepEqual(typed("2.6"), [3, 3]);
+  assert.deepEqual(typed(""), [0, 0]);
+});
+
 test("값이 같던 칸을 비우면 빈 값으로 바뀐다", () => {
   const parts = [
     { name: "벽", text: "안녕" },

@@ -368,7 +368,8 @@ public class Room implements HostApi.Target {
         for (Part part : parts.values()) partList.add(partJson(part));
         clickableParts.forEach(init.putArray("clickable")::add);
         listenedKeys.forEach(init.putArray("keys")::add);
-        putKeyLabels(init);
+        p.sentKeyLabels = keyLabelsFor(p);
+        init.set("keyLabels", p.sentKeyLabels);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
@@ -682,16 +683,17 @@ public class Room implements HostApi.Target {
             newListenedKeys.forEach(msg.putArray("keys")::add);
             newListenedKeys.clear();
         }
-        if (keyLabelsDirty) {
-            keyLabelsDirty = false;
-            putKeyLabels(msg);
-        }
         broadcast(msg);
 
         for (PlayerState p : players.values()) {
+            if (keyLabelsDirty || p.keyLabelsDirty) sendKeyLabels(p);
             if (p.newMovement != null) {
                 send(p, p.newMovement);
                 p.newMovement = null;
+            }
+            if (p.newLaunch != 0) {
+                send(p, mapper.createObjectNode().put("t", "launch").put("power", p.newLaunch));
+                p.newLaunch = 0;
             }
             if (p.scale != p.sentScales.getLast()) {
                 if (p.sentScales.size() == MAX_SENT_SCALES) p.sentScales.removeFirst();
@@ -707,6 +709,7 @@ public class Room implements HostApi.Target {
                 p.sentScreenText = p.screenText;
             }
         }
+        keyLabelsDirty = false;
         if (statsDirty) {
             statsDirty = false;
             ObjectNode stats = mapper.createObjectNode();
@@ -720,6 +723,21 @@ public class Room implements HostApi.Target {
             }
             broadcast(stats);
         }
+    }
+
+    /**
+     * 키 설명은 사람마다 다를 수 있어, 보이는 설명이 바뀐 사람에게만 따로 보낸다. 모두에게 가는 tick 에 담으면 바뀐 블록까지 사람마다 다시 만들게 된다.
+     * 스크립트가 매 틱 다시 정해도 마지막으로 보낸 것과 같으면 보내지 않는다.
+     */
+    private void sendKeyLabels(PlayerState p) {
+        p.keyLabelsDirty = false;
+        ArrayNode labels = keyLabelsFor(p);
+        if (labels.equals(p.sentKeyLabels)) return;
+        p.sentKeyLabels = labels;
+        ObjectNode msg = mapper.createObjectNode().put("t", "tick");
+        msg.putArray("players");
+        msg.set("keyLabels", labels);
+        send(p, msg);
     }
 
     /**
@@ -872,6 +890,7 @@ public class Room implements HostApi.Target {
             case "size" -> p.size = vec(v, p.size);
             case "color" -> p.color = v.asString(p.color);
             case "transparency" -> p.transparency = v.asDouble(p.transparency);
+            case "layer" -> p.layer = v.asInt(p.layer);
             case "canCollide" -> p.canCollide = v.asBoolean(p.canCollide);
             case "text" -> p.text = v.asString(p.text);
             default -> {
@@ -942,20 +961,37 @@ public class Room implements HostApi.Target {
     @Override
     public void setKeyLabel(String key, String label) {
         if (!listenedKeys.contains(key)) return;
-        // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
-        String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
-        String shown = clip(line, MAX_KEY_LABEL_CHARS).strip();
+        String shown = cleanKeyLabel(label);
         String before = shown.isEmpty() ? keyLabels.remove(key) : keyLabels.put(key, shown);
         if (!shown.equals(before == null ? "" : before)) keyLabelsDirty = true;
     }
 
-    /** 키를 등록한 순서대로 모두 담는다. {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다 */
-    private void putKeyLabels(ObjectNode msg) {
-        ArrayNode list = msg.putArray("keyLabels");
+    @Override
+    public void setPlayerKeyLabel(String playerId, String key, String label) {
+        PlayerState p = players.get(playerId);
+        if (p == null || !listenedKeys.contains(key)) return;
+        if (label == null) p.keyLabels.remove(key);
+        else p.keyLabels.put(key, cleanKeyLabel(label));
+        p.keyLabelsDirty = true;
+    }
+
+    private static String cleanKeyLabel(String label) {
+        // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
+        String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
+        return clip(line, MAX_KEY_LABEL_CHARS).strip();
+    }
+
+    /**
+     * 이 플레이어에게 보일 설명을 키를 등록한 순서대로 모두 담는다. 따로 정한 설명이 있으면 모두의 설명 대신 쓴다.
+     * {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다
+     */
+    private ArrayNode keyLabelsFor(PlayerState p) {
+        ArrayNode list = mapper.createArrayNode();
         for (String key : listenedKeys) {
-            String label = keyLabels.get(key);
-            if (label != null) list.addObject().put("key", key).put("label", label);
+            String label = p.keyLabels.getOrDefault(key, keyLabels.getOrDefault(key, ""));
+            if (!label.isEmpty()) list.addObject().put("key", key).put("label", label);
         }
+        return list;
     }
 
     @Override
@@ -971,6 +1007,7 @@ public class Room implements HostApi.Target {
     }
 
     private void respawn(PlayerState p) {
+        p.newLaunch = 0; // 순간이동은 속도를 버리므로, 그 전에 튕긴 것도 버린다
         // 커진 크기에 맞춰 높이 놓으면 천장이 낮은 시작 지점에서 지붕 위로 올라간다. 처음 크기로 놓으면 화면이 자리를 보고 다시 키운다
         teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition(Math.min(1, p.bodyScale)));
         p.respawned = true;
@@ -1044,9 +1081,16 @@ public class Room implements HostApi.Target {
 
     /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
     @Override
-    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
+    public void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump) {
         PlayerState p = players.get(playerId);
-        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower);
+        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower).put("variableJump", variableJump);
+    }
+
+    /** 한 번에 여러 번 튕겨도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다. 순간이동은 바로 보내므로 순간이동한 뒤에 튕기면 화면도 그 순서로 받는다 */
+    @Override
+    public void launchPlayer(String playerId, double power) {
+        PlayerState p = players.get(playerId);
+        if (p != null) p.newLaunch = power;
     }
 
     /** 매 틱 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값이 보낸 값과 다를 때만 보낸다 */
@@ -1145,6 +1189,7 @@ public class Room implements HostApi.Target {
         if (pos == null) return;
         for (double v : pos) if (!Double.isFinite(v)) return;
         if ("2d".equals(dimension)) pos[2] = 0;
+        p.newLaunch = 0; // 순간이동은 속도를 버리므로, 그 전에 튕긴 것도 버린다
         teleport(p, pos);
     }
 
@@ -1470,6 +1515,8 @@ public class Room implements HostApi.Target {
         long ridingUntil;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
+        /** 아직 화면에 보내지 않은 튕기는 힘. 없으면 0 */
+        double newLaunch;
         /** 답을 기다리는 질문. 없으면 null */
         Question question;
         /** 질문에 고른 답. 아직 스크립트에 알리지 않은 것만 있다. 없으면 null */
@@ -1479,6 +1526,11 @@ public class Room implements HostApi.Target {
         /** 화면 위쪽에 떠 있는 글자와, 그중 마지막으로 화면에 보낸 값 */
         String screenText = "";
         String sentScreenText = "";
+        /** 키 → 이 플레이어에게만 보일 설명. 빈 글자면 숨긴다. 들어 있지 않은 키는 모두의 설명을 따른다 */
+        final Map<String, String> keyLabels = new HashMap<>();
+        boolean keyLabelsDirty;
+        /** 마지막으로 화면에 보낸 키 설명 전체 */
+        ArrayNode sentKeyLabels;
         long nextClickAt = Long.MIN_VALUE;
         /** 키 → 그 키를 다시 받는 시각. 스크립트가 받는 키만 들어간다 */
         final Map<String, Long> nextKeyAt = new HashMap<>();

@@ -21,12 +21,16 @@
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.scale = 1.5            ≈ character:ScaleTo(1.5)
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
+//  - player.launch(30)             ≈ HumanoidRootPart.AssemblyLinearVelocity 의 Y 만 바꾸기
+//  - player.variableJump = true    (로블록스에는 없다. LocalScript 에서 Space 를 떼면 Y 속도를 줄이는 코드를 직접 쓴다)
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
 //  - await player.ask('문제', ['O', 'X']) ≈ PlayerGui 안 TextButton 들과 RemoteFunction:InvokeClient (답은 서버가 보낸 선택지 중 하나만 받는다)
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - players.onKey('E', fn)        ≈ UserInputService.InputBegan (로블록스는 LocalScript 에서 받아 RemoteEvent 로 보내지만, 여기서는 서버 스크립트가 바로 받는다)
+//  - player.setKeyLabel('E', '문 열기') ≈ 그 플레이어에게만 ProximityPrompt 의 ActionText 를 보여 주는 것 ('' 이면 숨기고, null 이면 모두의 설명으로)
 //  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
 //  - players.onRespawn(fn)         ≈ Player.CharacterAdded:Connect(fn) (처음 들어올 때는 부르지 않는다)
+//  - part.layer = 1               ≈ GuiObject.ZIndex (2D 게임에서 블록을 그리는 순서)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
 //  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
 //  - require('shop')              ≈ require(script.Parent.shop) (ModuleScript)
@@ -153,6 +157,7 @@
     size: (v) => { if (!isVec(v) || v.some((x) => x < 0.1)) throw new TypeError('size 는 0.1 이상인 [x, y, z] 숫자 배열이어야 합니다'); return v.slice(); },
     color: (v) => { if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new TypeError("color 는 '#rrggbb' 형식이어야 합니다"); return v; },
     transparency: (v) => { if (typeof v !== 'number' || !(v >= 0 && v <= 1)) throw new TypeError('transparency 는 0~1 숫자여야 합니다'); return v; },
+    layer: (v) => { if (!Number.isInteger(v) || v < -10 || v > 10) throw new TypeError('layer 는 -10~10 정수여야 합니다'); return v; },
     canCollide: (v) => { if (typeof v !== 'boolean') throw new TypeError('canCollide 는 true/false 여야 합니다'); return v; },
     text: (v) => { if (typeof v !== 'string') throw new TypeError('text 는 문자열이어야 합니다'); return v.slice(0, 80); },
   };
@@ -285,17 +290,20 @@
   const playerScales = new Map(); // id -> 캐릭터 크기(배)
   // Room.MIN_SCALE, MAX_SCALE 과 같아야 한다
   const MIN_SCALE = 0.5, MAX_SCALE = 3;
-  const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
+  const playerMoves = new Map(); // id -> { walkSpeed, jumpPower, variableJump }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
-  const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
+  const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22, variableJump: false });
   // 가장 큰 값. 가장 빠르게 걸으며 뛰어도 Room.MAX_SPEED 를 넘지 않아야 서버가 되돌리지 않는다
   const MAX_MOVE = Object.freeze({ walkSpeed: 50, jumpPower: 60 });
   const setMove = (id, key, value) => {
     if (typeof value !== 'number' || !(value >= 0 && value <= MAX_MOVE[key])) throw new TypeError(key + ' 는 0~' + MAX_MOVE[key] + ' 숫자여야 합니다');
+    sendMove(id, key, value);
+  };
+  const sendMove = (id, key, value) => {
     const move = playerMoves.get(id);
     if (!move) return; // 이미 나간 플레이어
     move[key] = value;
-    host.setMovement(id, move.walkSpeed, move.jumpPower);
+    host.setMovement(id, move.walkSpeed, move.jumpPower, move.variableJump);
   };
   const playerTexts = new Map(); // id -> 화면 위쪽에 떠 있는 글자
   const asks = new Map(); // 플레이어 id -> 답을 기다리는 질문 { id, choices, resolve, cancelTimer }
@@ -358,6 +366,18 @@
     set walkSpeed(value) { setMove(this.id, 'walkSpeed', value); }
     get jumpPower() { return (playerMoves.get(this.id) || DEFAULT_MOVE).jumpPower; }
     set jumpPower(value) { setMove(this.id, 'jumpPower', value); }
+    /** true 면 Space 를 일찍 뗄수록 낮게 뛴다. 처음은 false(늘 같은 높이). 다시 들어오면 false 로 돌아간다 */
+    get variableJump() { return (playerMoves.get(this.id) || DEFAULT_MOVE).variableJump; }
+    set variableJump(value) {
+      if (typeof value !== 'boolean') throw new TypeError('variableJump 는 true 나 false 여야 합니다');
+      sendMove(this.id, 'variableJump', value);
+    }
+    /** 캐릭터를 위로 튕긴다. power 는 jumpPower 와 같은 단위. 공중에서도 되고, 떨어지던 속도는 버린다. 예: 적을 밟았을 때 player.launch(25) */
+    launch(power) {
+      if (typeof power !== 'number' || !(power > 0 && power <= MAX_MOVE.jumpPower)) throw new TypeError('launch 의 힘은 0보다 크고 ' + MAX_MOVE.jumpPower + ' 이하인 숫자여야 합니다');
+      if (!playerObjs.has(this.id)) return; // 이미 나간 플레이어
+      host.launchPlayer(this.id, power);
+    }
     /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null */
     get color() { return playerColors.get(this.id) || null; }
     set color(value) {
@@ -392,6 +412,12 @@
       if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('screenText 는 문자열이나 숫자여야 합니다');
       if (!playerTexts.has(this.id)) return; // 이미 나간 플레이어
       playerTexts.set(this.id, host.setScreenText(this.id, String(text)));
+    }
+    /** 받고 있는 키의 설명을 이 플레이어에게만 다르게 보여 준다. 빈 글자면 숨기고, null 이면 다시 모두의 설명을 따른다. 키는 그대로 동작한다 */
+    setKeyLabel(key, label) {
+      const name = checkListenedKey(key);
+      if (label !== null) checkKeyLabel(label);
+      host.setPlayerKeyLabel(this.id, name, label);
     }
     /**
      * 이 플레이어 화면에 질문과 버튼을 띄우고, 누른 선택지를 돌려준다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10)
@@ -458,6 +484,12 @@
     if (typeof label !== 'string') throw new TypeError("키 설명은 문자열이어야 합니다. 예: '문 열기'");
   };
 
+  const checkListenedKey = (key) => {
+    const name = typeof key === 'string' ? key.toUpperCase() : '';
+    if (!keyHandlers.has(name)) throw new TypeError('setKeyLabel 의 키는 먼저 onKey 로 받아야 합니다');
+    return name;
+  };
+
   const players = Object.freeze({
     onJoin(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); joinHandlers.push(fn); },
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
@@ -481,8 +513,7 @@
     },
     /** 받고 있는 키의 설명만 바꾼다. onKey 를 다시 부르면 함수가 하나 더 쌓여 한 번 눌러도 두 번 실행된다. 빈 글자면 설명을 지운다 */
     setKeyLabel(key, label) {
-      const name = typeof key === 'string' ? key.toUpperCase() : '';
-      if (!keyHandlers.has(name)) throw new TypeError('setKeyLabel 의 키는 먼저 onKey 로 받아야 합니다');
+      const name = checkListenedKey(key);
       checkKeyLabel(label);
       host.setKeyLabel(name, label);
     },

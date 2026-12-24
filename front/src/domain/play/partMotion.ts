@@ -189,7 +189,10 @@ export function carry(
   moveAndCollide(pos, [...delta], 1, others, lockZ, half);
 }
 
-/** 옆에서 다가온 블록이 캐릭터를 파고들었으면 가던 쪽으로 밀어낸다. 그냥 두면 충돌 계산이 블록 꼭대기로 올려 버린다 */
+/**
+ * 다가온 블록이 캐릭터를 파고들었으면 가던 쪽으로 밀어낸다. 겹친 채로 두면 충돌 계산이 틀린다.
+ * 옆에서 온 블록은 꼭대기로 올려 버리고, 아래나 위에서 온 블록은 걷는 순간 옆면에 부딪힌 것으로 보고 블록 끝으로 옮긴다.
+ */
 export function push(
   pos: Vec3,
   { part, delta }: MovedPart,
@@ -199,7 +202,7 @@ export function push(
 ) {
   if (part.canCollide === false) return;
   if (![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0)) return;
-  for (const i of lockZ ? [0] : [0, 2]) {
+  for (const i of lockZ ? [0, 1] : [0, 2, 1]) {
     const depth = overlapLength(pos, part, i, half);
     // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다. 1e-6은 소수 계산 오차만큼의 여유다.
     if (delta[i] === 0 || depth > Math.abs(delta[i]) + 1e-6) continue;

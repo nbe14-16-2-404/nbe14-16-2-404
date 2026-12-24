@@ -23,7 +23,7 @@ import {
 import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
-import { DEFAULT_SKY_COLOR, SceneView, UNIT_EDGES } from "./engine.js";
+import { DEFAULT_SKY_COLOR, GRID_Z, SceneView, UNIT_EDGES } from "./engine.js";
 import { focus2d, focus3d } from "./focus-view.js";
 import { MapHistory } from "./history.js";
 import {
@@ -223,7 +223,7 @@ function setupControls() {
       MIDDLE: THREE.MOUSE.DOLLY,
       RIGHT: THREE.MOUSE.PAN,
     };
-    view.ortho.position.set(0, 5, 100);
+    view.ortho.position.set(0, 5, view.ortho.position.z);
     orbit.target.set(0, 5, 0);
   } else {
     // 3D: 왼쪽 드래그 = 회전, 오른쪽 드래그 = 이동, 휠 = 줌
@@ -248,7 +248,10 @@ function setupControls() {
   view.scene.add(gizmo.getHelper());
 
   grid = new THREE.GridHelper(200, 100, "#7f8c8d", "#b2bec3");
-  if (is2d) grid.rotation.x = Math.PI / 2;
+  if (is2d) {
+    grid.rotation.x = Math.PI / 2;
+    grid.position.z = GRID_Z; // 순서가 0보다 낮은 블록도 격자에 가리지 않게
+  }
   view.scene.add(grid);
 
   view.scene.add(pivot);
@@ -520,6 +523,10 @@ function showProps() {
   const transparency = sharedValue(parts, (p) => p.transparency || 0);
   form.transparency.value = transparency ?? "";
   form.transparency.placeholder = transparency === null ? MIXED : "";
+  form.layer.closest("label").hidden = dimension !== "2d"; // 3D에서는 쓰지 않는다
+  const layer = sharedValue(parts, (p) => p.layer || 0);
+  form.layer.value = layer ?? "";
+  form.layer.placeholder = layer === null ? MIXED : "";
   const canCollide = sharedValue(parts, (p) => p.canCollide !== false);
   form.canCollide.checked = canCollide === true;
   form.canCollide.indeterminate = canCollide === null;

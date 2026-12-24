@@ -1310,6 +1310,8 @@ export interface components {
             color: string;
             /** Format: double */
             transparency: number;
+            /** Format: int32 */
+            layer: number;
             canCollide: boolean;
             text: string;
             locked: boolean;

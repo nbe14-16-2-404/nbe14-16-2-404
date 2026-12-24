@@ -39,6 +39,9 @@ public final class HostApi {
         /** 받는 키가 무엇을 하는지 플레이 화면에 보여 줄 설명을 정한다. 빈 글자나 빈칸뿐이면 설명을 지운다 */
         void setKeyLabel(String key, String label);
 
+        /** 이 플레이어에게만 보일 키 설명을 정한다. 빈 글자나 빈칸뿐이면 숨기고, null 이면 다시 모두의 설명을 따른다 */
+        void setPlayerKeyLabel(String playerId, String key, String label);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
@@ -46,8 +49,11 @@ public final class HostApi {
         /** 되살아날 자리. positionJson 이 null 이면 시작 지점 */
         void setRespawnPosition(String playerId, String positionJson);
 
-        /** 이 플레이어의 걷는 속도와 뛰어오르는 힘. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
-        void setMovement(String playerId, double walkSpeed, double jumpPower);
+        /** 이 플레이어의 걷는 속도와 뛰어오르는 힘, Space 를 일찍 떼면 낮게 뛰는지. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
+        void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump);
+
+        /** 위로 튕긴다. power 는 뛰어오르는 힘과 같은 단위 */
+        void launchPlayer(String playerId, double power);
 
         /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. @return 길이와 줄 수를 넘는 부분을 자른 값 */
         String setScreenText(String playerId, String text);
@@ -169,6 +175,11 @@ public final class HostApi {
     }
 
     @HostAccess.Export
+    public void setPlayerKeyLabel(String playerId, String key, String label) {
+        target.setPlayerKeyLabel(playerId, key, label);
+    }
+
+    @HostAccess.Export
     public String playerPosition(String playerId) {
         return target.playerPosition(playerId);
     }
@@ -184,8 +195,13 @@ public final class HostApi {
     }
 
     @HostAccess.Export
-    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
-        target.setMovement(playerId, walkSpeed, jumpPower);
+    public void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump) {
+        target.setMovement(playerId, walkSpeed, jumpPower, variableJump);
+    }
+
+    @HostAccess.Export
+    public void launchPlayer(String playerId, double power) {
+        target.launchPlayer(playerId, power);
     }
 
     @HostAccess.Export

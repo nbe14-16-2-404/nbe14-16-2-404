@@ -293,6 +293,11 @@
           >Transparency
           <input name="transparency" type="number" step="0.1" min="0" max="1"
         /></label>
+        <label
+          title="큰 쪽이 앞에 보입니다. 캐릭터는 0이라, 음수면 캐릭터 뒤, 양수면 캐릭터 앞입니다. 부딪힘에는 영향이 없습니다"
+          >Layer (그리는 순서, 클수록 앞)
+          <input name="layer" type="number" step="1" min="-10" max="10"
+        /></label>
         <label class="check"
           ><input name="canCollide" type="checkbox" /> CanCollide
           (부딪힘)</label
@@ -564,6 +569,7 @@ workspace.create({ name, shape, position, size, color, transparency, canCollide 
 part.shape = 'Ball'        // 'Block' 상자, 'Cylinder' 원기둥. 부딪힘은 상자로 판정
 part.position = [x, y, z]  // size, color, transparency, canCollide, name 도
 await part.moveTo([x, y, z], 3)  // 3초 동안 천천히 옮기기. 중간에 끊기면 false
+part.layer = 1  // 2D에서 그리는 순서 -10~10, 처음 0. 음수면 캐릭터 뒤, 양수면 앞
 part.onTouched((player, part, side) => { })  // side는 닿은 면. 'top'이면 밟음
                            // 'bottom' 'left' 'right', 3D는 'front' 'back'도
 part.onTouchEnded((player, part) => { })  // 벗어나면. 게임을 나가도 실행
@@ -588,10 +594,13 @@ player.setStat('코인', 3) / player.getStat('코인')
 player.teleport([x, y, z])
 player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
 player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
+player.variableJump = true  // Space를 짧게 누르면 낮게, 길게 누르면 높게. 처음 false
+player.launch(25)  // 위로 튕기기(60까지). 적을 밟았을 때. 공중에서도 됨
 players.onChat((player, text) => { })
 players.onKey('E', (player) => { })  // 키를 누르면. 영문자나 숫자 하나, W A S D 제외
 players.onKey('E', (player) => { }, '문 열기')  // 플레이 화면에 "E 문 열기"로 알려 줌
 players.setKeyLabel('E', '문 닫기')  // 설명만 바꾸기. ''이면 지우기
+player.setKeyLabel('E', '문 열기')  // 이 플레이어에게만 보이는 설명. ''이면 숨기기, null이면 모두의 설명으로
 part.text = '전광판\n두 번째 줄'
 
 const res = await http.fetch('https://...', { query, headers, body })

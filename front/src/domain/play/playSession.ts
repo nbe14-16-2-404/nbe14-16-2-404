@@ -39,6 +39,8 @@ import { halfOf, isStuck, liftOf, placeResized } from "./playerSize";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
+// variableJump일 때 Space를 떼면 올라가는 속도를 뛰는 힘의 이 비율까지 줄인다
+const JUMP_CUT_RATIO = 0.4;
 
 type Me = {
   id: string;
@@ -48,6 +50,11 @@ type Me = {
   grounded: boolean;
   walkSpeed: number;
   jumpPower: number;
+  variableJump: boolean;
+  /** Space를 떼고 있으면 이보다 빠르게 올라가지 못한다. 직접 뛴 점프가 아니면 Infinity */
+  cutSpeed: number;
+  /** 다음 프레임에 튕겨 오를 힘. 없으면 0 */
+  launch: number;
   /** 스크립트가 정한 크기. 자리가 없으면 bodyScale이 아직 따라가지 못한다 */
   scale: number;
   /** 지금 크기 */
@@ -201,6 +208,7 @@ export function startPlaySession(
         if (!me) return;
         me.pos = [...m.p];
         me.vel = [0, 0, 0];
+        me.launch = 0;
         me.n = m.n;
         // 커진 몸이 들어갈 수 없는 자리면 처음 크기로 놓고, 자리를 찾아 다시 키운다
         if (
@@ -216,6 +224,12 @@ export function startPlaySession(
         if (!me) return;
         me.walkSpeed = m.walkSpeed;
         me.jumpPower = m.jumpPower;
+        me.variableJump = m.variableJump ?? false;
+        return;
+      case "launch":
+        // 바로 속도를 바꾸지 않는다. 땅에서 Space를 누르고 있으면 다음 프레임의 점프가 덮어쓴다
+        // grounded를 먼저 false로 바꾸면 올라오는 발판에 실려 가지 못하고 파묻힌다
+        if (me) me.launch = m.power;
         return;
       case "scale":
         if (me) me.scale = m.scale;
@@ -254,6 +268,9 @@ export function startPlaySession(
         grounded: false,
         walkSpeed: WALK_SPEED,
         jumpPower: JUMP_SPEED,
+        variableJump: false,
+        cutSpeed: Infinity,
+        launch: 0,
         scale: 1,
         bodyScale: 1,
         yaw: 0,
@@ -498,7 +515,16 @@ export function startPlaySession(
     me.vel[0] = ix * me.walkSpeed;
     me.vel[2] = iz * me.walkSpeed;
     if (ix !== 0 || iz !== 0) me.yaw = Math.atan2(-ix, -iz);
-    if (keys.has("Space") && me.grounded) me.vel[1] = me.jumpPower;
+    if (me.launch > 0) {
+      me.vel[1] = me.launch;
+      me.launch = 0;
+      me.cutSpeed = Infinity;
+    } else if (keys.has("Space") && me.grounded) {
+      me.vel[1] = me.jumpPower;
+      me.cutSpeed = me.variableJump ? me.jumpPower * JUMP_CUT_RATIO : Infinity;
+    } else if (!keys.has("Space")) {
+      me.vel[1] = Math.min(me.vel[1], me.cutSpeed);
+    }
     me.vel[1] = Math.max(-80, me.vel[1] - GRAVITY * dt);
 
     me.grounded = moveAndCollide(
@@ -518,7 +544,7 @@ export function startPlaySession(
     // 크기가 바뀌어도 화면이 튀지 않게, 발에서 잰 높이를 본다
     const y = me.pos[1] - liftOf(1, me.bodyScale);
     if (view.dimension === "2d") {
-      view.ortho.position.set(x, y + 3, 100);
+      view.ortho.position.set(x, y + 3, view.ortho.position.z);
       view.ortho.lookAt(x, y + 3, 0);
       return;
     }

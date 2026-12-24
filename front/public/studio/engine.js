@@ -6,6 +6,8 @@
 // 블록은 보이는 모양과 상관없이 회전이 없는 직육면체(AABB)로 보므로 충돌은 "상자끼리 겹치는가"만 보면 된다.
 import * as THREE from "three";
 
+import { MAX_LAYER, MAX_SIZE } from "./part-limits.js";
+
 /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 서버 Room.PLAYER_HALF 와 같아야 한다 */
 export const PLAYER_HALF = [1, 2, 1];
 export const GRAVITY = 60;
@@ -14,6 +16,25 @@ export const WALK_SPEED = 16;
 export const JUMP_SPEED = 22;
 /** 배경색을 고르지 않은 맵의 하늘색. 서버 Place.DEFAULT_SKY_COLOR 와 같아야 한다 */
 export const DEFAULT_SKY_COLOR = "#bfe3ff";
+
+// 2D에서 블록의 순서(layer)는 보이는 메시만 z로 밀어서 나타낸다. 직교 카메라라 밀어도 크기와 자리는 그대로고, 깊이 검사, 투명한 블록의
+// 정렬, 클릭한 블록 고르기가 모두 z를 보므로 따로 맞출 것이 없다. renderOrder는 불투명한 블록과 투명한 블록 사이에는 듣지 않아 쓰지 않는다.
+// 한 칸은 가장 두꺼운 블록(part-limits.js의 MAX_SIZE)의 절반보다 커야 두께와 상관없이 순서가 지켜진다.
+const LAYER_GAP = MAX_SIZE / 2 + 100;
+/** 2D 카메라의 z. 가장 앞 순서의 가장 두꺼운 블록보다 앞이다. 클릭하는 광선도 여기서 나간다 */
+const ORTHO_Z = LAYER_GAP * (MAX_LAYER + 2);
+/** 2D 에디터 격자의 z. 가장 뒤 순서의 블록보다 뒤다 */
+export const GRID_Z = -LAYER_GAP * (MAX_LAYER + 1);
+
+/** 2D 카메라. 가로세로 범위는 SceneView.resize 가 맞춘다 */
+export function createOrthoCamera() {
+  // far를 ORTHO_Z의 꼭 두 배로 두지 않는다. z=0이 깊이 0이 되면 OrbitControls의 아주 작은 기울기 오차가 반올림으로 사라지지 않아,
+  // 순서가 같은 투명한 블록이 만든 순서가 아니라 높이 순으로 그려진다.
+  const far = ORTHO_Z * 2.1;
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, far);
+  camera.position.set(0, 5, ORTHO_Z);
+  return camera;
+}
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 export const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
@@ -46,8 +67,7 @@ export class SceneView {
     this.persp.position.set(30, 30, 40);
     this.persp.lookAt(0, 0, 0);
     this.orthoHeight = 36; // 2D 화면에 보이는 세로 길이(단위)
-    this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
-    this.ortho.position.set(0, 5, 100);
+    this.ortho = createOrthoCamera();
 
     /** id -> part 데이터 */
     this.parts = new Map();
@@ -68,6 +88,7 @@ export class SceneView {
 
   setDimension(dimension) {
     this.dimension = dimension === "2d" ? "2d" : "3d";
+    for (const part of this.parts.values()) this.placeMesh(part);
     this.resize();
   }
 
@@ -112,7 +133,7 @@ export class SceneView {
     }
     mesh.geometry = UNIT_SHAPES.get(part.shape) ?? UNIT_BOX;
     mesh.userData.edges.visible = mesh.geometry === UNIT_BOX;
-    mesh.position.set(...part.position);
+    this.placeMesh(part);
     mesh.scale.set(...part.size);
     const t = part.transparency || 0;
     const base = mesh.userData.base;
@@ -129,8 +150,15 @@ export class SceneView {
 
   /** 블록의 자리만 옮긴다. 움직이는 블록을 매 프레임 옮길 때 쓴다 */
   movePart(id, position) {
-    this.parts.get(id).position = position;
-    this.meshes.get(id).position.set(...position);
+    const part = this.parts.get(id);
+    part.position = position;
+    this.placeMesh(part);
+  }
+
+  /** 메시를 블록의 자리에 둔다. 2D에서는 순서(layer)만큼 z를 민다. 그래서 메시의 z는 블록의 z가 아닐 수 있다 */
+  placeMesh({ id, position: [x, y, z], layer = 0 }) {
+    const offset = this.dimension === "2d" ? layer * LAYER_GAP : 0;
+    this.meshes.get(id).position.set(x, y, z + offset);
   }
 
   /** 상자에 text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 다른 모양에는 평평한 앞뒷면이 없어 붙이지 않는다. 내용이 바뀔 때만 다시 그린다 */

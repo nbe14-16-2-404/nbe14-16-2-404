@@ -10,6 +10,8 @@ export type Part = {
   /** 없으면 상자 */
   shape?: string;
   transparency?: number;
+  /** 2D에서 그리는 순서. 서버가 옛 버전이면 없다 */
+  layer?: number;
   canCollide?: boolean;
   text?: string;
 };
@@ -53,7 +55,7 @@ export type InitMessage = {
   clickable: string[];
   /** 스크립트가 받는 키. 대문자나 숫자 한 글자 */
   keys: string[];
-  /** 설명을 적은 키만 등록한 순서대로. 백엔드가 아직 옛 버전이면 없다 */
+  /** 내 화면에 보일 설명이 있는 키만 등록한 순서대로. 백엔드가 아직 옛 버전이면 없다 */
   keyLabels?: KeyLabel[];
   players: RoomPlayer[];
 };
@@ -87,14 +89,22 @@ export type ServerMessage =
       scales?: { id: string; scale: number }[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
-      /** 키 설명이 바뀌었을 때만 온다. 바뀐 것만이 아니라 전체다 */
+      /** 내 화면에 보일 키 설명이 바뀌었을 때만 온다. 사람마다 다를 수 있다. 바뀐 것만이 아니라 전체다 */
       keyLabels?: KeyLabel[];
     }
   | { t: "join"; player: RoomPlayer }
   | { t: "leave"; id: string }
   | { t: "teleport"; p: Vec3; n: number }
   /** 스크립트가 내 걷는 속도나 뛰는 힘을 바꿨다 */
-  | { t: "movement"; walkSpeed: number; jumpPower: number }
+  | {
+      t: "movement";
+      walkSpeed: number;
+      jumpPower: number;
+      /** Space를 일찍 떼면 낮게 뛰는지. 옛 서버는 보내지 않는다 */
+      variableJump?: boolean;
+    }
+  /** 스크립트가 내 캐릭터를 위로 튕겼다. power는 jumpPower와 같은 단위 */
+  | { t: "launch"; power: number }
   /** 스크립트가 내 캐릭터의 크기를 정했다. 자리가 나면 그 크기로 바꾸고 pos의 s로 알린다 */
   | { t: "scale"; scale: number }
   /** 화면 위쪽에 계속 떠 있는 글자. 빈 문자열이면 지운다 */
