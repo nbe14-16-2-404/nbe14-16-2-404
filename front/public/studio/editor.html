@@ -419,6 +419,7 @@ http.secret('KEY')  // 자리표시자. 실제 값은 플랫폼이 채움
 korean.canFollow('노력', '역사')  // 두음법칙까지 따짐 → true
 korean.allowedFirstChars('력')     // ['력', '역']
 korean.chosung('사과')             // 'ㅅㄱ'
+await korean.isNoun('사과')        // 사전에 있는 명사인지 → true. 확인하지 못하면 오류가 남
 const { ok, reason } = await player.saveToVocabulary('사과')  // 게스트면 ok = false
 
 market.hasProduct('상품코드')       // 등록한 상품인지 (새 상품은 다시 발행하면 바로 보임)
