@@ -82,6 +82,9 @@ public class Room implements HostApi.Target {
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
+    /** 타고 있는 발판의 자리가 화면과 서버에서 이보다 다르면 탄 것으로 보지 않는다 */
+    static final double MAX_RIDING_GAP = 8;
+    static final long RIDING_MS = 500;
     /** 클릭할 수 있는 거리(캐릭터 중심에서 블록 표면까지). 클라이언트 click.ts 의 MAX_CLICK_DISTANCE 와 같아야 한다 */
     static final double MAX_CLICK_DISTANCE = 32;
     /** 사람이 빠르게 연달아 눌러도 넉넉한 값. 매크로가 스크립트를 쉬지 않고 돌리지 못하게 한다 */
@@ -437,6 +440,28 @@ public class Room implements HostApi.Target {
         p.pos = np;
         p.path.add(np);
         p.yaw = m.path("r").asDouble(0);
+        p.riding = readRiding(m.path("on"));
+        p.ridingUntil = now() + RIDING_MS;
+    }
+
+    private static Riding readRiding(JsonNode on) {
+        double[] offset = vec(on.path("o"), null);
+        if (offset == null) return null;
+        for (double v : offset) if (!Double.isFinite(v)) return null;
+        return new Riding(on.path("id").asString(""), offset);
+    }
+
+    /**
+     * 화면이 보낸 발판과 그 위의 자리를 다른 사람에게 알려도 되는지. 화면의 발판은 서버보다 조금 늦으므로 그만큼의 차이는 받는다.
+     * 많이 다르면 발판이 순간이동했거나 거짓 값이다. 보내면 다른 사람 화면에서 캐릭터가 엉뚱한 곳에 보인다.
+     */
+    private boolean isRiding(PlayerState p) {
+        if (p.riding == null || now() > p.ridingUntil) return false;
+        Part part = parts.get(p.riding.partId);
+        if (part == null) return false;
+        double sum = 0;
+        for (int i = 0; i < 3; i++) sum += sq(part.position[i] + p.riding.offset[i] - p.pos[i]);
+        return sum <= sq(MAX_RIDING_GAP);
     }
 
     /**
@@ -500,6 +525,11 @@ public class Room implements HostApi.Target {
             ArrayNode pos = o.putArray("p");
             for (double v : p.pos) pos.add(Math.round(v * 100) / 100.0);
             o.put("r", Math.round(p.yaw * 100) / 100.0);
+            if (isRiding(p)) {
+                ObjectNode on = o.putObject("on").put("id", p.riding.partId);
+                ArrayNode offset = on.putArray("o");
+                for (double v : p.riding.offset) offset.add(Math.round(v * 100) / 100.0);
+            }
         }
         if (!dirtyParts.isEmpty()) {
             ArrayNode changed = msg.putArray("parts");
@@ -872,6 +902,7 @@ public class Room implements HostApi.Target {
     private void teleport(PlayerState p, double[] pos) {
         p.seq++;
         p.pos = pos.clone();
+        p.riding = null;
         p.path.reset(p.pos);
         p.move.reset(now());
         ObjectNode m = mapper.createObjectNode();
@@ -990,6 +1021,9 @@ public class Room implements HostApi.Target {
         loop.shutdown();
     }
 
+    /** 타고 있는 발판과, 발판의 중심에서 본 캐릭터의 자리 */
+    private record Riding(String partId, double[] offset) {}
+
     private static double[] vec(JsonNode v, double[] fallback) {
         if (!v.isArray() || v.size() != 3) return fallback;
         return new double[] {v.get(0).asDouble(), v.get(1).asDouble(), v.get(2).asDouble()};
@@ -1023,6 +1057,10 @@ public class Room implements HostApi.Target {
         /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
         final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
         long nextChatAt = Long.MIN_VALUE;
+        /** 움직이는 발판 위에 서 있으면 그 발판. 아니면 null */
+        Riding riding;
+        /** 이때까지 새 위치가 오지 않으면 발판에서 내린 것으로 본다. 탭을 숨기면 위치가 오지 않는다 */
+        long ridingUntil;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
         /** 화면 위쪽에 떠 있는 글자와, 그중 마지막으로 화면에 보낸 값 */

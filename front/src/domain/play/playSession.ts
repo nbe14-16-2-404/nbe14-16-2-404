@@ -29,7 +29,7 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
-import { PartMotion, moveWithParts } from "./partMotion";
+import { Follower, PartMotion, moveWithParts, ridingOf } from "./partMotion";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
@@ -46,7 +46,7 @@ type Me = {
   avatar: THREE.Group;
 };
 
-type Other = { avatar: THREE.Group; target: Vec3; yaw: number };
+type Other = { avatar: THREE.Group; follower: Follower; yaw: number };
 
 type Handlers = {
   /** 서버 메시지. 글자로 보여 줄 것(채팅, 순위표 등)은 화면이 그린다 */
@@ -154,7 +154,7 @@ export function startPlaySession(
         for (const p of m.players) {
           const other = others.get(p.id);
           if (other) {
-            other.target = p.p;
+            other.follower.receive(p.p, p.on);
             other.yaw = p.r;
           }
         }
@@ -228,7 +228,7 @@ export function startPlaySession(
     const avatar = createAvatar(p.name, p.color);
     avatar.position.set(...p.p);
     view.scene.add(avatar);
-    others.set(p.id, { avatar, target: p.p, yaw: 0 });
+    others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0 });
   }
 
   /** 말한 캐릭터의 머리 위에 띄운다 */
@@ -345,20 +345,19 @@ export function startPlaySession(
     }
     for (const other of others.values()) {
       // 서버에서 받은 위치 쪽으로 부드럽게 따라간다 (보간)
-      other.avatar.position.lerp(
-        new THREE.Vector3(...other.target),
-        Math.min(1, dt * 12),
-      );
+      other.follower.advance(view.parts, Math.min(1, dt * 12));
+      other.avatar.position.set(...other.follower.pos);
       other.avatar.rotation.y = other.yaw;
     }
     bubbles.expire(now);
     view.render();
 
     sendAcc += dt;
-    if (me && sendAcc >= SEND_INTERVAL) {
+    if (me && motion && sendAcc >= SEND_INTERVAL) {
       sendAcc = 0;
       const [x, y, z] = me.pos.map((v) => Math.round(v * 1000) / 1000);
-      send({ t: "pos", n: me.n, p: [x, y, z], r: me.yaw });
+      const on = ridingOf(me.pos, me.grounded, motion, view.parts);
+      send({ t: "pos", n: me.n, p: [x, y, z], r: me.yaw, on });
       // 마우스를 가만히 두어도 캐릭터나 블록이 움직이면 가리키는 블록이 바뀐다.
       const canClick =
         !dragging && pointer && clickableAt(pointer.x, pointer.y);

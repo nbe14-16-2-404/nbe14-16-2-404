@@ -14,6 +14,9 @@ export type Part = {
 
 export type RoomPlayer = { id: string; name: string; color: string; p: Vec3 };
 
+/** 움직이는 발판 위에 서 있을 때, 그 발판과 발판의 중심에서 본 캐릭터의 자리 */
+export type Riding = { id: string; o: Vec3 };
+
 export type StatRow = {
   id: string;
   name: string;
@@ -48,7 +51,7 @@ export type ServerMessage =
   | InitMessage
   | {
       t: "tick";
-      players: { id: string; p: Vec3; r: number }[];
+      players: { id: string; p: Vec3; r: number; on?: Riding }[];
       parts?: Part[];
       removed?: string[];
       /** 새로 클릭을 받게 된 블록 id */
@@ -70,7 +73,7 @@ export type ServerMessage =
   | { t: "chat"; id: string; name: string; text: string };
 
 export type ClientMessage =
-  | { t: "pos"; n: number; p: Vec3; r: number }
+  | { t: "pos"; n: number; p: Vec3; r: number; on?: Riding }
   | { t: "chat"; text: string }
   /** 블록을 클릭했다 */
   | { t: "click"; id: string }
