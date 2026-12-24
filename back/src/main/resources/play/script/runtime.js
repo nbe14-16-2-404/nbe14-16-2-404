@@ -18,6 +18,7 @@
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
+//  - players.onKey('E', fn)        ≈ UserInputService.InputBegan (로블록스는 LocalScript 에서 받아 RemoteEvent 로 보내지만, 여기서는 서버 스크립트가 바로 받는다)
 //  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
 //  - players.onRespawn(fn)         ≈ Player.CharacterAdded:Connect(fn) (처음 들어올 때는 부르지 않는다)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
@@ -249,6 +250,7 @@
     host.setMovement(id, move.walkSpeed, move.jumpPower);
   };
   const playerTexts = new Map(); // id -> 화면 위쪽에 떠 있는 글자
+  const keyHandlers = new Map(); // 키(대문자나 숫자) -> [fn]
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
   class Player {
@@ -326,6 +328,18 @@
     onRespawn(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); respawnHandlers.push(fn); },
     /** 플레이어가 채팅을 치면 (player, text) */
     onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
+    /** 플레이어가 키를 누르면 (player). 누르고 있어도 한 번만 실행된다 */
+    onKey(key, fn) {
+      if (typeof key !== 'string' || !/^[a-zA-Z0-9]$/.test(key)) throw new TypeError("onKey 의 키는 영문자나 숫자 한 글자여야 합니다. 예: 'E', '1'");
+      if (/[wasd]/i.test(key)) throw new TypeError('W, A, S, D 는 이동에 쓰는 키라 onKey 로 받을 수 없습니다');
+      if (typeof fn !== 'function') throw new TypeError('onKey 에는 함수를 넘겨야 합니다');
+      const name = key.toUpperCase();
+      if (!keyHandlers.has(name)) {
+        keyHandlers.set(name, []);
+        host.listenKey(name);
+      }
+      keyHandlers.get(name).push(fn);
+    },
     /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
     onPurchase(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); purchaseHandlers.push(fn); },
     all() { return [...playerObjs.values()]; },
@@ -550,6 +564,13 @@
         const p = playerObjs.get(e.playerId);
         if (!p) break;
         for (const fn of chatHandlers.slice()) safeCall(fn, p, e.text);
+        break;
+      }
+      case 'key': {
+        const p = playerObjs.get(e.playerId);
+        const fns = keyHandlers.get(e.key);
+        if (!p || !fns) break;
+        for (const fn of fns.slice()) safeCall(fn, p);
         break;
       }
       case 'fetch': {

@@ -22,6 +22,7 @@ import {
 } from "../../../public/studio/engine.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
+import { keyToSend } from "./keyInput";
 import type {
   ClientMessage,
   InitMessage,
@@ -84,6 +85,8 @@ export function startPlaySession(
   // 스크립트가 클릭을 받는 블록
   const clickable = new Set<string>();
   const gesture = new ClickGesture();
+  // 스크립트가 받는 키. 다시 연결하면 세션을 새로 만들므로 옛 목록이 남지 않는다
+  const scriptKeys = new Set<string>();
   // 마우스가 있는 자리. 아직 움직인 적이 없으면 null
   let pointer: { x: number; y: number } | null = null;
   let frameId = 0;
@@ -166,6 +169,7 @@ export function startPlaySession(
           clickable.delete(id);
         }
         for (const id of m.clickable ?? []) clickable.add(id);
+        for (const key of m.keys ?? []) scriptKeys.add(key);
         return;
       case "join":
         return addOther(m.player);
@@ -199,8 +203,9 @@ export function startPlaySession(
     }
     motion = new PartMotion(view);
     for (const part of m.parts) view.upsertPart(part);
-    // 백엔드가 아직 옛 버전이면 clickable이 없다.
+    // 백엔드가 아직 옛 버전이면 clickable과 keys가 없다.
     for (const id of m.clickable ?? []) clickable.add(id);
+    for (const key of m.keys ?? []) scriptKeys.add(key);
     for (const p of m.players) {
       if (p.id !== m.you) {
         addOther(p);
@@ -274,6 +279,8 @@ export function startPlaySession(
       }
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       keys.add(e.code);
+      const key = keyToSend(e, scriptKeys);
+      if (key) send({ t: "key", key });
     },
     { signal },
   );

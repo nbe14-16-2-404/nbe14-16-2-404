@@ -106,11 +106,13 @@ declare const workspace: {
   create(props: PartProps): Part;
 };
 
-/** 플레이어 입장·퇴장·채팅 */
+/** 플레이어 입장·퇴장·채팅·키 입력 */
 declare const players: {
   onJoin(fn: (player: Player) => any): void;
   onLeave(fn: (player: Player) => any): void;
   onChat(fn: (player: Player, text: string) => any): void;
+  /** 플레이어가 키를 누르면 실행. 누르고 있어도 한 번만 실행된다. 키는 영문자나 숫자 한 글자이고, 이동에 쓰는 W A S D 는 받을 수 없다. 예: players.onKey('E', (player) => { }) */
+  onKey(key: string, fn: (player: Player) => any): void;
   /** 맵 밖으로 떨어지거나 respawn()으로 되살아나면 실행한다. 처음 들어올 때는 실행하지 않는다 */
   onRespawn(fn: (player: Player) => any): void;
   /** 플레이어가 상품을 샀을 때 */

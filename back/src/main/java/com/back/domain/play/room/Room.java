@@ -91,6 +91,8 @@ public class Room implements HostApi.Target {
     static final double MAX_CLICK_DISTANCE = 32;
     /** 사람이 빠르게 연달아 눌러도 넉넉한 값. 매크로가 스크립트를 쉬지 않고 돌리지 못하게 한다 */
     static final int CLICK_MIN_INTERVAL_MS = 100;
+    /** 한 사람이 같은 키를 다시 누를 수 있을 때까지. 클릭과 같은 이유로 막는다. 다른 키를 거의 함께 누른 것은 정상이라 키마다 따로 센다 */
+    static final int KEY_MIN_INTERVAL_MS = 100;
     /** 구매 창을 닫은 뒤 다시 띄울 수 있을 때까지. 닿을 때마다 부르는 스크립트가 구매 창으로 화면을 도배하지 못하게 한다 */
     static final int PURCHASE_GAP_MS = 3000;
     /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
@@ -145,8 +147,11 @@ public class Room implements HostApi.Target {
     private final Set<String> clickableParts = new LinkedHashSet<>();
     /** 그중 아직 화면에 알리지 않은 것 */
     private final Set<String> newClickableParts = new LinkedHashSet<>();
-    /** 이때까지는 누가 눌러도 클릭을 받지 않는다 */
-    private long nextRoomClickAt = Long.MIN_VALUE;
+    /** 스크립트가 받는 키(대문자나 숫자). 화면은 이 키만 보낸다 */
+    private final Set<String> listenedKeys = new LinkedHashSet<>();
+    /** 그중 아직 화면에 알리지 않은 것 */
+    private final Set<String> newListenedKeys = new LinkedHashSet<>();
+    private final InputRest inputRest = new InputRest();
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -322,6 +327,7 @@ public class Room implements HostApi.Target {
         init.put("dimension", dimension);
         init.set("parts", mapper.valueToTree(parts.values()));
         clickableParts.forEach(init.putArray("clickable")::add);
+        listenedKeys.forEach(init.putArray("keys")::add);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
@@ -399,6 +405,7 @@ public class Room implements HostApi.Target {
             case "pos" -> onPosition(p, m);
             case "chat" -> onChat(p, m.path("text").asString(""));
             case "click" -> onClick(p, m.path("id").asString(""));
+            case "key" -> onKey(p, m.path("key").asString(""));
             case "purchaseClosed" -> onPurchaseClosed(p);
             default -> {
             }
@@ -476,13 +483,24 @@ public class Room implements HostApi.Target {
         // 화면은 지금 위치로, 서버는 마지막으로 받은 위치로 재므로 조금 더 멀어도 받는다
         if (distance(p.pos, parts.get(partId)) > MAX_CLICK_DISTANCE + MOVE_SLACK) return;
         long start = now();
-        if (start < p.nextClickAt || start < nextRoomClickAt) return;
+        if (start < p.nextClickAt || inputRest.isResting(start)) return;
         dispatch("click", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
         // 스크립트가 끝난 때부터 센다. 시작할 때부터 세면 느린 스크립트가 도는 동안 밀린 클릭이 쉬지 않고 이어서 실행된다
         long end = now();
         p.nextClickAt = end + CLICK_MIN_INTERVAL_MS;
-        // 여러 명이 번갈아 눌러도 틱과 이동이 멈추지 않게, 스크립트가 돈 시간만큼은 방 전체가 클릭을 쉰다. 빠른 스크립트는 거의 쉬지 않는다
-        nextRoomClickAt = end + (end - start);
+        inputRest.add(start, end);
+    }
+
+    /** 플레이어가 키를 눌렀다. 화면은 스크립트가 받는 키만 보내지만, 고친 화면도 있으므로 여기서도 확인한다 */
+    private void onKey(PlayerState p, String key) {
+        if (!listenedKeys.contains(key)) return;
+        long start = now();
+        if (start < p.nextKeyAt.getOrDefault(key, Long.MIN_VALUE) || inputRest.isResting(start)) return;
+        dispatch("key", mapper.createObjectNode().put("playerId", p.id).put("key", key));
+        // 클릭처럼 스크립트가 끝난 때부터 센다
+        long end = now();
+        p.nextKeyAt.put(key, end + KEY_MIN_INTERVAL_MS);
+        inputRest.add(start, end);
     }
 
     /** 점에서 블록 표면까지의 거리. 블록 안이면 0 */
@@ -550,6 +568,10 @@ public class Room implements HostApi.Target {
         if (!newClickableParts.isEmpty()) {
             newClickableParts.forEach(msg.putArray("clickable")::add);
             newClickableParts.clear();
+        }
+        if (!newListenedKeys.isEmpty()) {
+            newListenedKeys.forEach(msg.putArray("keys")::add);
+            newListenedKeys.clear();
         }
         broadcast(msg);
 
@@ -691,6 +713,13 @@ public class Room implements HostApi.Target {
     @Override
     public void setClickable(String id) {
         if (parts.containsKey(id) && clickableParts.add(id)) newClickableParts.add(id);
+    }
+
+    @Override
+    public void listenKey(String key) {
+        // 스크립트가 내장 함수를 바꿔 runtime.js 의 검사를 피해도, 화면에 보내는 목록이 끝없이 늘지 않게 한다
+        if (!key.matches("[A-Z0-9]")) return;
+        if (listenedKeys.add(key)) newListenedKeys.add(key);
     }
 
     @Override
@@ -1093,6 +1122,8 @@ public class Room implements HostApi.Target {
         String screenText = "";
         String sentScreenText = "";
         long nextClickAt = Long.MIN_VALUE;
+        /** 키 → 그 키를 다시 받는 시각. 스크립트가 받는 키만 들어간다 */
+        final Map<String, Long> nextKeyAt = new HashMap<>();
         /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
         int missedPings;
         /** 스크립트가 정한 되살아날 자리. 없으면 null 이고 시작 지점에서 되살아난다 */

@@ -37,6 +37,8 @@ export type InitMessage = {
   parts: Part[];
   /** 스크립트가 클릭을 받는 블록 id */
   clickable: string[];
+  /** 스크립트가 받는 키. 대문자나 숫자 한 글자 */
+  keys: string[];
   players: RoomPlayer[];
 };
 
@@ -58,6 +60,8 @@ export type ServerMessage =
       removed?: string[];
       /** 새로 클릭을 받게 된 블록 id */
       clickable?: string[];
+      /** 스크립트가 새로 받게 된 키 */
+      keys?: string[];
     }
   | { t: "join"; player: RoomPlayer }
   | { t: "leave"; id: string }
@@ -79,4 +83,6 @@ export type ClientMessage =
   | { t: "chat"; text: string }
   /** 블록을 클릭했다 */
   | { t: "click"; id: string }
+  /** 스크립트가 받는 키를 눌렀다 */
+  | { t: "key"; key: string }
   | { t: "purchaseClosed" };
