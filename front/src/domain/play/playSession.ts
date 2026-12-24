@@ -200,7 +200,10 @@ export function startPlaySession(
     if (view) return;
 
     try {
-      view = new SceneView(container, { dimension: m.dimension });
+      view = new SceneView(container, {
+        dimension: m.dimension,
+        background: m.skyColor,
+      });
     } catch {
       // 브라우저가 WebGL을 못 쓰는 경우. 그냥 두면 "연결 중"에 멈춘 채 방의 자리만 차지한다.
       stop();

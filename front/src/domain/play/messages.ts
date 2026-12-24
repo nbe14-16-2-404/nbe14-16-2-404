@@ -37,6 +37,8 @@ export type InitMessage = {
   title: string;
   draft: boolean;
   dimension: "2d" | "3d";
+  /** 맵의 배경색. 백엔드가 아직 옛 버전이면 없다 */
+  skyColor?: string;
   parts: Part[];
   /** 스크립트가 클릭을 받는 블록 id */
   clickable: string[];
