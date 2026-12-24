@@ -124,8 +124,15 @@ export default function ClientLayout({
             </span>
           )}
         </button>
-        <Link href="/" className="mr-auto text-lg font-bold">
-          어의없네
+        <Link href="/" className="mr-auto shrink-0">
+          {/* width와 height는 원본 크기. 비율을 미리 알려 줘서, 이미지가 늦게 와도 머리말이 밀리지 않는다 */}
+          <img
+            src="/brand/logo.png"
+            alt="어의없네"
+            width={338}
+            height={108}
+            className="h-9 w-auto"
+          />
         </Link>
         {/* 로그인 확인 전에는 버튼을 숨긴다. 로그인한 사용자에게 "로그인" 버튼이 깜빡이지 않게 하되, 자리는 지켜서 머리말 높이가 변하지 않게 한다. */}
         {!isAuthChecked && <div className="invisible">{loginLink}</div>}
