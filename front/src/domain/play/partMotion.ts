@@ -1,0 +1,167 @@
+// 스크립트가 옮긴 블록을 부드럽게 보여 준다.
+// 서버는 바뀐 위치를 초당 20번까지만 보내므로, 받은 대로 그리면 뚝뚝 끊긴다. 받은 자리까지 조금씩 옮겨 간다.
+// 충돌도 화면에 보이는 자리로 계산하게 SceneView.parts의 위치를 함께 바꾼다.
+import { PLAYER_HALF, moveAndCollide } from "../../../public/studio/engine.js";
+import type { Part, Vec3 } from "./messages";
+
+// 한 번에 이보다 멀리 옮기면 순간이동으로 보고 바로 옮긴다.
+const MAX_SLIDE_DISTANCE = 8;
+// 처음 움직이거나 한참 쉬었다 움직일 때 어림하는 간격(ms)
+const FIRST_INTERVAL = 100;
+// 스크립트가 블록을 옮기는 간격으로 볼 범위(ms). 서버 틱(50ms)보다 짧을 수는 없다.
+const MIN_INTERVAL = 50;
+const MAX_INTERVAL = 250;
+// 다음 위치가 조금 늦게 와도 멈칫하지 않게, 간격보다 조금 길게 옮긴다.
+const SLIDE_RATIO = 1.25;
+
+type Motion = {
+  from: Vec3;
+  to: Vec3;
+  startedAt: number;
+  /** 옮기는 간격의 평균. 간격이 들쭉날쭉해도 속도가 고르게 */
+  interval: number;
+};
+
+/** 이번 프레임에 움직인 블록과 움직인 만큼 */
+export type MovedPart = { part: Part; delta: Vec3 };
+
+/** SceneView에서 쓰는 부분만. 테스트에서 3D 화면 없이 확인하려고 나눴다 */
+type PartView = {
+  parts: Map<string, Part>;
+  upsertPart: (part: Part) => unknown;
+  movePart: (id: string, position: Vec3) => void;
+};
+
+export class PartMotion {
+  private readonly view: PartView;
+  private readonly motions = new Map<string, Motion>();
+  private readonly moving = new Set<string>();
+
+  constructor(view: PartView) {
+    this.view = view;
+  }
+
+  /** 서버가 보낸 블록을 반영한다. 색 같은 것은 바로 바꾸고, 위치는 advance()가 조금씩 옮긴다 */
+  update(part: Part, now: number) {
+    const shown = this.view.parts.get(part.id);
+    const motion = this.motions.get(part.id);
+    const last = motion?.to ?? shown?.position;
+    const distance = last ? distanceOf(last, part.position) : 0;
+
+    // 크기가 함께 바뀌면 바로 옮긴다. 크기만 먼저 바뀌면 붙어 있던 블록끼리 벌어져 보인다.
+    if (
+      !shown ||
+      distance > MAX_SLIDE_DISTANCE ||
+      part.size.some((v, i) => v !== shown.size[i])
+    ) {
+      this.remove(part.id);
+      this.view.upsertPart(part);
+      return;
+    }
+
+    this.view.upsertPart({ ...part, position: shown.position });
+    if (distance === 0) return;
+
+    this.motions.set(part.id, {
+      // 마지막 프레임 뒤로 흐른 시간만큼 더 간 자리부터. 그러지 않으면 새로 받을 때마다 멈칫한다.
+      from: motion ? positionAt(motion, now) : shown.position,
+      to: part.position,
+      startedAt: now,
+      interval: nextInterval(motion, now),
+    });
+    this.moving.add(part.id);
+  }
+
+  remove(id: string) {
+    this.motions.delete(id);
+    this.moving.delete(id);
+  }
+
+  /** 매 프레임 부른다. 움직이는 블록을 지금 있어야 할 자리로 옮긴다 */
+  advance(now: number) {
+    const moved: MovedPart[] = [];
+    for (const id of this.moving) {
+      const motion = this.motions.get(id)!;
+      const part = this.view.parts.get(id)!;
+      const before = part.position;
+      const position = positionAt(motion, now);
+      this.view.movePart(id, position);
+      if (position === motion.to) this.moving.delete(id);
+      moved.push({
+        part,
+        delta: position.map((v, i) => v - before[i]) as Vec3,
+      });
+    }
+    return moved;
+  }
+}
+
+/** 그때 있어야 할 자리. 다 갔으면 to를 그대로 돌려준다 */
+function positionAt({ from, to, startedAt, interval }: Motion, now: number) {
+  const t = Math.max(0, now - startedAt) / (interval * SLIDE_RATIO);
+  return t >= 1 ? to : (from.map((v, i) => v + (to[i] - v) * t) as Vec3);
+}
+
+function nextInterval(motion: Motion | undefined, now: number) {
+  const gap = motion ? now - motion.startedAt : Infinity;
+  if (!motion || gap > MAX_INTERVAL * 2) return FIRST_INTERVAL;
+  const measured = Math.min(MAX_INTERVAL, Math.max(MIN_INTERVAL, gap));
+  return motion.interval * 0.7 + measured * 0.3;
+}
+
+const distanceOf = (a: Vec3, b: Vec3) =>
+  Math.hypot(...a.map((v, i) => v - b[i]));
+
+/** 캐릭터가 밟고 있는 블록. 여러 개에 걸쳐 있으면 가장 많이 밟은 것 */
+export function partUnder(pos: Vec3, parts: Iterable<Part>) {
+  let best: Part | null = null;
+  let bestArea = 0;
+  for (const part of parts) {
+    if (part.canCollide === false) continue;
+    const top = part.position[1] + part.size[1] / 2;
+    if (Math.abs(pos[1] - PLAYER_HALF[1] - top) > 0.05) continue;
+    const [w, d] = [0, 2].map((i) => overlapLength(pos, part, i));
+    if (w > 0 && d > 0 && w * d > bestArea) {
+      best = part;
+      bestArea = w * d;
+    }
+  }
+  return best;
+}
+
+const overlapLength = (pos: Vec3, part: Part, i: number) =>
+  Math.min(pos[i] + PLAYER_HALF[i], part.position[i] + part.size[i] / 2) -
+  Math.max(pos[i] - PLAYER_HALF[i], part.position[i] - part.size[i] / 2);
+
+/** 밟고 있던 블록이 움직인 만큼 캐릭터도 옮긴다. 벽에 막히면 거기서 멈춘다 */
+export function carry(
+  pos: Vec3,
+  delta: Vec3,
+  parts: Iterable<Part>,
+  lockZ: boolean,
+) {
+  // 이미 겹친 블록은 뺀다. 발판과 함께 온 난간이 캐릭터보다 먼저 옮겨져 겹친 것이라, 부딪히면 난간 반대쪽으로 밀려난다.
+  const others = [...parts].filter(
+    (part) => ![0, 1, 2].every((i) => overlapLength(pos, part, i) > 0),
+  );
+  moveAndCollide(pos, [...delta], 1, others, lockZ);
+}
+
+/** 옆에서 다가온 블록이 캐릭터를 파고들었으면 가던 쪽으로 밀어낸다. 그냥 두면 충돌 계산이 블록 꼭대기로 올려 버린다 */
+export function push(
+  pos: Vec3,
+  { part, delta }: MovedPart,
+  parts: Iterable<Part>,
+  lockZ: boolean,
+) {
+  if (part.canCollide === false) return;
+  if (![0, 1, 2].every((i) => overlapLength(pos, part, i) > 0)) return;
+  for (const i of lockZ ? [0] : [0, 2]) {
+    const depth = overlapLength(pos, part, i);
+    // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다.
+    if (delta[i] === 0 || depth > Math.abs(delta[i])) continue;
+    const out: Vec3 = [0, 0, 0];
+    out[i] = Math.sign(delta[i]) * (depth + 1e-4);
+    return carry(pos, out, parts, lockZ);
+  }
+}
