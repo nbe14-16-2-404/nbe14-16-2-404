@@ -61,8 +61,7 @@ test("발판이 순간이동하면 따라가지 않고, 발판이 사라지면 �
   other.receive([0, STAND, 0], { id: "lift", o: [0, STAND, 0] });
   other.advance(parts, RATIO);
   moveTo(500);
-  other.receive([0, STAND, 0], undefined);
-  other.advance(parts, RATIO);
+  other.advance(parts, 0); // 비율이 0이면 발판에 실려 가는 움직임만 남는다
   assert.equal(other.pos[0], 0);
 
   other.receive([3, STAND, 0], { id: "lift", o: [0, STAND, 0] });
