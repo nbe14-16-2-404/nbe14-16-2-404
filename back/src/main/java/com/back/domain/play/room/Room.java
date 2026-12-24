@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -77,7 +78,7 @@ public class Room implements HostApi.Target {
     static final double VOID_Y = -80;
     /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
     static final double TOUCH_MARGIN = 0.15;
-    /** 블록을 한 번에 이보다 멀리 옮기면 순간이동으로 본다. 화면도 이때는 부드럽게 옮기지 않는다. partMotion.ts 와 같아야 한다 */
+    /** 블록을 한 번에 이보다 멀리 옮기면 순간이동으로 본다. 화면도 이때는 부드럽게 옮기지 않는다. partMotion.ts 의 MAX_SLIDE_DISTANCE 와 같아야 한다 */
     private static final double MAX_PART_STEP = 8;
     static final int MAX_PARTS = 3000;
     static final int MAX_QUESTION_CHARS = 100;
@@ -160,8 +161,13 @@ public class Room implements HostApi.Target {
     private final Map<Integer, Timer> timers = new HashMap<>();
     /** moveTo 로 움직이고 있는 블록 id → 그 이동 */
     private final Map<String, Move> moves = new LinkedHashMap<>();
-    /** 지난 닿음 판정 뒤에 옮겨진 블록 id → 그때 있던 자리. 블록이 어느 쪽에서 다가와 닿았는지 볼 때 쓴다 */
-    private Map<String, double[]> movedFrom = new HashMap<>();
+    /**
+     * 옮겨진 블록 id → (그때의 touchTurn → 옮기기 전 자리). 블록이 어느 쪽에서 다가와 닿았는지 볼 때 쓴다.
+     * 한 사람의 핸들러가 옮긴 블록을 뒤의 사람은 같은 틱에 이미 옮겨진 자리로 판정하므로, 사람마다 마지막 판정 뒤의 이동만 골라 본다.
+     */
+    private final Map<String, TreeMap<Integer, double[]>> movedFrom = new HashMap<>();
+    /** 지금까지 한 사람씩 닿음을 판정한 횟수 */
+    private int touchTurn;
     private final Set<String> dirtyParts = new LinkedHashSet<>();
     private final Set<String> removedParts = new LinkedHashSet<>();
     /** 스크립트가 클릭을 받는 블록. 화면이 커서를 바꾸고 클릭을 보낼 수 있게 알려 준다 */
@@ -337,6 +343,7 @@ public class Room implements HostApi.Target {
             emptyClose = null;
         }
         PlayerState p = new PlayerState();
+        p.touchTurn = touchTurn;
         p.id = "u" + (++playerSeq);
         p.name = name;
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
@@ -729,7 +736,7 @@ public class Room implements HostApi.Target {
             Part part = parts.get(entry.getKey());
             double[] at = entry.getValue().positionAt(t);
             if (!Arrays.equals(part.position, at)) {
-                movedFrom.putIfAbsent(part.id, part.position);
+                recordMove(part);
                 part.position = at;
                 dirtyParts.add(part.id);
             }
@@ -762,9 +769,7 @@ public class Room implements HostApi.Target {
 
     /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에 touch, 떨어진 순간에 touchEnded 이벤트를 보낸다 (로블록스 Touched, TouchEnded 와 같음). */
     private void detectTouches() {
-        // 핸들러가 지금부터 옮기는 블록은 다음 판정에서도 봐야 하므로 새로 모은다
-        Map<String, double[]> partsFrom = movedFrom;
-        movedFrom = new HashMap<>();
+        int firstTurn = touchTurn;
         for (PlayerState p : new ArrayList<>(players.values())) {
             // 지난 틱부터 지나온 블록을 처음 닿은 순서로, 그다음에 움직이지 않았는데 닿은 블록(블록이 다가온 경우)
             Map<String, Double> touchedAt = new LinkedHashMap<>();
@@ -780,8 +785,9 @@ public class Room implements HostApi.Target {
             for (String partId : touchedAt.keySet()) {
                 if (p.touching.contains(partId)) continue;
                 Part part = parts.get(partId);
-                sides.put(partId, p.path.touchedSide(part, partFrom(part, partsFrom), half, TOUCH_MARGIN, "2d".equals(dimension), solids));
+                sides.put(partId, p.path.touchedSide(part, partFrom(part, p.touchTurn), half, TOUCH_MARGIN, "2d".equals(dimension), solids));
             }
+            p.touchTurn = ++touchTurn;
             p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
 
             Set<String> notified = new LinkedHashSet<>(p.touching);
@@ -797,6 +803,16 @@ public class Room implements HostApi.Target {
             p.touching = notified;
             for (String partId : ended) dispatchTouch("touchEnded", p, partId, null);
         }
+        // 이번 판정 전에 옮긴 것은 모두가 보았다
+        movedFrom.values().removeIf(moves -> {
+            moves.headMap(firstTurn, true).clear();
+            return moves.isEmpty();
+        });
+    }
+
+    /** 블록을 옮기기 직전에 부른다 */
+    private void recordMove(Part part) {
+        movedFrom.computeIfAbsent(part.id, id -> new TreeMap<>()).putIfAbsent(touchTurn, part.position);
     }
 
     /** 되살아난 플레이어를 틱마다 한 번 알린다. 핸들러가 다시 respawn 을 불러도 다음 틱에 알리므로 끝없이 되풀이되어 방이 멈추지 않는다 */
@@ -806,10 +822,12 @@ public class Room implements HostApi.Target {
         for (PlayerState p : respawned) dispatch("respawn", mapper.createObjectNode().put("playerId", p.id));
     }
 
-    /** 지난 닿음 판정 때 블록이 있던 자리. 순간이동했으면 다가온 쪽이 없으므로 지금 자리 */
-    private double[] partFrom(Part part, Map<String, double[]> partsFrom) {
-        // 앞 사람의 핸들러가 방금 옮긴 블록은 movedFrom 에만 있다
-        double[] from = partsFrom.getOrDefault(part.id, movedFrom.getOrDefault(part.id, part.position));
+    /** 이 사람을 마지막으로 판정한 때(turn) 블록이 있던 자리. 순간이동했으면 다가온 쪽이 없으므로 지금 자리 */
+    private double[] partFrom(Part part, int turn) {
+        TreeMap<Integer, double[]> moves = movedFrom.get(part.id);
+        Map.Entry<Integer, double[]> first = moves == null ? null : moves.ceilingEntry(turn);
+        if (first == null) return part.position;
+        double[] from = first.getValue();
         double sum = 0;
         for (int i = 0; i < 3; i++) sum += sq(part.position[i] - from[i]);
         return sum > sq(MAX_PART_STEP) ? part.position : from;
@@ -847,7 +865,7 @@ public class Room implements HostApi.Target {
             case "name" -> p.name = v.asString(p.name);
             case "shape" -> p.shape = v.asString(p.shape);
             case "position" -> {
-                movedFrom.putIfAbsent(id, p.position);
+                recordMove(p);
                 p.position = vec(v, p.position);
                 moves.remove(id);
             }
@@ -1438,6 +1456,8 @@ public class Room implements HostApi.Target {
         Outbox outbox;
         double[] pos;
         final MovePath path = new MovePath();
+        /** 이 사람의 닿음을 마지막으로 판정한 때의 Room.touchTurn */
+        int touchTurn;
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
         int seq;
