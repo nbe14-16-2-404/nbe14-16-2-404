@@ -79,6 +79,15 @@ export function createGame(title: string, startFrom: StartFrom) {
   );
 }
 
+// POST /api/v1/game-apps/{id}/duplicate. 상품·비밀키·저장값은 복사되지 않는다. 비공개 처리된 게임은 403-4.
+export function duplicateGame(id: number) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps/{id}/duplicate", {
+      params: { path: { id } },
+    }),
+  );
+}
+
 // DELETE /api/v1/game-apps/{id}. 발행 전 게임만. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8.
 export function deleteGame(id: number) {
   return call<null>(() =>

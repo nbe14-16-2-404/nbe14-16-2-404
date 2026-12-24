@@ -11,6 +11,7 @@ import {
   type MyGameAppPage,
   createGame,
   deleteGame,
+  duplicateGame,
   editorUrl,
   getGameTemplates,
   getMyGames,
@@ -33,7 +34,8 @@ export default withLogin(function Page() {
   const [games, setGames] = useState<MyGameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [isCreating, setIsCreating] = useState(false);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  // 삭제하거나 복제하는 중인 게임이 있으면 두 버튼을 모두 잠근다.
+  const [isChanging, setIsChanging] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
   const [templates, setTemplates] = useState<GameTemplateDto[]>([]);
   // "blank:3d", "blank:2d" 또는 "template:이름"
@@ -110,7 +112,7 @@ export default withLogin(function Page() {
   };
 
   const handleDelete = async (game: GameAppDto) => {
-    if (deletingId !== null) return;
+    if (isChanging) return;
     if (
       !confirm(
         `'${game.title}' 게임을 삭제할까요?\n맵, 스크립트, 비밀키, 저장값이 모두 지워지고 되돌릴 수 없어요.`,
@@ -118,12 +120,31 @@ export default withLogin(function Page() {
     )
       return;
 
-    setDeletingId(game.id);
+    setIsChanging(true);
     const res = await deleteGame(game.id);
-    setDeletingId(null);
+    setIsChanging(false);
     if (!res.ok) alert(res.msg);
 
     // 실패했어도 다른 탭에서 발행했거나 지웠을 수 있으므로 목록을 다시 읽는다.
+    setReloadCount((count) => count + 1);
+  };
+
+  const handleDuplicate = async (game: GameAppDto) => {
+    if (isChanging) return;
+    if (
+      !confirm(
+        `'${game.title}' 게임을 복제할까요?\n마지막으로 저장한 맵과 스크립트로 새 게임을 만들어요. 상품, 비밀키, 저장값은 복사하지 않아요.`,
+      )
+    )
+      return;
+
+    setIsChanging(true);
+    const res = await duplicateGame(game.id);
+    setIsChanging(false);
+    if (!res.ok) alert(res.msg);
+
+    // 새 게임은 첫 쪽 맨 위에 나온다. 응답만 못 받았을 수도 있으므로 실패해도 다시 읽는다.
+    setPage(1);
     setReloadCount((count) => count + 1);
   };
 
@@ -206,12 +227,23 @@ export default withLogin(function Page() {
                   플레이
                 </Link>
               )}
+              {game.status !== "HIDDEN" && (
+                <button
+                  type="button"
+                  className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
+                  aria-label={`${game.title} 복제`}
+                  disabled={isChanging}
+                  onClick={() => handleDuplicate(game)}
+                >
+                  복제
+                </button>
+              )}
               {game.status === "DRAFT" && (
                 <button
                   type="button"
                   className="rounded border border-red-600 px-3 py-1 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"
                   aria-label={`${game.title} 삭제`}
-                  disabled={deletingId !== null}
+                  disabled={isChanging}
                   onClick={() => handleDelete(game)}
                 >
                   삭제

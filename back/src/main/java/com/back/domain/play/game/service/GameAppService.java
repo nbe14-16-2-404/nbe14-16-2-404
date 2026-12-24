@@ -97,6 +97,30 @@ public class GameAppService {
                 sample.allowedHosts(), sample.place());
     }
 
+    /**
+     * 내 게임의 초안을 복사해 새 초안을 만든다. 상품·비밀키·저장값·발행한 버전은 복사하지 않는다.
+     * 비공개 처리된 게임은 403-4. 복제해서 다시 발행하면 비공개 처리가 소용없어진다.
+     */
+    @Transactional
+    public GameApp duplicate(Member actor, long id) {
+        GameApp original = gameAppRepository.findById(id).get();
+        original.checkOwner(actor);
+        if (original.getStatus() == GameAppStatus.HIDDEN)
+            throw new ServiceException("403-4", "운영자가 비공개로 바꾼 게임은 복제할 수 없습니다.");
+
+        GameVersion draft = findVersion(id, GameVersion.DRAFT);
+        return create(original.getOwner(), copyTitle(draft.getTitle()), draft.getDescription(),
+                draft.getAllowedHosts(), toPlace(draft));
+    }
+
+    /** 제목이 길면 뒤를 잘라 " 복사본"까지 40자에 맞춘다. */
+    private static String copyTitle(String title) {
+        String suffix = " 복사본";
+        int end = Math.min(title.length(), GameApp.MAX_TITLE_CHARS - suffix.length());
+        if (Character.isHighSurrogate(title.charAt(end - 1))) end--; // 이모지를 반으로 자르지 않는다
+        return title.substring(0, end) + suffix;
+    }
+
     @Transactional(readOnly = true)
     public GameDraftDto findDraft(Member actor, long id) {
         GameApp gameApp = gameAppRepository.findById(id).get();

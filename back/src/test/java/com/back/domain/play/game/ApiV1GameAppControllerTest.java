@@ -609,6 +609,65 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("복제: 저장한 초안의 맵·스크립트·모듈·허용 도메인으로 발행 전 게임을 만든다. 비밀키는 복사하지 않고, 복사본을 고쳐도 원본은 그대로다")
+    @WithUserDetails("user1")
+    void duplicate() throws Exception {
+        long originalId = gameId;
+        gameAppService.publish(memberService.findByUsername("user1").get(), originalId);
+        mvc.perform(put(URL + "/" + originalId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "%s😀나머지", "description": "설명", "allowedHosts": ["api.example.com"],
+                 "place": {"dimension": "2d", "script": "print(1);", "parts": [{"id": "p1", "name": "바닥"}],
+                           "modules": [{"name": "score", "code": "module.exports = 1;"}]}}
+                """.formatted("가".repeat(35)))).andExpect(status().isOk());
+        gameSecretRepository.save(new GameSecret(gameAppRepository.findById(originalId).get(), "KEY", "암호문"));
+
+        mvc.perform(post(URL + "/" + originalId + "/duplicate"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.resultCode").value("201-1"))
+                .andExpect(jsonPath("$.data.title").value("가".repeat(35) + " 복사본")) // 40자에 맞추되 이모지를 반으로 자르지 않는다
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.publishedVersion").value(0));
+
+        gameId = gameAppService.findMyPage(memberService.findByUsername("user1").get(), 1, 1).getContent().getFirst().getId();
+        assertThat(gameId).isNotEqualTo(originalId);
+        mvc.perform(get(URL + "/" + gameId + "/draft"))
+                .andExpect(jsonPath("$.data.game.description").value("설명"))
+                .andExpect(jsonPath("$.data.place.dimension").value("2d"))
+                .andExpect(jsonPath("$.data.place.script").value("print(1);"))
+                .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"))
+                .andExpect(jsonPath("$.data.place.modules[0].code").value("module.exports = 1;"))
+                .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));
+        assertThat(gameSecretRepository.findByGameAppIdOrderByName(gameId)).isEmpty();
+
+        save("print(2);").andExpect(status().isOk());
+        mvc.perform(get(URL + "/" + originalId + "/draft")).andExpect(jsonPath("$.data.place.script").value("print(1);"));
+    }
+
+    @Test
+    @DisplayName("복제: 주인이 아니면 운영자라도 403-3, 없는 게임은 404-1")
+    @WithUserDetails("admin")
+    void duplicateRequiresOwner() throws Exception {
+        mvc.perform(post(URL + "/" + gameId + "/duplicate"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-3"));
+        mvc.perform(post(URL + "/" + Long.MAX_VALUE + "/duplicate"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
+    @DisplayName("복제: 비공개 처리된 게임은 403-4")
+    @WithUserDetails("user1")
+    void duplicateHidden() throws Exception {
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        gameAppService.hide(gameId);
+
+        mvc.perform(post(URL + "/" + gameId + "/duplicate"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-4"));
+    }
+
+    @Test
     @DisplayName("삭제: 발행 전 게임을 초안·허용 도메인·비밀키·저장값과 함께 지우고, 다른 게임의 것은 남긴다")
     @WithUserDetails("user1")
     void deleteDraftGame() throws Exception {

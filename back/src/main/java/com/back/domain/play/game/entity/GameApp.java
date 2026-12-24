@@ -22,13 +22,14 @@ import static lombok.AccessLevel.PROTECTED;
 @NoArgsConstructor(access = PROTECTED)
 public class GameApp extends BaseEntity {
     public static final int DEFAULT_MAX_PLAYERS = 12;
+    public static final int MAX_TITLE_CHARS = 40;
 
     @ManyToOne(fetch = LAZY, optional = false)
     @JoinColumn(name = "owner_id")
     private Member owner;
 
     // 제목·설명·dimension은 공개된 버전의 값이다. 목록에서 버전까지 읽지 않으려고 여기에도 둔다. (발행 전에는 초안의 값)
-    @Column(nullable = false, length = 40)
+    @Column(nullable = false, length = MAX_TITLE_CHARS)
     private String title;
 
     @Column(nullable = false, length = 500)
