@@ -236,7 +236,7 @@ export interface paths {
         };
         /**
          * 공개 게임 목록
-         * @description 최근 발행 순. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원
+         * @description 최근 발행 순. kw를 넣으면 이름에 그 말이 들어간 게임만 준다(대소문자 구분 없음). 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원
          */
         get: operations["getItems_1"];
         put?: never;
@@ -2191,6 +2191,7 @@ export interface operations {
     getItems_1: {
         parameters: {
             query?: {
+                kw?: string;
                 page?: number;
                 pageSize?: number;
             };

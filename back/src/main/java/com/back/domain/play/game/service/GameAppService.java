@@ -52,10 +52,21 @@ public class GameAppService {
 
     @Transactional(readOnly = true)
     public Page<GameApp> findPublishedPage(int page, int pageSize) {
-        return gameAppRepository.findByStatus(
-                GameAppStatus.PUBLISHED,
-                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "publishedAt", "id"))
-        );
+        return gameAppRepository.findByStatus(GameAppStatus.PUBLISHED, latestPublishedFirst(page, pageSize));
+    }
+
+    /** 이름에 검색어가 들어간 공개 게임. 앞뒤 공백은 무시하고, 검색어가 비었으면 전체를 준다. */
+    @Transactional(readOnly = true)
+    public Page<GameApp> searchPublishedPage(String kw, int page, int pageSize) {
+        String title = kw.replace("\0", "").strip(); // PostgreSQL은 \0이 든 글자를 받으면 오류를 낸다
+        if (title.isEmpty()) return findPublishedPage(page, pageSize);
+
+        return gameAppRepository.findByStatusAndTitleContainingIgnoreCase(
+                GameAppStatus.PUBLISHED, title, latestPublishedFirst(page, pageSize));
+    }
+
+    private static PageRequest latestPublishedFirst(int page, int pageSize) {
+        return PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "publishedAt", "id"));
     }
 
     @Transactional(readOnly = true)

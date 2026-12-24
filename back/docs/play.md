@@ -139,6 +139,7 @@ players.onJoin((player) => shop.open(player));
 |---|---|---|
 | `datastore_entry`: 게임+키 유일 | 게임+`scope`+키 유일 | 테스트 플레이가 실제 기록을 덮지 않게 나눴다 (데모도 나눠 뒀음) |
 | — | `GET /api/v1/game-apps/mine` | 발행 전 게임을 다시 찾아 편집하려면 필요하다 |
+| — | `GET /api/v1/game-apps?kw=` | 게임이 늘면 최근 발행 순 목록만으로는 찾기 어렵다. 이름에 검색어가 들어간 공개 게임만 준다 |
 | — | `mine` 응답의 `plays`, `players` | 만든 사람이 게임이 얼마나 플레이됐는지 본다. 공개 목록·상세에는 넣지 않는다 |
 | — | `GET /api/v1/game-apps/{id}/versions`, `/versions/{version}` | 잘못 고쳐 발행했을 때 예전에 발행한 맵과 스크립트를 에디터로 다시 불러온다 |
 | — | `DELETE /api/v1/game-apps/{id}` | 잘못 만든 발행 전 게임을 지운다. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8 |

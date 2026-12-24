@@ -39,7 +39,9 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -106,6 +108,35 @@ class ApiV1GameAppControllerTest {
         mvc.perform(get(URL))
                 .andExpect(jsonPath("$.data.content[?(@.id == %d)].official".formatted(officialId)).value(true))
                 .andExpect(jsonPath("$.data.content[?(@.id == %d)].official".formatted(gameId)).value(false));
+    }
+
+    @Test
+    @DisplayName("이름 검색: 공개 게임 중 이름에 검색어가 들어간 것만 최근 발행 순으로 준다")
+    void search() throws Exception {
+        var user1 = memberService.findByUsername("user1").get();
+        for (String title : List.of("Zq점프 100%", "zQ점프 1000", "다른 게임"))
+            gameAppService.publish(user1, gameAppService.create(user1, title, "Zq점프", Place.template("3d")).getId());
+        gameAppService.create(user1, "Zq점프 발행 전", "", Place.template("3d"));
+        long hiddenId = gameAppService.create(user1, "Zq점프 비공개", "", Place.template("3d")).getId();
+        gameAppService.publish(user1, hiddenId);
+        gameAppService.hide(hiddenId);
+
+        mvc.perform(get(URL).param("kw", " zq점프 "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[*].title", contains("zQ점프 1000", "Zq점프 100%")))
+                .andExpect(jsonPath("$.data.pageable.totalElements").value(2));
+        mvc.perform(get(URL).param("kw", "zq점프").param("page", "2").param("pageSize", "1"))
+                .andExpect(jsonPath("$.data.content[*].title", contains("Zq점프 100%")));
+        // %와 _는 아무 글자가 아니라 그 글자 그대로 찾는다
+        mvc.perform(get(URL).param("kw", "점프 100%"))
+                .andExpect(jsonPath("$.data.content[*].title", contains("Zq점프 100%")));
+        mvc.perform(get(URL).param("kw", "zq_프")).andExpect(jsonPath("$.data.content").isEmpty());
+        mvc.perform(get(URL).param("kw", "zq\0점프")).andExpect(jsonPath("$.data.pageable.totalElements").value(2));
+        // 공백뿐이면 전체 목록
+        mvc.perform(get(URL).param("kw", "  ")).andExpect(jsonPath("$.data.content[*].title", hasItem("다른 게임")));
+        mvc.perform(get(URL).param("kw", "가".repeat(41)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.resultCode").value("400-1"));
     }
 
     @Test
