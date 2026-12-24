@@ -99,7 +99,7 @@ public class GameAppService {
 
     /**
      * 내 게임의 초안을 복사해 새 초안을 만든다. 상품·비밀키·저장값·발행한 버전은 복사하지 않는다.
-     * 비공개 처리된 게임은 403-4. 복제해서 다시 발행하면 비공개 처리가 소용없어진다.
+     * 비공개 처리된 게임은 403-4. 버튼 한 번으로 같은 게임을 다시 공개하지 못하게 한다.
      */
     @Transactional
     public GameApp duplicate(Member actor, long id) {

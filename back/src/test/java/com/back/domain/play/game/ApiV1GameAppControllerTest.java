@@ -609,7 +609,7 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @DisplayName("복제: 저장한 초안의 맵·스크립트·모듈·허용 도메인으로 발행 전 게임을 만든다. 비밀키는 복사하지 않고, 복사본을 고쳐도 원본은 그대로다")
+    @DisplayName("복제: 저장한 초안의 맵·스크립트·모듈·허용 도메인으로 발행 전 게임을 만든다. 비밀키·저장값·상품은 복사하지 않고, 복사본을 고쳐도 원본은 그대로다")
     @WithUserDetails("user1")
     void duplicate() throws Exception {
         long originalId = gameId;
@@ -620,6 +620,8 @@ class ApiV1GameAppControllerTest {
                            "modules": [{"name": "score", "code": "module.exports = 1;"}]}}
                 """.formatted("가".repeat(35)))).andExpect(status().isOk());
         gameSecretRepository.save(new GameSecret(gameAppRepository.findById(originalId).get(), "KEY", "암호문"));
+        dataStoreEntryRepository.save(new DataStoreEntry(originalId, DataStoreScope.DRAFT, "점수", "1"));
+        productService.registerGameProduct(memberService.findByUsername("user1").get(), originalId, "PASS", "이용권", 50);
 
         mvc.perform(post(URL + "/" + originalId + "/duplicate"))
                 .andExpect(status().isCreated())
@@ -638,6 +640,8 @@ class ApiV1GameAppControllerTest {
                 .andExpect(jsonPath("$.data.place.modules[0].code").value("module.exports = 1;"))
                 .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));
         assertThat(gameSecretRepository.findByGameAppIdOrderByName(gameId)).isEmpty();
+        assertThat(dataStoreEntryRepository.findByGameAppIdAndScope(gameId, DataStoreScope.DRAFT)).isEmpty();
+        assertThat(productService.findMyGameProducts(memberService.findByUsername("user1").get(), gameId)).isEmpty();
 
         save("print(2);").andExpect(status().isOk());
         mvc.perform(get(URL + "/" + originalId + "/draft")).andExpect(jsonPath("$.data.place.script").value("print(1);"));
