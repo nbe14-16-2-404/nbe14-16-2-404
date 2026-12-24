@@ -4,13 +4,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { useEffect, useState } from "react";
 
+import { useDmUnread } from "@/domain/dm/DmUnreadProvider";
 import { dmUrl, parseMemberId } from "@/domain/dm/messages";
+import { badgeText, totalUnread } from "@/domain/dm/unread";
 import { getFriends } from "@/domain/friend/api";
 import type { FriendDto } from "@/domain/friend/types";
 import withLogin from "@/global/auth/hoc/withLogin";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 import {
-  useDmEvents,
   usePresenceEvents,
   useStompConnected,
 } from "@/global/realtime/StompProvider";
@@ -43,8 +44,8 @@ export default withLogin(function DmPage() {
   const [liveOnline, setLiveOnline] = useState<ReadonlyMap<number, boolean>>(
     new Map(),
   );
-  // 이 화면을 연 뒤 새 메시지가 온 친구. 서버에 읽음 기록이 없어서, 화면을 열어 둔 동안에만 표시한다.
-  const [unreadIds, setUnreadIds] = useState<ReadonlySet<number>>(new Set());
+  // 상대별 안 읽은 개수. 서버가 기억하므로 새로고침해도 남는다. 대화를 열면 대화 화면이 읽음으로 표시한다.
+  const { counts: unreadCounts } = useDmUnread();
 
   useEffect(() => {
     let ignore = false;
@@ -78,21 +79,8 @@ export default withLogin(function DmPage() {
     setReloadCount((count) => count + 1);
   });
 
-  // 지금 열어 둔 대화가 아닌 친구에게서 온 메시지는 목록에 표시만 한다.
-  useDmEvents((message) => {
-    if (message.senderId === selectedId) return;
-
-    setUnreadIds((prev) => new Set(prev).add(message.senderId));
-  });
-
-  const select = (memberId: number) => {
-    setUnreadIds((prev) => {
-      const next = new Set(prev);
-      next.delete(memberId);
-      return next;
-    });
-    router.replace(dmUrl(memberId));
-  };
+  // 대화를 보는 동안 다른 친구에게서 온 안 읽은 메시지의 수
+  const otherUnreadCount = totalUnread(unreadCounts, selectedId ?? undefined);
 
   const hasMoreFriends = friendTotalPages > 1;
   const inFirstPage = friends?.find((f) => f.memberId === selectedId) ?? null;
@@ -173,12 +161,13 @@ export default withLogin(function DmPage() {
         <ul className="divide-y rounded border">
           {friends.map((friend) => {
             const online = liveOnline.get(friend.memberId) ?? friend.online;
+            const unreadCount = unreadCounts.get(friend.memberId) ?? 0;
 
             return (
               <li key={friend.memberId}>
                 <button
                   type="button"
-                  onClick={() => select(friend.memberId)}
+                  onClick={() => router.replace(dmUrl(friend.memberId))}
                   className="flex w-full items-center gap-3 p-3 text-left hover:bg-gray-100"
                 >
                   <img
@@ -190,9 +179,12 @@ export default withLogin(function DmPage() {
                   <span className="min-w-0 flex-grow truncate font-bold">
                     {friend.nickname}
                   </span>
-                  {unreadIds.has(friend.memberId) && (
-                    <span className="shrink-0 rounded-full bg-red-600 px-2 text-xs text-white">
-                      새 메시지
+                  {unreadCount > 0 && (
+                    <span
+                      aria-label={`안 읽은 메시지 ${unreadCount}개`}
+                      className="shrink-0 rounded-full bg-red-600 px-2 text-xs text-white"
+                    >
+                      {badgeText(unreadCount)}
                     </span>
                   )}
                   <span className="shrink-0 text-sm text-gray-500">
@@ -221,9 +213,9 @@ export default withLogin(function DmPage() {
               ← 목록
             </button>
             {/* 대화를 보는 동안 다른 친구에게서 온 메시지가 있으면 알려 준다 */}
-            {unreadIds.size > 0 && (
+            {otherUnreadCount > 0 && (
               <span className="rounded-full bg-red-600 px-2 text-xs text-white">
-                다른 친구의 새 메시지 {unreadIds.size}
+                다른 친구의 새 메시지 {badgeText(otherUnreadCount)}
               </span>
             )}
           </div>
