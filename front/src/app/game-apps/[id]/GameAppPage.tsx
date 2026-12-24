@@ -10,6 +10,7 @@ import {
   type PublicGameAppDto,
   formatPublishedAt,
   gameAppUrl,
+  gameListUrl,
   getPublicGame,
 } from "@/domain/gameApp/api";
 import {
@@ -223,7 +224,8 @@ const NOT_FOUND_MSG = "게임을 찾을 수 없어요.";
 export default function GameAppPage() {
   const gameId = toGameId(useParams().id);
   // 게임 목록에서 들어왔으면 목록으로, 그 밖에는(로비, 주소로 바로 들어옴) 홈으로 돌아간다.
-  const isFromList = useSearchParams().get("from") === FROM_LIST;
+  const searchParams = useSearchParams();
+  const isFromList = searchParams.get("from") === FROM_LIST;
   const [game, setGame] = useState<PublicGameAppDto | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -255,7 +257,7 @@ export default function GameAppPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <Link
-        href={isFromList ? "/game-apps" : "/"}
+        href={isFromList ? gameListUrl(searchParams.get("kw") ?? "") : "/"}
         className="text-sm text-gray-500 underline"
       >
         {isFromList ? "← 게임 목록" : "← 홈"}

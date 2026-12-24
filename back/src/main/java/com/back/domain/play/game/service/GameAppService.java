@@ -58,6 +58,18 @@ public class GameAppService {
         );
     }
 
+    /** 이름에 검색어가 들어간 공개 게임. 앞뒤 공백은 무시하고, 검색어가 비었으면 전체를 준다. */
+    @Transactional(readOnly = true)
+    public Page<GameApp> searchPublishedPage(String kw, int page, int pageSize) {
+        if (kw.isBlank()) return findPublishedPage(page, pageSize);
+
+        return gameAppRepository.findByStatusAndTitleContainingIgnoreCase(
+                GameAppStatus.PUBLISHED,
+                kw.strip(),
+                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "publishedAt", "id"))
+        );
+    }
+
     @Transactional(readOnly = true)
     public Page<GameApp> findMyPage(Member actor, int page, int pageSize) {
         return gameAppRepository.findByOwnerId(

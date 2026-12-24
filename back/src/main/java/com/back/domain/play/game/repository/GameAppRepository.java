@@ -16,6 +16,10 @@ public interface GameAppRepository extends JpaRepository<GameApp, Long> {
     @EntityGraph(attributePaths = "owner")
     Page<GameApp> findByStatus(GameAppStatus status, Pageable pageable);
 
+    // Containing은 검색어의 %와 _를 그 글자 그대로 찾는다.
+    @EntityGraph(attributePaths = "owner")
+    Page<GameApp> findByStatusAndTitleContainingIgnoreCase(GameAppStatus status, String title, Pageable pageable);
+
     @EntityGraph(attributePaths = "owner")
     Page<GameApp> findByOwnerId(long ownerId, Pageable pageable);
 
