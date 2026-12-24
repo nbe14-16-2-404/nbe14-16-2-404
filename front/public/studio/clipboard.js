@@ -68,6 +68,23 @@ export function placeParts(parts, existing, dimension) {
   return parts.every((part) => part.position[0] <= MAX_POSITION);
 }
 
+/**
+ * 고른 블록들을 distance 만큼씩 옮기며 count 번 복제한다. 바로 자리를 잡을 수 있게 잠금은 푼다. id 는 맵에 넣을 때 새로 매긴다.
+ * @returns 맵의 범위를 넘는 자리가 있으면 null. 그대로 놓으면 저장할 때 잘려 간격이 무너진다
+ */
+export function copyInRow(parts, count, distance) {
+  const copies = [];
+  for (let i = 1; i <= count; i++)
+    for (const part of parts) {
+      const position = part.position.map((v, axis) =>
+        distance[axis] ? round(v + distance[axis] * i) : v,
+      );
+      if (position.some((v) => Math.abs(v) > MAX_POSITION)) return null;
+      copies.push({ ...structuredClone(part), position, locked: false });
+    }
+  return copies;
+}
+
 /** 자리가 똑같은 블록이 있는지. 3D 에서 z 만 다르던 블록을 2D 맵에 붙이면 겹친다 */
 export const hasOverlap = (parts) =>
   new Set(parts.map((part) => part.position.join())).size < parts.length;
