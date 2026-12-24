@@ -9,6 +9,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -92,5 +94,40 @@ public class WordRepositoryTest {
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new Word("100005", "사과", "뜻", null))
                 .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    @DisplayName("끝 글자를 많이 나온 순으로 찾는다.")
+    void t8() {
+        wordRepository.save(new Word("200001", "사과", "뜻", "명사"));
+        wordRepository.save(new Word("200002", "보석", "뜻", "명사"));
+        wordRepository.save(new Word("200003", "출석", "뜻", "명사"));
+
+        // containsSubsequence: 사이에 다른 값이 있어도 순서대로 포함되어 있는지만 확인한다. db에 다른 단어가 남아 있어도 덜 흔들린다.
+        assertThat(wordRepository.findLastCharsOrderByFrequency())
+                .containsSubsequence("석", "과");
+    }
+
+    @Test
+    @DisplayName("범주를 아는 단어가 기준 개수 이상인 첫 글자만 찾는다.")
+    void t9() {
+        // 석: 범주를 아는 단어 2개 -> 포함
+        wordRepository.save(new Word("200001", "석유", "뜻", "명사", "일반어", ""));
+        wordRepository.save(new Word("200002", "석탑", "뜻", "명사", "일반어", ""));
+
+        // 과: 범주를 아는 단어 1개 -> 기준(2개) 보다 적어서 빠짐
+        wordRepository.save(new Word("200003", "과일", "뜻", "명사", "일반어", ""));
+
+        // 나: 2개지만 범주가 null -> 빠짐 (인자 4개짜리 생성자는 범주를 null 로 둔다)
+        wordRepository.save(new Word("200004", "나무", "뜻", "명사"));
+        wordRepository.save(new Word("200005", "나비", "뜻", "명사"));
+
+        // 기준은 30 대신 2를 넣어 단어를 조금만 만든다
+        List<String> firstChars = wordRepository.findFirstCharsWithEnoughWords(2);
+
+        // 쿼리에 정렬이 없으므로 순서는 보지 않는다
+        assertThat(firstChars)
+                .contains("석")
+                .doesNotContain("과", "나");
     }
 }
