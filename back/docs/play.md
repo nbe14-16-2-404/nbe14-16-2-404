@@ -143,6 +143,7 @@ players.onJoin((player) => shop.open(player));
 | — | `mine` 응답의 `plays`, `players` | 만든 사람이 게임이 얼마나 플레이됐는지 본다. 공개 목록·상세에는 넣지 않는다 |
 | — | `GET`, `DELETE /api/v1/game-apps/{id}/draft/datastore` | 테스트 플레이에서 쌓인 저장값을 제작자가 보고 처음으로 되돌린다. 공개 게임의 저장값(`LIVE`)은 플레이어의 기록이라 다루지 않는다 |
 | — | `GET /api/v1/game-apps/{id}/versions`, `/versions/{version}` | 잘못 고쳐 발행했을 때 예전에 발행한 맵과 스크립트를 에디터로 다시 불러온다 |
+| — | `POST /api/v1/game-apps/{id}/duplicate` | 만들던 게임을 조금 바꿔 다른 게임을 만든다. 초안만 복사하고 상품·비밀키·저장값은 복사하지 않는다. 비공개 처리된 게임은 403-4 |
 | — | `DELETE /api/v1/game-apps/{id}` | 잘못 만든 발행 전 게임을 지운다. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8 |
 | 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
 | — | 스크립트의 `datastore.remove(key)` | 키가 게임마다 1,000개까지라, 다 찼을 때 쓰지 않는 키를 지울 수 있어야 한다 |

@@ -126,6 +126,16 @@ public class ApiV1GameAppController {
     }
 
 
+    @PostMapping("/{id}/duplicate")
+    @Transactional
+    @Operation(summary = "게임 복제", description = "초안의 맵·스크립트·허용 도메인을 복사해 발행 전인 새 게임을 만든다. 상품·비밀키·저장값은 복사하지 않는다. "
+            + "주인이 아니면 403-3, 비공개 처리된 게임 403-4")
+    public RsData<GameAppDto> duplicate(@PathVariable long id) {
+        GameApp gameApp = gameAppService.duplicate(rq.getActor(), id);
+
+        return new RsData<>("201-1", "'%s' 게임을 만들었습니다.".formatted(gameApp.getTitle()), new GameAppDto(gameApp));
+    }
+
     @GetMapping("/{id}/draft")
     @Operation(summary = "초안 조회 (에디터)", description = "맵·스크립트·허용 도메인. 주인이 아니면 403-3")
     public RsData<GameDraftDto> getDraft(@PathVariable long id) {
