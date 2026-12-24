@@ -161,11 +161,18 @@ public class ApiV1GameAppController {
         );
     }
 
+    public record GamePublishReqBody(
+            @Schema(description = "발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다", nullable = true)
+            LocalDateTime baseSavedAt
+    ) {
+    }
+
     @PostMapping("/{id}/publish")
     @Transactional
-    @Operation(summary = "발행", description = "초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4")
-    public RsData<GameAppDto> publish(@PathVariable long id) {
-        GameApp gameApp = gameAppService.publish(rq.getActor(), id);
+    @Operation(summary = "발행", description = "초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4, "
+            + "baseSavedAt이 지금 초안의 savedAt과 다르면(다른 곳에서 먼저 저장했으면) 409-11. 본문은 보내지 않아도 된다")
+    public RsData<GameAppDto> publish(@PathVariable long id, @RequestBody(required = false) GamePublishReqBody reqBody) {
+        GameApp gameApp = gameAppService.publish(rq.getActor(), id, reqBody == null ? null : reqBody.baseSavedAt());
 
         return new RsData<>("200-1", "버전 %d을(를) 발행했습니다.".formatted(gameApp.getPublishedVersion()), new GameAppDto(gameApp));
     }

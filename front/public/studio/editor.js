@@ -693,15 +693,20 @@ $("publish").onclick = async () => {
 };
 
 async function saveAndPublish() {
-  const draft = await save();
-  if (!draft) return;
-  if (draft.scriptError) {
-    alert(
-      "스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + draft.scriptError,
+  const r = await saver.saveAndPublish();
+  if (!r) return; // 저장하지 못했다. 이유는 saveNow 가 알렸다
+  if (r.scriptError) {
+    alert("스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + r.scriptError);
+    return;
+  }
+  if (r.error?.resultCode === "409-11") {
+    // 다시 누르면 저장부터 하므로, 덮어쓸지는 거기서 묻는다
+    setStatus(
+      "발행 안 됨: 그사이 이 게임이 또 저장됐습니다(다른 탭이나 컴퓨터 등). 새 탭에서 열어 확인하거나 다시 발행해 주세요",
+      "error",
     );
     return;
   }
-  const r = await api.publish();
   if (r.error) {
     setStatus("발행 실패: " + r.error.msg, "error");
     return;

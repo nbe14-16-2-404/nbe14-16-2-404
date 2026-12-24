@@ -134,8 +134,7 @@ public class GameAppService {
         checkLimits(place);
         place.normalize();
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
-        if (baseSavedAt != null && !baseSavedAt.equals(draft.getSavedAt()))
-            throw new ServiceException("409-11", "다른 곳에서 먼저 저장한 내용이 있습니다.");
+        checkNotSavedElsewhere(draft, baseSavedAt);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
                 place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules));
@@ -144,13 +143,24 @@ public class GameAppService {
         return toDraftDto(gameApp, draft);
     }
 
-    /** 초안을 복사해 새 공개 버전을 만든다. 문법 오류가 있으면 400-9. */
+    /** 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다. */
     @Transactional
     public GameApp publish(Member actor, long id) {
+        return publish(actor, id, null);
+    }
+
+    /**
+     * 초안을 복사해 새 공개 버전을 만든다. 문법 오류가 있으면 400-9.
+     *
+     * @param baseSavedAt 발행하려는 초안의 savedAt. 지금 초안과 다르면 다른 곳에서 먼저 저장한 것이라 409-11. null이면 지금 초안을 발행한다
+     */
+    @Transactional
+    public GameApp publish(Member actor, long id, LocalDateTime baseSavedAt) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.checkOwner(actor);
 
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
+        checkNotSavedElsewhere(draft, baseSavedAt);
         String scriptError = ServerScript.checkSyntax(draft.getScript(), readModules(draft));
         if (scriptError != null)
             throw new ServiceException("400-9", "스크립트 문법 오류가 있어 발행할 수 없습니다: " + scriptError);
@@ -207,6 +217,12 @@ public class GameAppService {
     @Transactional(readOnly = true)
     public LocalDateTime findDraftSavedAt(long id) {
         return findVersion(id, GameVersion.DRAFT).getSavedAt();
+    }
+
+    /** 게임 행을 잠근 뒤에 부른다. 잠그기 전에 보면 그사이 저장된 것을 놓친다 */
+    private void checkNotSavedElsewhere(GameVersion draft, LocalDateTime baseSavedAt) {
+        if (baseSavedAt != null && !baseSavedAt.equals(draft.getSavedAt()))
+            throw new ServiceException("409-11", "다른 곳에서 먼저 저장한 내용이 있습니다.");
     }
 
     private GameVersion findVersion(long gameAppId, int version) {
