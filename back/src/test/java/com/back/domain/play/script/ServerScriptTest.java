@@ -447,6 +447,38 @@ class ServerScriptTest {
     }
 
     @Test
+    void touchingPlayers는_핸들러가_없는_블록에서도_들어온_순서로_주고_지운_블록이면_비어_있다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const lava = workspace.find('Lava');
+                const show = () => print(lava.touchingPlayers().map((p) => p.name).join() || '없음');
+                players.onChat((player, text) => {
+                  if (text === '고치기') lava.touchingPlayers().length = 0;
+                  if (text === '지우기') lava.destroy();
+                  show();
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            chat(s, "보기");
+            touch(s, "u2", "a");
+            touch(s, "u1", "a");
+            chat(s, "고치기");
+            s.dispatch("touchEnded", "{\"playerId\":\"u2\",\"partId\":\"a\"}");
+            chat(s, "보기");
+            chat(s, "지우기");
+            touch(s, "u2", "a"); // 같은 틱에 앞 블록의 핸들러가 지운 블록도 닿음이 올 수 있다
+            chat(s, "보기");
+        }
+        assertThat(r.calls).containsExactly(
+                "log info 없음", "log info 철수,영희", "log info 철수", "destroy a", "log info 없음", "log info 없음");
+    }
+
+    private static void chat(ServerScript s, String text) {
+        s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"" + text + "\"}");
+    }
+
+    @Test
     void 저장값을_지우면_undefined가_나오고_없는_키를_지워도_괜찮다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("""

@@ -123,7 +123,15 @@ test("받은 쪽부터 다시 시작할 때, 조회하는 사이 온 더 새 메
     [result.messages[0].id, result.messages.at(-1).id],
     [31, 61],
   );
-  assert.equal(result.syncedId, 60);
+  // 조회하는 사이 온 61도 받은 쪽에 이어지므로, 빠짐없이 받은 곳은 61이다 (거기까지 읽음으로 표시할 수 있다)
+  assert.equal(result.syncedId, 61);
+});
+
+test("첫 쪽을 받는 사이 온 메시지까지 빠짐없이 받은 것으로 본다", () => {
+  // 조회를 보낸 뒤 상대의 61이 실시간으로 왔고, 조회 결과에는 60까지만 있다
+  const result = applyLatestPage(state([61], null, null), page(31, 60, 31));
+
+  assert.equal(result.syncedId, 61);
 });
 
 test("받은 쪽이 대화 전체면(nextCursor가 null) 겹치지 않아도 합치고, 더 오래된 쪽은 없다", () => {

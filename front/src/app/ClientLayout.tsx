@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { Suspense, useState } from "react";
 
+import { useDmUnread } from "@/domain/dm/DmUnreadProvider";
+import { badgeText, totalUnread } from "@/domain/dm/unread";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
 import SideMenu, { SideMenuItems } from "./SideMenu";
@@ -53,6 +55,14 @@ function WideMarker() {
   return <span hidden className="peer" data-wide={isWide ? "" : undefined} />;
 }
 
+// 메뉴 버튼의 안 읽은 개수는 메뉴가 보이지 않을 때만 띄운다. 메뉴의 보임(menuVisibility)과 반대다.
+// 버튼을 누르기 전(null)에는 좁은 화면에서만 메뉴가 접혀 있다.
+const BADGE_VISIBILITY: Record<string, string> = {
+  null: "md:hidden",
+  true: "hidden",
+  false: "",
+};
+
 export default function ClientLayout({
   children,
 }: Readonly<{
@@ -67,6 +77,8 @@ export default function ClientLayout({
   const router = useRouter();
   // 왼쪽 메뉴를 펼칠지. 버튼을 누르기 전(null)에는 넓은 화면에서만 펼친다.
   const [isMenuOpen, setIsMenuOpen] = useState<boolean | null>(null);
+
+  const unreadDmCount = totalUnread(useDmUnread().counts);
 
   const menuVisibility =
     isMenuOpen === null ? "hidden md:flex" : isMenuOpen ? "flex" : "hidden";
@@ -93,10 +105,24 @@ export default function ClientLayout({
         <button
           type="button"
           onClick={toggleMenu}
-          aria-label="메뉴 열기·닫기"
-          className="rounded px-2 py-1 hover:bg-gray-100"
+          aria-label={
+            unreadDmCount > 0
+              ? `메뉴 열기·닫기 (안 읽은 메시지 ${unreadDmCount}개)`
+              : "메뉴 열기·닫기"
+          }
+          className="relative rounded px-2 py-1 hover:bg-gray-100"
         >
           ☰
+          {/* 좁은 화면에서는 메뉴가 접혀 있어 "메시지" 옆의 개수가 보이지 않는다. 메뉴를 여는 버튼에도 보여 준다.
+              넓은 화면에서 메뉴를 접었을 때도 마찬가지라, 메뉴가 보이지 않을 때만 띄운다. */}
+          {unreadDmCount > 0 && (
+            <span
+              aria-hidden="true"
+              className={`absolute -top-1 -right-2 rounded-full bg-red-600 px-1.5 text-[10px] leading-4 text-white ${BADGE_VISIBILITY[String(isMenuOpen)]}`}
+            >
+              {badgeText(unreadDmCount)}
+            </span>
+          )}
         </button>
         <Link href="/" className="mr-auto text-lg font-bold">
           어의없네
