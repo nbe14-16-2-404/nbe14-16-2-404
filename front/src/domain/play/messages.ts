@@ -14,7 +14,14 @@ export type Part = {
   text?: string;
 };
 
-export type RoomPlayer = { id: string; name: string; color: string; p: Vec3 };
+export type RoomPlayer = {
+  id: string;
+  name: string;
+  color: string;
+  /** 0(보임)~1(안 보임). 백엔드가 아직 옛 버전이면 없다 */
+  transparency?: number;
+  p: Vec3;
+};
 
 /** 움직이는 발판 위에 서 있을 때, 그 발판과 발판의 중심에서 본 캐릭터의 자리 */
 export type Riding = { id: string; o: Vec3 };
@@ -70,6 +77,8 @@ export type ServerMessage =
       clickable?: string[];
       /** 스크립트가 바꾼 캐릭터 색 */
       colors?: { id: string; color: string }[];
+      /** 스크립트가 바꾼 캐릭터 투명도 */
+      transparencies?: { id: string; transparency: number }[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
       /** 키 설명이 바뀌었을 때만 온다. 바뀐 것만이 아니라 전체다 */

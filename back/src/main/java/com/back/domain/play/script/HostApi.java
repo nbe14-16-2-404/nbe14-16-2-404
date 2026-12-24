@@ -63,6 +63,9 @@ public final class HostApi {
         /** 캐릭터의 색. "#rrggbb" */
         void setPlayerColor(String playerId, String color);
 
+        /** 캐릭터의 투명도. 0(보임)~1(안 보임) */
+        void setPlayerTransparency(String playerId, double transparency);
+
         void broadcast(String text);
 
         void setStat(String playerId, String key, String valueJson);
@@ -206,6 +209,11 @@ public final class HostApi {
     @HostAccess.Export
     public void setPlayerColor(String playerId, String color) {
         target.setPlayerColor(playerId, color);
+    }
+
+    @HostAccess.Export
+    public void setPlayerTransparency(String playerId, double transparency) {
+        target.setPlayerTransparency(playerId, transparency);
     }
 
     @HostAccess.Export
