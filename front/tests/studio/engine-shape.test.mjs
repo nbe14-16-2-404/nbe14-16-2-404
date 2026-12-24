@@ -1,4 +1,4 @@
-// 블록의 모양에 따라 그리는 규칙. 실행: pnpm test
+// 블록의 모양과 투명도에 따라 그리는 규칙. 실행: pnpm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
@@ -48,4 +48,19 @@ test("글자는 상자에만 붙이고, 공으로 바꾸면 뗀다", () => {
   const view = createView();
   const mesh = view.upsertPart({ ...part("Ball"), text: "안녕" });
   assert.equal(mesh.material, mesh.userData.base);
+});
+
+test("투명과 불투명 사이를 오갈 때만 셰이더를 다시 고른다", () => {
+  const view = createView();
+  const draw = (transparency) =>
+    view.upsertPart({ ...part("Block"), transparency }).userData.base;
+  // needsUpdate 를 켜면 version 이 오른다
+  const isRefreshed = (transparency) => {
+    const before = draw(0.5).version;
+    return draw(transparency).version > before;
+  };
+  assert.equal(isRefreshed(0), true);
+  assert.equal(isRefreshed(0.6), false);
+  const opaque = draw(0).version;
+  assert.ok(draw(0.5).version > opaque);
 });
