@@ -94,6 +94,9 @@ custom:
     # 회원이 만든 게임들이 하루에 사전 API를 부를 수 있는 횟수(모든 게임을 합쳐서). 넘으면 처음 보는 단어만 저장되지 않는다.
     # 같은 키를 쓰는 끝말잇기 대전의 몫을 남기려는 값이라, 키의 하루 한도보다 충분히 작아야 한다.
     playCallsPerDay: ${CUSTOM__DICTIONARY__PLAY_CALLS_PER_DAY:5000}
+    prefetch:
+      # 봇 단어를 미리 받을지. 서버를 켤 때마다 사전을 최대 500번 부르므로 운영에서만 켠다.
+      enabled: false
   bot:
     # 쉬움 봇이 한 턴에 포기할 확률(0~1). 봇이 세 단어를 낸 뒤부터 적용한다. (BotGiveUpPolicy)
     easyGiveUpProbability: ${CUSTOM__BOT__EASY_GIVE_UP_PROBABILITY:0.1}
