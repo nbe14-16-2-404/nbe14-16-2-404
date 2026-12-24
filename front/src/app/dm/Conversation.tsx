@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useDmUnread, usePageVisible } from "@/domain/dm/DmUnreadProvider";
 import { getMessages, sendMessage } from "@/domain/dm/api";
 import {
   type ConversationState,
@@ -14,6 +15,7 @@ import {
   draftAfterSent,
   mergeMessages,
 } from "@/domain/dm/messages";
+import { markReadRetryDelay, readTarget } from "@/domain/dm/unread";
 import {
   useDmEvents,
   useStompConnected,
@@ -60,6 +62,28 @@ export default function Conversation({
   // 목록이 서버와 맞춰져 있고 연결이 이어지고 있는지. 처음과, 다시 연결된 뒤 최근 쪽을 반영하기 전에는 false다.
   // 그동안에는 놓친 메시지가 있을 수 있어서, 실시간으로 온 메시지를 "빠짐없이 받은 것"으로 치지 않는다.
   const caughtUpRef = useRef(false);
+  // 같은 값을 화면 상태로도 둔다. 따라잡았을 때만 "읽고 있는 대화"로 알려야 해서, 바뀌면 다시 그려야 한다.
+  const [caughtUp, setCaughtUp] = useState(false);
+  // 읽음 표시가 연달아 실패한 횟수와, 다시 보내려고 올리는 값
+  const markFailuresRef = useRef(0);
+  const [markRetryCount, setMarkRetryCount] = useState(0);
+  const markRetryTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // 화면이 아직 있는지. 읽음 표시의 응답이 화면이 사라진 뒤에 올 수 있다.
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(markRetryTimerRef.current);
+    };
+  }, []);
+
+  const { markRead, setReadingConversation } = useDmUnread();
+  const visible = usePageVisible();
+  // 서버에 읽음으로 표시한 곳. 같은 곳을 다시 보내지 않으려고 기억한다.
+  const markedReadIdRef = useRef(0);
 
   const listRef = useRef<HTMLDivElement>(null);
   // 맨 아래를 보고 있었는지. 그럴 때만 새 메시지가 오면 따라 내려간다. (위의 옛 대화를 읽는 중이면 그대로 둔다)
@@ -80,6 +104,7 @@ export default function Conversation({
       // 받는 동안 실시간 메시지가 붙었을 수 있어, 반영하는 시점의 상태에 합친다.
       setConversation((prev) => applyLatestPage(prev, res.data));
       caughtUpRef.current = true;
+      setCaughtUp(true);
       setErrorMsg("");
     });
 
@@ -88,7 +113,61 @@ export default function Conversation({
     };
   }, [friendId, reloadCount]);
 
-  // 실시간으로 온 메시지 중 이 대화의 것만 넣는다. 다른 친구의 메시지는 부모가 "새 메시지"로 표시한다.
+  // 이 대화를 읽고 있다고 알린다. 그동안 이 상대에게서 온 메시지는 안 읽은 개수에 더해지지 않는다.
+  // 서버와 맞춰졌을 때만 알린다. 기록을 받는 중이거나 받지 못했으면 읽음 표시를 보낼 수 없어서,
+  // 그때 온 메시지는 개수에 더해져야 한다. (기록을 받으면 그 메시지까지 읽음으로 표시해 다시 뺀다)
+  useEffect(() => {
+    if (!caughtUp) return;
+
+    setReadingConversation(friendId);
+
+    return () => setReadingConversation(null);
+  }, [caughtUp, friendId, setReadingConversation]);
+
+  // 대화를 열었거나 열어 둔 채 메시지를 받으면 읽음으로 표시한다.
+  // "빠짐없이 받은 곳"까지만 표시한다. 다시 연결된 직후에는 목록 끝의 메시지 앞에 아직 받지 못한 메시지가
+  // 있을 수 있는데, 끝까지 표시하면 보지 못한 메시지가 읽은 것이 된다.
+  // 탭이 보이지 않으면 읽은 것이 아니므로 미루고, 탭으로 돌아오면 그때 표시한다.
+  // 실패하면 잠시 뒤 다시 보낸다(markRetryCount). 다시 연결돼 기록을 새로 받을 때도(reloadCount) 다시 보낸다.
+  const syncedId = conversation.syncedId;
+  useEffect(() => {
+    const target = readTarget({
+      pageVisible: visible,
+      syncedId,
+      markedReadId: markedReadIdRef.current,
+    });
+    if (target === null) return;
+
+    const before = markedReadIdRef.current;
+    markedReadIdRef.current = target;
+
+    markRead(friendId, target).then((ok) => {
+      if (ok) {
+        markFailuresRef.current = 0;
+        return;
+      }
+
+      // 그사이 더 뒤까지 보냈으면 그 요청이 맡는다. 되돌리지도, 다시 보내지도 않는다.
+      if (markedReadIdRef.current !== target) return;
+
+      // 다음에 다시 보낼 수 있게 되돌리고, 잠시 뒤 다시 보낸다.
+      // 응답을 기다리는 사이 이 effect가 다시 돌았어도(다시 연결됨, 탭을 가렸다 돌아옴) 여기서 예약해야 한다.
+      // 다시 돈 effect는 "이미 표시했다"고 보고 아무것도 보내지 않았기 때문이다. 화면이 사라졌을 때만 그만둔다.
+      markedReadIdRef.current = before;
+      if (!mountedRef.current) return;
+
+      const delay = markReadRetryDelay(++markFailuresRef.current);
+      if (delay === null) return;
+
+      clearTimeout(markRetryTimerRef.current);
+      markRetryTimerRef.current = setTimeout(
+        () => setMarkRetryCount((count) => count + 1),
+        delay,
+      );
+    });
+  }, [visible, syncedId, friendId, markRead, markRetryCount, reloadCount]);
+
+  // 실시간으로 온 메시지 중 이 대화의 것만 넣는다. 다른 친구의 메시지는 안 읽은 개수로 표시된다.
   useDmEvents((message) => {
     if (!belongsTo(message, myId, friendId)) return;
 
@@ -104,6 +183,7 @@ export default function Conversation({
   // 끊긴 동안 온 메시지는 실시간으로 받지 못했으므로, 다시 연결되면 최근 쪽을 다시 받는다.
   useStompConnected(() => {
     caughtUpRef.current = false;
+    setCaughtUp(false);
     setReloadCount((count) => count + 1);
   });
 

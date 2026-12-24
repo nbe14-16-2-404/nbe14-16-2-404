@@ -1472,6 +1472,65 @@ class PlaySocketTest {
         assertThat(a.nextText()).isEqualTo("퇴장 서연");
     }
 
+    @Test
+    @DisplayName("닿아 있는 사람: onTouched 안에서는 들어 있고 onTouchEnded·onLeave 안에서는 없다. 옮겨 가기·순간이동·되살아나기·나가기 뒤에도 맞다")
+    void touchingPlayers() throws Exception {
+        long id = publishScript("""
+                let plates;
+                const show = () => plates.map((plate) => plate.touchingPlayers().map((p) => p.name).join('+') || '-').join(' ');
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  player.respawnPosition = [x, y, z];
+                  if (plates) return;
+                  plates = [0, 10].map((dx) => workspace.create({ position: [x + dx, y, z], size: [1, 1, 1], canCollide: false }));
+                  plates[1].onTouched(() => broadcast('닿음 ' + show()));
+                  plates[1].onTouchEnded(() => broadcast('끝 ' + show()));
+                  const commands = {
+                    순간이동: (p) => p.teleport([x + 10, y, z]),
+                    되살아나기: (p) => p.respawn(),
+                    보기: () => broadcast(show()),
+                  };
+                  players.onChat((p, text) => commands[text](p));
+                });
+                players.onLeave(() => broadcast('퇴장 ' + show()));
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        Client b = join(id, "서연");
+        b.next("init");
+
+        b.chat("보기"); // 이 블록에는 핸들러가 없다
+        assertThat(a.nextText()).isEqualTo("하준+서연 -");
+        b.chat("순간이동");
+        assertThat(a.nextText()).isEqualTo("닿음 하준+서연 서연");
+        a.chat("순간이동");
+        assertThat(a.nextText()).isEqualTo("닿음 하준 하준+서연");
+        a.chat("되살아나기");
+        assertThat(a.nextText()).isEqualTo("끝 하준 서연");
+        b.session.close();
+        assertThat(a.nextText()).isEqualTo("끝 하준 -");
+        assertThat(a.nextText()).isEqualTo("퇴장 하준 -");
+    }
+
+    @Test
+    @DisplayName("닿아 있는 사람: 천천히 움직이는 발판이 다가오면 가만히 있어도 들어가고, 지나가는 동안 계속 들어 있다가 떠나면 빠진다")
+    void touchingPlayersOnMovingPart() throws Exception {
+        long id = publishScript("""
+                players.onJoin(async (player) => {
+                  const [x, y, z] = player.position;
+                  const plate = workspace.create({ position: [x - 10, y, z], size: [8, 1, 1], canCollide: false });
+                  const seen = [];
+                  every(0.05, () => {
+                    const count = plate.touchingPlayers().length;
+                    if (seen.at(-1) !== count) seen.push(count);
+                  });
+                  await plate.moveTo([x + 10, y, z], 1);
+                  after(0.2, () => player.message(seen.join()));
+                });
+                """);
+        assertThat(join(id, "하준").nextText()).isEqualTo("0,1,0");
+    }
+
     private void sendPosition(Client client, int n, double[] start, double[] move) throws Exception {
         double[] pos = {start[0] + move[0], start[1] + move[1], start[2]};
         client.send(Map.of("t", "pos", "n", n, "p", pos, "r", 0));

@@ -441,6 +441,7 @@ part.position = [x, y, z]  // size, color, transparency, canCollide, name 도
 await part.moveTo([x, y, z], 3)  // 3초 동안 천천히 옮기기. 중간에 끊기면 false
 part.onTouched((player, part) => { })
 part.onTouchEnded((player, part) => { })  // 벗어나면. 게임을 나가도 실행
+part.touchingPlayers()     // 지금 닿아 있는 플레이어 배열
 part.onClicked((player, part) => { })  // 마우스로 클릭. 너무 멀면 안 됨
 part.destroy()
 
