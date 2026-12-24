@@ -53,3 +53,74 @@ export function totalUnread(
 export function badgeText(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
+
+// 실시간으로 받은 메시지를 안 읽은 개수에 더할지.
+// 지금 읽고 있는 대화의 메시지는 대화 화면이 곧 읽음으로 표시하므로 더하지 않는다. 더했다 빼면 메뉴의 숫자가 깜빡인다.
+// readingMemberId는 "열어 두었고 서버와 맞춰진" 대화의 상대다. 기록을 받는 중이거나 받지 못한 대화는 읽음 표시가
+// 보장되지 않으므로 null이어야 한다. 탭이 보이지 않으면 읽은 것이 아니므로 더한다.
+export function shouldCountLive({
+  senderId,
+  readingMemberId,
+  pageVisible,
+}: {
+  senderId: number;
+  readingMemberId: number | null;
+  pageVisible: boolean;
+}): boolean {
+  return !(pageVisible && senderId === readingMemberId);
+}
+
+// 지금 읽음으로 표시할 메시지 id. 표시할 것이 없으면 null.
+// syncedId는 대화 화면이 빠짐없이 받은 곳(없으면 null), markedReadId는 이미 표시한 곳이다.
+// 탭이 보이지 않으면 읽은 것이 아니므로 미룬다. 받은 메시지가 없는 대화(0)는 표시할 것이 없다.
+export function readTarget({
+  pageVisible,
+  syncedId,
+  markedReadId,
+}: {
+  pageVisible: boolean;
+  syncedId: number | null;
+  markedReadId: number;
+}): number | null {
+  if (!pageVisible || syncedId === null || syncedId <= markedReadId)
+    return null;
+
+  return syncedId;
+}
+
+// 서버에서 받은 개수를 쓸지("apply"), 다시 받을지("retry").
+// 받는 사이 개수가 바뀌었으면(메시지를 받음, 읽음 표시) 그 응답이 그 변화를 담았는지 알 수 없어 다시 받는다.
+// 메시지가 계속 오면 끝나지 않으므로 maxTries번째에는 그대로 쓴다.
+export function fetchDecision({
+  versionAtStart,
+  versionNow,
+  tries,
+  maxTries,
+}: {
+  versionAtStart: number;
+  versionNow: number;
+  tries: number;
+  maxTries: number;
+}): "apply" | "retry" {
+  return versionAtStart !== versionNow && tries < maxTries ? "retry" : "apply";
+}
+
+// 읽음 표시 응답의 개수를 쓸지. 그 상대에게 더 뒤까지 읽음 표시를 요청한 적이 있으면 쓰지 않는다.
+// 응답은 보낸 순서대로 오지 않는다. 늦게 온 옛 응답의 개수(그때 남아 있던 수)가 최신 개수를 덮으면 안 된다.
+export function isLatestReadRequest(
+  requestedMessageId: number,
+  latestRequestedMessageId: number | undefined,
+): boolean {
+  return (
+    latestRequestedMessageId === undefined ||
+    requestedMessageId >= latestRequestedMessageId
+  );
+}
+
+// 읽음 표시가 실패했을 때 다시 보내기까지 기다리는 시간(ms). 더 보내지 않을 때는 null.
+// failures는 이번까지 연달아 실패한 횟수다. 계속 실패하면 그만두고, 다시 연결되거나 새 메시지가 올 때 다시 보낸다.
+export const MARK_READ_RETRY_DELAYS_MS = [2000, 5000, 15000];
+
+export function markReadRetryDelay(failures: number): number | null {
+  return MARK_READ_RETRY_DELAYS_MS[failures - 1] ?? null;
+}

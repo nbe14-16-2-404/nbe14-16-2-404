@@ -16,7 +16,10 @@ import {
   type UnreadCounts,
   addUnread,
   countsFromServer,
+  fetchDecision,
+  isLatestReadRequest,
   setUnread,
+  shouldCountLive,
 } from "@/domain/dm/unread";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 import {
@@ -45,11 +48,11 @@ export function usePageVisible() {
 const DmUnreadContext = createContext<{
   counts: UnreadCounts;
   markRead: (memberId: number, messageId: number) => Promise<boolean>;
-  setOpenConversation: (memberId: number | null) => void;
+  setReadingConversation: (memberId: number | null) => void;
 }>({
   counts: NO_UNREAD,
   markRead: async () => false,
-  setOpenConversation: () => {},
+  setReadingConversation: () => {},
 });
 
 // 로그인한 동안 DM 안 읽은 개수를 들고 있다. 왼쪽 메뉴와 메시지 화면이 함께 본다.
@@ -66,8 +69,11 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
   const [reloadCount, setReloadCount] = useState(0);
   // 개수를 바꿀 때마다 올린다. 서버에서 받는 사이에 바뀌었는지 알아보는 데 쓴다.
   const versionRef = useRef(0);
-  // 지금 열어 둔 대화의 상대. 그 대화의 메시지는 대화 화면이 읽음으로 표시하므로 개수에 더하지 않는다.
-  const openConversationRef = useRef<number | null>(null);
+  // 지금 읽고 있는 대화의 상대 (열어 두었고 서버와 맞춰진 대화). 그 대화의 메시지는 대화 화면이 읽음으로
+  // 표시하므로 개수에 더하지 않는다.
+  const readingMemberIdRef = useRef<number | null>(null);
+  // 상대별로 가장 뒤까지 읽음 표시를 요청한 메시지 id. 늦게 온 옛 응답을 가려내는 데 쓴다.
+  const latestReadRequestRef = useRef(new Map<number, number>());
 
   useEffect(() => {
     if (memberId === null) return;
@@ -82,8 +88,13 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
         // 실패하면 지금 값을 그대로 둔다. 다시 연결되거나 탭으로 돌아올 때 다시 받는다.
         if (!res.ok) return;
 
-        // 받는 사이 개수가 바뀌었으면 이 응답이 그 변화를 담았는지 알 수 없다. 다시 받는다.
-        if (version !== versionRef.current && tries < MAX_FETCH_TRIES) continue;
+        const decision = fetchDecision({
+          versionAtStart: version,
+          versionNow: versionRef.current,
+          tries,
+          maxTries: MAX_FETCH_TRIES,
+        });
+        if (decision === "retry") continue;
 
         setLoaded({ memberId, counts: countsFromServer(res.data.counts) });
         return;
@@ -94,6 +105,9 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
       ignore = true;
     };
   }, [memberId, reloadCount]);
+
+  // 계정이 바뀌면 앞 회원이 요청한 읽음 표시 기록은 버린다.
+  useEffect(() => () => latestReadRequestRef.current.clear(), [memberId]);
 
   // 끊긴 동안 온 메시지는 실시간으로 받지 못했다.
   useStompConnected(() => setReloadCount((count) => count + 1));
@@ -108,10 +122,12 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
   );
 
   useDmEvents((message) => {
-    // 열어 두고 보고 있는 대화의 메시지는 대화 화면이 곧 읽음으로 표시한다. 더했다 빼면 메뉴의 숫자가 깜빡인다.
-    // 탭이 보이지 않으면 읽은 것이 아니므로 더한다.
-    if (message.senderId === openConversationRef.current && !document.hidden)
-      return;
+    const count = shouldCountLive({
+      senderId: message.senderId,
+      readingMemberId: readingMemberIdRef.current,
+      pageVisible: !document.hidden,
+    });
+    if (!count) return;
 
     versionRef.current++;
     setLoaded((prev) =>
@@ -122,8 +138,14 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
   });
 
   const markRead = useCallback(async (otherId: number, messageId: number) => {
+    const requests = latestReadRequestRef.current;
+    requests.set(otherId, Math.max(requests.get(otherId) ?? 0, messageId));
+
     const res = await requestMarkRead(otherId, messageId);
     if (!res.ok) return false;
+
+    // 서버에는 반영됐다. 다만 더 뒤까지 요청한 것이 있으면 이 응답의 개수는 옛 값이라 쓰지 않는다.
+    if (!isLatestReadRequest(messageId, requests.get(otherId))) return true;
 
     versionRef.current++;
     setLoaded((prev) =>
@@ -138,15 +160,17 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, []);
 
-  const setOpenConversation = useCallback((otherId: number | null) => {
-    openConversationRef.current = otherId;
+  const setReadingConversation = useCallback((otherId: number | null) => {
+    readingMemberIdRef.current = otherId;
   }, []);
 
   const counts =
     loaded !== null && loaded.memberId === memberId ? loaded.counts : NO_UNREAD;
 
   return (
-    <DmUnreadContext.Provider value={{ counts, markRead, setOpenConversation }}>
+    <DmUnreadContext.Provider
+      value={{ counts, markRead, setReadingConversation }}
+    >
       {children}
     </DmUnreadContext.Provider>
   );
@@ -154,7 +178,8 @@ export function DmUnreadProvider({ children }: { children: React.ReactNode }) {
 
 // counts: 상대별 안 읽은 개수. 로그인하지 않았거나 아직 받지 못했으면 비어 있다.
 // markRead: 그 상대와의 대화를 messageId까지 읽은 것으로 표시하고 개수를 맞춘다. 실패하면 false.
-// setOpenConversation: 지금 열어 둔 대화의 상대를 알린다. 닫을 때는 null.
+// setReadingConversation: 지금 읽고 있는 대화의 상대를 알린다. 대화를 열어 두었고 서버와 맞춰졌을 때만 알리고,
+//   닫거나 다시 받는 중에는 null로 돌린다.
 export function useDmUnread() {
   return useContext(DmUnreadContext);
 }
