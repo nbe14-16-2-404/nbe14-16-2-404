@@ -39,6 +39,11 @@ interface Part extends Required<PartProps> {
   onTouchEnded(fn: (player: Player, part: Part) => any): void;
   /** 플레이어가 이 블록을 마우스로 클릭하면 실행. 너무 멀거나 다른 블록에 가려 있으면 클릭되지 않는다 */
   onClicked(fn: (player: Player, part: Part) => any): void;
+  /**
+   * 지금 자리에서 position까지 seconds초(600까지) 동안 같은 빠르기로 옮긴다. 예: await door.moveTo([0, 10, 0], 3)
+   * 도착하면 true, 중간에 끊기면 false. 다시 moveTo를 부르거나 position을 바꾸거나 블록을 없애면 끊긴다
+   */
+  moveTo(position: Vec3, seconds: number): Promise<boolean>;
   /** 블록을 없앤다 */
   destroy(): void;
 }
