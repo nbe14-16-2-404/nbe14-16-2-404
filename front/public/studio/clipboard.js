@@ -3,6 +3,7 @@ import { copyDistance } from "./multi-edit.js";
 import {
   MAX_POSITION,
   clamp,
+  clampLayer,
   clampPosition,
   clampSize,
 } from "./part-limits.js";
@@ -19,7 +20,7 @@ const isVector = (v) =>
 /** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매기고, 바로 자리를 잡을 수 있게 잠금은 푼다 */
 function cleanPart(part) {
   const { name, kind, shape, position, size, color } = part;
-  const { transparency, canCollide, text } = part;
+  const { transparency, layer, canCollide, text } = part;
   return {
     name:
       (typeof name === "string" && name.trim() && name.slice(0, 50)) || "Part",
@@ -32,6 +33,7 @@ function cleanPart(part) {
         ? color
         : "#a3a3a3",
     transparency: Number.isFinite(transparency) ? clamp(transparency, 0, 1) : 0,
+    layer: Number.isFinite(layer) ? clampLayer(layer) : 0,
     canCollide: canCollide !== false,
     text: typeof text === "string" ? text.slice(0, 80) : "",
   };

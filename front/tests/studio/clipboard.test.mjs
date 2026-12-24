@@ -18,6 +18,7 @@ const wall = {
   size: [4, 1, 4],
   color: "#12abEF",
   transparency: 0.5,
+  layer: -3,
   canCollide: false,
   text: "안녕\n하세요",
 };
@@ -47,6 +48,7 @@ test("이상한 값은 서버와 같은 기본값과 범위로 맞춘다", () =>
     size: [-1, 0, 1e300],
     color: ["#123456"], // 정규식은 배열도 글자로 바꿔 통과시킨다
     transparency: "1",
+    layer: 99,
     text: ["<img>"],
   });
   assert.deepEqual(part, {
@@ -57,6 +59,7 @@ test("이상한 값은 서버와 같은 기본값과 범위로 맞춘다", () =>
     size: [0.1, 0.1, 2000],
     color: "#a3a3a3",
     transparency: 0,
+    layer: 10,
     canCollide: true,
     text: "",
   });

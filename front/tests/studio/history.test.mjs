@@ -48,6 +48,14 @@ test("잠근 것도 되돌린다", () => {
   assert.equal(history.redo().changed[0].locked, true);
 });
 
+test("그리는 순서도 되돌린다. 값이 없던 블록에 0이 채워진 것은 편집이 아니다", () => {
+  history.record("3d", [{ ...part("a"), layer: 0 }]);
+  assert.equal(history.canUndo, false);
+  history.record("3d", [{ ...part("a"), layer: 2 }]);
+  assert.equal(history.undo().changed[0].layer, 0);
+  assert.equal(history.redo().changed[0].layer, 2);
+});
+
 test("되돌린 뒤 새로 편집하면 다시 실행할 것이 사라진다", () => {
   history.record("3d", [part("a", 1)]);
   history.undo();
