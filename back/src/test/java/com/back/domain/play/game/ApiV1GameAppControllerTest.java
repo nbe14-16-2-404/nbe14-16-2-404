@@ -11,9 +11,12 @@ import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.playcount.GamePlay;
+import com.back.domain.play.playcount.GamePlayRepository;
 import com.back.domain.play.secret.GameSecret;
 import com.back.domain.play.secret.GameSecretRepository;
 import com.back.domain.shop.product.service.ProductService;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -61,6 +65,8 @@ class ApiV1GameAppControllerTest {
     GameSecretRepository gameSecretRepository;
     @Autowired
     DataStoreEntryRepository dataStoreEntryRepository;
+    @Autowired
+    GamePlayRepository gamePlayRepository;
     @Autowired
     ProductService productService;
     @Autowired
@@ -243,6 +249,38 @@ class ApiV1GameAppControllerTest {
                 .andExpect(jsonPath("$.data.place.parts[1].id").value(not("a")))
                 .andExpect(jsonPath("$.data.place.parts[1].position[0]").value(5000.0))
                 .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));
+    }
+
+    ResultActions saveFrom(String savedAt, String script) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "용암 탈출", "description": "", "allowedHosts": [], "baseSavedAt": "%s",
+                 "place": {"dimension": "3d", "script": "%s", "parts": []}}
+                """.formatted(savedAt, script)));
+    }
+
+    static String savedAt(ResultActions result) throws Exception {
+        return JsonPath.read(result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.savedAt");
+    }
+
+    @Test
+    @DisplayName("초안 저장: 불러온 뒤 다른 곳에서 먼저 저장했으면 409-11이고 그 내용이 남는다. 자기가 이어서 저장하는 것은 된다")
+    @WithUserDetails("user1")
+    void saveConflict() throws Exception {
+        String loaded = savedAt(mvc.perform(get(URL + "/" + gameId + "/draft")));
+
+        String first = savedAt(saveFrom(loaded, "print(1)"));
+        saveFrom(loaded, "print(2)")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-11"));
+
+        // DB에서 다시 읽어도 저장 응답으로 준 시각과 같아야 이어서 저장할 수 있다
+        entityManager.flush();
+        entityManager.clear();
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.script").value("print(1)"));
+        saveFrom(first, "print(3)").andExpect(status().isOk());
+
+        // baseSavedAt을 보내지 않으면 덮어쓴다
+        save("print(4)").andExpect(status().isOk()).andExpect(jsonPath("$.data.place.script").value("print(4)"));
     }
 
     @Test
@@ -488,6 +526,32 @@ class ApiV1GameAppControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.place").doesNotExist())
                 .andExpect(jsonPath("$.data.script").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("플레이 횟수와 인원은 내 게임 목록에만 있고, 공개 목록·상세에는 없다. 플레이가 없는 게임은 0이다")
+    @WithUserDetails("user1")
+    void playCounts() throws Exception {
+        var owner = memberService.findByUsername("user1").get();
+        gameAppService.publish(owner, gameId);
+        long unplayedId = gameAppService.create(owner, "새 게임", "", Place.template("3d")).getId();
+        for (String username : List.of("user2", "user3"))
+            gamePlayRepository.save(new GamePlay(gameId, memberService.findByUsername(username).get().getId(), LocalDateTime.now()));
+        gamePlayRepository.recordAgain(gameId, memberService.findByUsername("user2").get().getId(),
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusHours(1));
+
+        mvc.perform(get(URL + "/mine"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].id").value(unplayedId))
+                .andExpect(jsonPath("$.data.content[0].plays").value(0))
+                .andExpect(jsonPath("$.data.content[0].players").value(0))
+                .andExpect(jsonPath("$.data.content[1].id").value(gameId))
+                .andExpect(jsonPath("$.data.content[1].title").value("용암 탈출"))
+                .andExpect(jsonPath("$.data.content[1].plays").value(3))
+                .andExpect(jsonPath("$.data.content[1].players").value(2));
+
+        mvc.perform(get(URL + "/" + gameId)).andExpect(jsonPath("$.data.plays").doesNotExist());
+        mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[0].plays").doesNotExist());
     }
 
     @Test

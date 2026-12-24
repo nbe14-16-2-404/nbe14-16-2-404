@@ -18,7 +18,7 @@ export interface paths {
         get: operations["getDraft"];
         /**
          * 초안 저장
-         * @description 문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3
+         * @description 문법 오류가 있어도 저장하고 scriptError로 알려준다. 주인이 아니면 403-3, baseSavedAt이 지금 초안의 savedAt과 다르면(다른 곳에서 먼저 저장했으면) 409-11
          */
         put: operations["saveDraft"];
         post?: never;
@@ -786,7 +786,7 @@ export interface paths {
         };
         /**
          * 내가 만든 게임 목록
-         * @description 발행 전 게임도 포함. 최근에 만든 순
+         * @description 발행 전 게임도 포함. 최근에 만든 순. plays와 players는 주인을 뺀 플레이 횟수와 회원 수
          */
         get: operations["getMyItems"];
         put?: never;
@@ -982,6 +982,11 @@ export interface components {
             description: string;
             allowedHosts: string[];
             place: components["schemas"]["Place"];
+            /**
+             * Format: date-time
+             * @description 고치기 시작한 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 덮어쓴다
+             */
+            baseSavedAt?: string | null;
         };
         Part: {
             id: string;
@@ -1412,6 +1417,40 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameTemplateDto"][];
+        };
+        MyGameAppDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            publishedAt: string;
+            /** Format: int64 */
+            ownerId: number;
+            ownerName: string;
+            official: boolean;
+            title: string;
+            description: string;
+            dimension: string;
+            /** @enum {string} */
+            status: "DRAFT" | "PUBLISHED" | "HIDDEN";
+            /** Format: int32 */
+            publishedVersion: number;
+            /** Format: int32 */
+            maxPlayers: number;
+            /** Format: int64 */
+            plays: number;
+            /** Format: int64 */
+            players: number;
+        };
+        PageDtoMyGameAppDto: {
+            content: components["schemas"]["MyGameAppDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoMyGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoMyGameAppDto"];
         };
         FriendDto: {
             /** Format: int64 */
@@ -2946,7 +2985,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoMyGameAppDto"];
                 };
             };
             /** @description Bad Request */
