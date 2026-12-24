@@ -20,6 +20,7 @@ import {
 import { PurchaseDialog } from "@/domain/play/components/PurchaseDialog";
 import { hudReducer, initialHud } from "@/domain/play/hudState";
 import type { PlaySession } from "@/domain/play/playSession";
+import { Reconnector, isTemporary, withTimeout } from "@/domain/play/reconnect";
 import { editorUrl } from "@/domain/studio/api";
 import { loginUrl } from "@/global/auth/nextPath";
 
@@ -55,12 +56,42 @@ export default function PlayPage() {
   // 화면을 떠나면 cleanup이 연결과 장면을 지운다. 개발 모드나 뒤로 가기로 effect가 다시 돌아도 하나만 남는다.
   useEffect(() => {
     let ignore = false;
+    let retryTimer: number | undefined;
+    const reconnector = new Reconnector();
 
-    const connect = async () => {
+    const run = (isRetry: boolean) =>
+      connect(isRetry).catch(() => {
+        if (!ignore) retryOrFail("게임 화면을 불러오지 못했어요.");
+      });
+
+    // 플레이하다가 끊겼으면(서버 배포 등) 잠시 뒤 다시 연결하고, 여러 번 해도 안 되면 이유를 보여 준다.
+    const retryOrFail = (reason: string) => {
+      const delay = reconnector.nextDelay(Date.now());
+      if (delay === null)
+        return dispatch({
+          t: "fail",
+          reason: reconnector.hasJoined
+            ? "연결이 끊겼어요. 잠시 뒤에 다시 연결해 주세요."
+            : reason,
+        });
+
+      dispatch({ t: "reconnect" });
+      setIsChatOpen(false);
+      // 서버가 켜지자마자 모두가 한꺼번에 들어오지 않게 조금씩 어긋나게 한다.
+      retryTimer = window.setTimeout(
+        () => run(true),
+        delay + Math.random() * 1000,
+      );
+    };
+
+    const connect = async (isRetry: boolean) => {
       const { startPlaySession } = await import("@/domain/play/playSession");
       if (ignore) return;
-      dispatch({ t: "start" });
-      setIsChatOpen(false);
+      // 다시 연결하는 중이면 "다시 연결하고 있어요"를 그대로 둔다.
+      if (!isRetry) {
+        dispatch({ t: "start" });
+        setIsChatOpen(false);
+      }
 
       // 주소의 게임 번호가 잘못됨(예: /play/abc)
       if (!Number.isInteger(gameId))
@@ -68,21 +99,29 @@ export default function PlayPage() {
 
       // 초안은 공개 상세에 없으므로 건너뛴다. 주인인지는 입장권을 줄 때 서버가 확인한다.
       if (!draft) {
-        const game = await getPublicGame(gameId);
+        const gameRequest = getPublicGame(gameId);
+        const game = await (isRetry ? withTimeout(gameRequest) : gameRequest);
         if (ignore) return;
-        if (!game.ok) return dispatch({ t: "fail", reason: game.msg });
+        if (!game.ok)
+          return isTemporary(game.resultCode)
+            ? retryOrFail(game.msg)
+            : dispatch({ t: "fail", reason: game.msg });
         const { title, official } = game.data;
         dispatch({ t: "game", title, official });
       }
 
-      const issued = await issuePlayTicket(
+      const ticketRequest = issuePlayTicket(
         gameId,
         draft,
         roomId,
         roomCode && normalizeRoomCode(roomCode),
       );
+      const issued = await (isRetry
+        ? withTimeout(ticketRequest)
+        : ticketRequest);
       if (ignore || !containerRef.current) return;
       if (!issued.ok) {
+        if (isTemporary(issued.resultCode)) return retryOrFail(issued.msg);
         const needsLogin = issued.resultCode?.startsWith("401") ?? false;
         return dispatch({
           t: "fail",
@@ -95,21 +134,25 @@ export default function PlayPage() {
         containerRef.current,
         playSocketUrl(issued.data.ticket),
         {
-          onMessage: dispatch,
-          onClose: (reason) =>
-            dispatch({ t: "fail", reason: reason || "연결이 끊겼어요." }),
+          onMessage: (message) => {
+            if (message.t === "init") reconnector.joined(Date.now());
+            dispatch(message);
+          },
+          onClose: (serverReason, canRetry) => {
+            const reason = serverReason || "연결이 끊겼어요.";
+            if (canRetry) retryOrFail(reason);
+            else dispatch({ t: "fail", reason });
+          },
           onOpenChat: () => setIsChatOpen(true),
         },
       );
     };
 
-    connect().catch(() => {
-      if (!ignore)
-        dispatch({ t: "fail", reason: "게임 화면을 불러오지 못했어요." });
-    });
+    run(false);
 
     return () => {
       ignore = true;
+      window.clearTimeout(retryTimer);
       sessionRef.current?.stop();
       sessionRef.current = null;
     };
@@ -229,7 +272,10 @@ export default function PlayPage() {
       {hud.phase !== "playing" && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 p-4 text-center text-white">
           <p role="status" className="text-lg">
-            {hud.phase === "connecting" ? "연결 중..." : hud.failure}
+            {hud.phase === "connecting" && "연결 중..."}
+            {hud.phase === "reconnecting" &&
+              "연결이 끊겨서 다시 연결하고 있어요..."}
+            {hud.phase === "failed" && hud.failure}
           </p>
           {hud.needsLogin && (
             <Link
