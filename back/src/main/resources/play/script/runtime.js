@@ -291,7 +291,7 @@
   // Room.MIN_SCALE, MAX_SCALE 과 같아야 한다
   const MIN_SCALE = 0.5, MAX_SCALE = 3;
   const playerMoves = new Map(); // id -> { walkSpeed, jumpPower, variableJump }
-  // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
+  // 처음 값. 화면의 physics.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
   const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22, variableJump: false });
   // 가장 큰 값. 가장 빠르게 걸으며 뛰어도 Room.MAX_SPEED 를 넘지 않아야 서버가 되돌리지 않는다
   const MAX_MOVE = Object.freeze({ walkSpeed: 50, jumpPower: 60 });

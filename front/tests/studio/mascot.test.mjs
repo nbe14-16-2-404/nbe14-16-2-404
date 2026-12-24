@@ -26,7 +26,7 @@ globalThis.fetch = async ({ url }) => {
 
 const THREE = await import("three");
 const { createAvatar, disposeAvatar, setAvatarColor, setAvatarTransparency } =
-  await import("../../public/studio/engine.js");
+  await import("../../public/studio/avatar.js");
 const { animateMascot, attachMascot, releaseMascot } =
   await import("../../public/studio/mascot.js");
 

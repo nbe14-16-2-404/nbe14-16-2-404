@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { moveAndCollide } from "../../public/studio/engine.js";
+import { moveAndCollide } from "../../public/studio/physics.js";
 import {
   PartMotion,
   carry,

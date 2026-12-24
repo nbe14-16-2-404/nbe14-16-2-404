@@ -1,4 +1,4 @@
-// 캐릭터를 투명하게 하는 부분(engine.js). 실행: pnpm test
+// 캐릭터를 투명하게 하는 부분(avatar.js). 실행: pnpm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -12,7 +12,7 @@ globalThis.document = {
 };
 
 const { addBubble, createAvatar, setAvatarTransparency, shownTransparency } =
-  await import("../../public/studio/engine.js");
+  await import("../../public/studio/avatar.js");
 
 const materialsOf = (avatar) => {
   const materials = [];

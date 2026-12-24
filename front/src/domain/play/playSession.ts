@@ -11,24 +11,26 @@ import * as THREE from "three";
 
 // 에디터(정적 파일)와 같은 엔진을 쓴다. 그래서 에디터에서 본 모습이 플레이 화면과 같다.
 import {
-  GRAVITY,
-  JUMP_SPEED,
-  SceneView,
-  WALK_SPEED,
   addBubble,
   createAvatar,
   disposeAvatar,
-  moveAndCollide,
   setAvatarColor,
   setAvatarScale,
   setAvatarTransparency,
   shownTransparency,
-} from "../../../public/studio/engine.js";
+} from "../../../public/studio/avatar.js";
+import { SceneView } from "../../../public/studio/engine.js";
 import {
   animateMascot,
   attachMascot,
   releaseMascot,
 } from "../../../public/studio/mascot.js";
+import {
+  GRAVITY,
+  JUMP_SPEED,
+  WALK_SPEED,
+  moveAndCollide,
+} from "../../../public/studio/physics.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
 import { keyToSend } from "./keyInput";

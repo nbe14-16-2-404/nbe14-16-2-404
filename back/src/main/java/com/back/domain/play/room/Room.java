@@ -61,7 +61,7 @@ public class Room implements HostApi.Target {
     private static final Logger log = LoggerFactory.getLogger(Room.class);
 
     static final int TICK_MS = 50;
-    /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 engine.js 의 PLAYER_HALF 와 같아야 한다 */
+    /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 physics.js 의 PLAYER_HALF 와 같아야 한다 */
     static final double[] PLAYER_HALF = {1, 2, 1};
     /** 스크립트가 정할 수 있는 캐릭터 크기(배). runtime.js 의 MIN_SCALE, MAX_SCALE 과 같아야 한다 */
     static final double MIN_SCALE = 0.5;
