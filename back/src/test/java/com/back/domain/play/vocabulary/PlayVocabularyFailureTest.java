@@ -19,11 +19,14 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,6 +65,12 @@ class PlayVocabularyFailureTest {
     }
 
     static Optional<String> get(CompletableFuture<Optional<String>> result) throws Exception {
+        return result.get(3, TimeUnit.SECONDS);
+    }
+
+    PlayVocabularyService.NounCheck checkNoun(long gameId, String word) throws Exception {
+        CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+        service.checkNoun(gameId, word, result::complete);
         return result.get(3, TimeUnit.SECONDS);
     }
 
@@ -141,5 +150,114 @@ class PlayVocabularyFailureTest {
 
         assertThat(get(slow).orElseThrow()).contains("사전에 없는");
         assertThat(get(next)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("명사 확인: DB에 있으면 사전을 부르지 않고, 사전에 없던 단어는 다시 묻지 않는다")
+    void nounCache() throws Exception {
+        when(wordService.findSaved("과자")).thenReturn(Optional.of(mock(Word.class)));
+        assertThat(checkNoun(1, "과자").noun()).isTrue();
+        verify(wordService, times(0)).findNoun(anyString());
+
+        for (int i = 0; i < 3; i++) assertThat(checkNoun(1, "뷁뷁").noun()).isFalse();
+        verify(wordService, times(1)).findNoun("뷁뷁");
+    }
+
+    @Test
+    @DisplayName("명사 확인: 사전 장애, 예상 밖 예외, 하루 한도는 false 가 아니라 이유로 알린다")
+    void nounFailures() throws Exception {
+        when(wordService.findNoun("장애")).thenThrow(new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다"));
+        when(wordService.findNoun("오류")).thenThrow(new IllegalStateException("비밀 정보"));
+
+        assertThat(checkNoun(1, "장애").error()).isEqualTo("사전 서비스에 연결할 수 없습니다");
+        assertThat(checkNoun(1, "오류").error()).isEqualTo("사전을 확인하지 못했습니다");
+
+        // 위에서 두 번 불렀으므로 한 번 더 부르면 하루 한도(3)를 다 쓴다
+        assertThat(checkNoun(1, "사과")).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
+        assertThat(checkNoun(1, "새말").error()).contains("오늘은");
+    }
+
+    @Test
+    @DisplayName("명사 확인: 사전이 멈춰 있어도 다른 확인은 기다리지 않고, 서버를 내린 뒤에는 실패로 알린다")
+    void nounSlowAndShutdown() throws Exception {
+        CompletableFuture<PlayVocabularyService.NounCheck> slow = new CompletableFuture<>();
+        service.checkNoun(1, "느림", slow::complete);
+        assertThat(checkNoun(1, "사과").noun()).isTrue();
+        assertThat(slow).isNotDone();
+
+        service.shutdown(Duration.ofMillis(100));
+        assertThat(checkNoun(2, "사과").error()).isEqualTo("사전을 확인하지 못했습니다");
+    }
+
+    @Test
+    @DisplayName("처음 나온 같은 단어를 동시에 확인해도 사전은 한 번만 부르고, 모두 같은 결과를 받는다")
+    void sameNewWordAtOnce() throws Exception {
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> checks = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(i, "느림", result::complete);
+            checks.add(result);
+        }
+        verify(wordService, timeout(1000).times(1)).findNoun("느림");
+        dictionary.countDown();
+
+        for (var result : checks) assertThat(result.get(3, TimeUnit.SECONDS)).isEqualTo(new PlayVocabularyService.NounCheck(false, null));
+        verify(wordService, times(1)).findNoun("느림");
+    }
+
+    @Test
+    @DisplayName("사전은 동시에 2개까지만 부르고, 끝나면 기다리던 조회가 이어서 부른다")
+    void dictionaryPermits() throws Exception {
+        AtomicInteger asking = new AtomicInteger();
+        CountDownLatch release = new CountDownLatch(1);
+        for (String word : List.of("가람", "나래", "다솜")) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                asking.incrementAndGet();
+                release.await();
+                return Optional.empty();
+            });
+        }
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> checks = new ArrayList<>();
+        for (String word : List.of("가람", "나래", "다솜")) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(1, word, result::complete);
+            checks.add(result);
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        Thread.sleep(200); // 세 번째가 기다리지 않고 들어왔다면 이 사이에 불렸을 것이다
+        assertThat(asking.get()).isEqualTo(2);
+
+        release.countDown();
+        for (var result : checks) assertThat(result.get(3, TimeUnit.SECONDS).noun()).isFalse();
+        assertThat(asking.get()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("한 게임이 사전 자리를 다 잡고 있어도 다른 게임은 정해진 시간만 기다리고 이유를 받는다. 기다리다 실패하면 하루 한도를 쓰지 않는다")
+    void dictionaryWait() throws Exception {
+        service.dictionaryWaitMs = 200;
+        for (String word : List.of("가람", "나래")) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                dictionary.await();
+                return Optional.empty();
+            });
+        }
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> slow = new ArrayList<>();
+        for (String word : List.of("가람", "나래")) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(1, word, result::complete);
+            slow.add(result);
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+
+        long start = System.nanoTime();
+        assertThat(checkNoun(2, "다솜").error()).contains("밀려");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+        verify(wordService, never()).findNoun("다솜");
+
+        dictionary.countDown();
+        for (var result : slow) assertThat(result.get(3, TimeUnit.SECONDS).noun()).isFalse();
+        // 하루 한도 3번 중 2번만 썼으므로, 기다리다 실패한 요청이 한도를 썼다면 이 확인은 "오늘은"으로 실패한다
+        assertThat(checkNoun(3, "사과")).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
     }
 }

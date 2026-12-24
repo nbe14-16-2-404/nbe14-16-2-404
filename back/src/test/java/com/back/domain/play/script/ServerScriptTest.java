@@ -55,6 +55,11 @@ class ServerScriptTest {
         public String fetch(int id, String url, String opts) { calls.add("fetch " + id + " " + url + " " + opts); return null; }
 
         public String saveToVocabulary(int id, String playerId, String word) { calls.add("vocabulary " + id + " " + playerId + " " + word); return null; }
+        public String checkNoun(int id, String word) {
+            if (word.equals("거절")) return "동시에 확인할 수 있는 단어 수(20)를 넘었습니다";
+            calls.add("noun " + id + " " + word);
+            return null;
+        }
 
         public boolean hasProduct(String code) { return code.equals("CHECKPOINT"); }
         public String promptPurchase(String playerId, String code) {
@@ -605,6 +610,50 @@ class ServerScriptTest {
             s.dispatch("vocabulary", "{\"id\":1}");
         }
         assertThat(r.calls).endsWith("message g1 로그인이 필요합니다", "message u1 저장됨");
+    }
+
+    @Test
+    void korean_명사_확인은_결과를_기다렸다가_이어서_실행되고_확인하지_못하면_예외가_난다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onChat(async (player, text) => {
+                  try {
+                    player.message(text + ' ' + await korean.isNoun(text));
+                  } catch (e) {
+                    player.message(text + ' 오류: ' + e.message);
+                  }
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"뷁뷁\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"장애\"}");
+            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"거절\"}");
+            assertThat(r.calls).containsExactly("noun 1 사과", "noun 2 뷁뷁", "noun 3 장애", "message u1 거절 오류: 동시에 확인할 수 있는 단어 수(20)를 넘었습니다");
+
+            // 결과가 순서를 바꿔 와도 각자 자기 결과를 받는다
+            s.dispatch("noun", "{\"id\":3,\"error\":\"사전 서비스에 연결할 수 없습니다\"}");
+            s.dispatch("noun", "{\"id\":2,\"noun\":false}");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+            // 이미 받은 결과가 또 와도 무시한다
+            s.dispatch("noun", "{\"id\":1,\"noun\":false}");
+        }
+        assertThat(r.calls).endsWith("message u1 장애 오류: 사전 서비스에 연결할 수 없습니다", "message u1 뷁뷁 false", "message u1 사과 true");
+    }
+
+    @Test
+    void korean_명사_확인에_잘못된_값을_넘기면_예외가_난다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin(async (player) => {
+                  for (const word of [undefined, '', '가'.repeat(101)]) {
+                    try { await korean.isNoun(word); } catch (e) { player.message(e.name); }
+                  }
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+        }
+        assertThat(r.calls).containsExactly("message u1 TypeError", "message u1 TypeError", "message u1 TypeError");
     }
 
     @Test

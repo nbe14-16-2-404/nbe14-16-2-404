@@ -68,6 +68,9 @@ public final class HostApi {
         /** 단어장 저장 시작. 결과는 나중에 "vocabulary" 이벤트({id, error})로 온다. 성공이면 error가 없다. @return 바로 거절하면 이유, 아니면 null */
         String saveToVocabulary(int requestId, String playerId, String word);
 
+        /** 사전 명사 확인 시작. 결과는 나중에 "noun" 이벤트({id, noun} 또는 {id, error})로 온다. @return 바로 거절하면 이유, 아니면 null */
+        String checkNoun(int requestId, String word);
+
         /** 이 게임의 주인이 등록한 상품인지. 스크립트가 방 루프에서 제한 없이 부를 수 있으므로 DB를 읽지 말고, 방을 열 때 읽어 둔 목록으로 답한다 */
         boolean hasProduct(String code);
 
@@ -204,6 +207,11 @@ public final class HostApi {
     @HostAccess.Export
     public String saveToVocabulary(int requestId, String playerId, String word) {
         return target.saveToVocabulary(requestId, playerId, word);
+    }
+
+    @HostAccess.Export
+    public String checkNoun(int requestId, String word) {
+        return target.checkNoun(requestId, word);
     }
 
     @HostAccess.Export
