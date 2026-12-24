@@ -89,6 +89,22 @@ class ApiV1AdmGameAppControllerTest {
     }
 
     @Test
+    @DisplayName("비공개 해제: 제작자가 공개를 내려 둔 게임이었으면 저절로 공개되지 않고, 제작자가 다시 공개할 수 있다")
+    @WithUserDetails("admin")
+    void unhideUnpublished() throws Exception {
+        gameAppService.unpublish(owner, publishedId);
+        gameAppService.hide(publishedId);
+
+        mvc.perform(post(URL + "/" + publishedId + "/unhide"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"));
+        mvc.perform(get("/api/v1/game-apps/" + publishedId)).andExpect(status().isNotFound());
+
+        gameAppService.republish(owner, publishedId);
+        mvc.perform(get("/api/v1/game-apps/" + publishedId)).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("비공개 중에 주인이 초안 제목을 고쳐도, 해제하면 마지막으로 공개한 제목이 보인다")
     @WithUserDetails("admin")
     void unhideKeepsPublishedInfo() throws Exception {

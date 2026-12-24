@@ -90,7 +90,7 @@ setupControls();
 renderTree();
 setStatus(
   game.publishedVersion > 0
-    ? `공개 v${game.publishedVersion}`
+    ? `${game.status === "DRAFT" ? "공개 내림" : "공개"} v${game.publishedVersion}`
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);

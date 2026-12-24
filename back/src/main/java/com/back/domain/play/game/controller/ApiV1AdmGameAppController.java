@@ -52,7 +52,7 @@ public class ApiV1AdmGameAppController {
 
     @PostMapping("/{id}/unhide")
     @Transactional
-    @Operation(summary = "게임 비공개 해제", description = "마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다.")
+    @Operation(summary = "게임 비공개 해제", description = "마지막으로 발행한 버전이 다시 공개된다. 제작자가 공개를 내려 둔 게임이면 공개되지 않고 내린 상태로 돌아간다.")
     public RsData<GameAppDto> unhide(@PathVariable long id) {
         return new RsData<>("200-1", "게임의 비공개를 풀었습니다.", new GameAppDto(gameAppService.unhide(id)));
     }

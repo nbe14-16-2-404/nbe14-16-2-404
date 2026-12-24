@@ -342,13 +342,15 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
-    @DisplayName("주인이 아니면 초안 조회·저장·발행 모두 403-3 (운영자도 마찬가지)")
+    @DisplayName("주인이 아니면 초안 조회·저장·발행·공개 내리기·다시 공개 모두 403-3 (운영자도 마찬가지)")
     @WithUserDetails("admin")
     void onlyOwnerCanEdit() throws Exception {
         for (ResultActions result : new ResultActions[]{
                 mvc.perform(get(URL + "/" + gameId + "/draft")),
                 save("print('탈취');"),
-                mvc.perform(post(URL + "/" + gameId + "/publish"))
+                mvc.perform(post(URL + "/" + gameId + "/publish")),
+                mvc.perform(post(URL + "/" + gameId + "/unpublish")),
+                mvc.perform(post(URL + "/" + gameId + "/republish"))
         }) {
             result.andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-3"));
         }
@@ -700,6 +702,79 @@ class ApiV1GameAppControllerTest {
         mvc.perform(post(URL + "/" + gameId + "/duplicate"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.resultCode").value("403-4"));
+    }
+
+    @Test
+    @DisplayName("공개 내리기: 목록·상세·상점에서 빠지고, 다시 공개하면 마지막 공개 버전과 발행 시각이 그대로 돌아온다. 이미 그 상태면 그대로다")
+    @WithUserDetails("user1")
+    void unpublishAndRepublish() throws Exception {
+        var owner = memberService.findByUsername("user1").get();
+        productService.registerGameProduct(owner, gameId, "PASS", "이용권", 50);
+        gameAppService.publish(owner, gameId);
+        long laterId = gameAppService.create(owner, "나중에 발행한 게임", "", Place.template("3d")).getId();
+        gameAppService.publish(owner, laterId);
+
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(URL + "/" + gameId + "/unpublish"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                    .andExpect(jsonPath("$.data.publishedVersion").value(1));
+        }
+        mvc.perform(get(URL + "/" + gameId)).andExpect(status().isNotFound());
+        mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[?(@.id == %d)]".formatted(gameId)).isEmpty());
+        mvc.perform(get("/api/v1/products")).andExpect(jsonPath("$.data.content[?(@.gameAppId == %d)]".formatted(gameId)).isEmpty());
+        save("print('작업 중');").andExpect(status().isOk()); // 제목도 '용암 탈출 2'로 바뀐다
+
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(URL + "/" + gameId + "/republish"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("PUBLISHED"))
+                    .andExpect(jsonPath("$.data.publishedVersion").value(1))
+                    .andExpect(jsonPath("$.data.title").value("용암 탈출"));
+        }
+        mvc.perform(get(URL)) // 다시 공개해도 나중에 발행한 게임보다 앞으로 오지 않는다
+                .andExpect(jsonPath("$.data.content[0].id").value(laterId))
+                .andExpect(jsonPath("$.data.content[1].id").value(gameId));
+        mvc.perform(get("/api/v1/products")).andExpect(jsonPath("$.data.content[?(@.gameAppId == %d)]".formatted(gameId)).isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("공개를 내린 게임: 새로 발행하면 다음 버전으로 다시 공개되고, 발행한 적이 있으므로 삭제는 409-8")
+    @WithUserDetails("user1")
+    void publishAfterUnpublish() throws Exception {
+        var owner = memberService.findByUsername("user1").get();
+        gameAppService.publish(owner, gameId);
+        gameAppService.unpublish(owner, gameId);
+
+        mvc.perform(delete(URL + "/" + gameId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-8"));
+        mvc.perform(post(URL + "/" + gameId + "/publish"))
+                .andExpect(jsonPath("$.data.publishedVersion").value(2))
+                .andExpect(jsonPath("$.data.publishedAt").isNotEmpty());
+        mvc.perform(get(URL + "/" + gameId)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("공개 내리기·다시 공개: 발행한 적 없으면 400-1, 운영자가 비공개로 바꿨으면 403-4, 없는 게임은 404-1")
+    @WithUserDetails("user1")
+    void unpublishRejected() throws Exception {
+        for (String action : List.of("/unpublish", "/republish")) {
+            mvc.perform(post(URL + "/" + gameId + action))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"));
+            mvc.perform(post(URL + "/" + Long.MAX_VALUE + action))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.resultCode").value("404-1"));
+        }
+
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+        gameAppService.hide(gameId);
+        for (String action : List.of("/unpublish", "/republish")) {
+            mvc.perform(post(URL + "/" + gameId + action))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.resultCode").value("403-4"));
+        }
     }
 
     @Test

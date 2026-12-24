@@ -43,10 +43,11 @@ public class GameApp extends BaseEntity {
     @Column(nullable = false)
     private GameAppStatus status;
 
-    /** 지금 공개된 버전. 0이면 아직 발행 전 */
+    /** 마지막으로 발행한 버전. 공개를 내려도 그대로다. 0이면 아직 발행 전 */
     @Column(nullable = false)
     private int publishedVersion;
 
+    /** 공개된 버전을 발행한 시각. 발행 전이거나 제작자가 공개를 내렸으면 null. 운영자가 비공개로 바꾸면 그대로 둔다 */
     private LocalDateTime publishedAt;
 
     @Column(nullable = false)
@@ -83,15 +84,46 @@ public class GameApp extends BaseEntity {
         this.dimension = version.getDimension();
     }
 
-    /** 비공개를 푼다. 마지막 공개 버전이 다시 보인다. 예전에 발행 전인 채로 숨겨진 게임은 발행 전으로 돌아간다. */
+    /** 제작자가 발행한 게임의 공개를 내렸는지. DB의 status 제약을 바꾸지 않으려고 상태를 새로 만들지 않고 DRAFT로 둔다. */
+    public boolean isUnpublished() {
+        return status == GameAppStatus.DRAFT && publishedVersion > 0;
+    }
+
+    /** 제작자가 공개를 내린다. 이미 내렸으면 그대로다. */
+    public void unpublish() {
+        checkOwnerCanChangePublic();
+        this.status = GameAppStatus.DRAFT;
+        this.publishedAt = null;
+    }
+
+    /**
+     * 제작자가 내린 게임을 다시 공개한다. 이미 공개 중이면 그대로다.
+     *
+     * @param versionPublishedAt 마지막 공개 버전을 발행한 시각. 다시 공개했다고 목록 맨 앞으로 오지 않게 이 시각으로 되돌린다
+     */
+    public void republish(LocalDateTime versionPublishedAt) {
+        checkOwnerCanChangePublic();
+        if (status == GameAppStatus.PUBLISHED) return;
+        this.status = GameAppStatus.PUBLISHED;
+        this.publishedAt = versionPublishedAt;
+    }
+
+    private void checkOwnerCanChangePublic() {
+        if (status == GameAppStatus.HIDDEN)
+            throw new ServiceException("403-4", "운영자가 비공개로 바꾼 게임은 공개를 내리거나 다시 공개할 수 없습니다.");
+        if (publishedVersion == 0)
+            throw new ServiceException("400-1", "발행한 적이 없는 게임은 공개를 내리거나 다시 공개할 수 없습니다.");
+    }
+
+    /** 비공개를 푼다. 마지막 공개 버전이 다시 보인다. 발행 전이거나 제작자가 공개를 내린 채로 숨겨진 게임은 그 상태로 돌아간다. */
     public void unhide() {
         if (status != GameAppStatus.HIDDEN) return;
-        this.status = publishedVersion > 0 ? GameAppStatus.PUBLISHED : GameAppStatus.DRAFT;
+        this.status = publishedAt != null ? GameAppStatus.PUBLISHED : GameAppStatus.DRAFT;
     }
 
     /** 발행 전 게임만 지울 수 있다. 발행한 게임에는 플레이하는 사람과 기록이 있을 수 있다. */
     public void checkDeletable() {
-        if (status != GameAppStatus.DRAFT)
+        if (status != GameAppStatus.DRAFT || isUnpublished())
             throw new ServiceException("409-8", "발행했거나 비공개 처리된 게임은 삭제할 수 없습니다.");
     }
 
