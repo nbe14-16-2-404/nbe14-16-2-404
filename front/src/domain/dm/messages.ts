@@ -49,16 +49,24 @@ export function applyLatestPage(
 ): ConversationState {
   const ids = latest.messages.map((m) => m.id);
   const newestLatestId = ids.length === 0 ? null : Math.max(...ids);
+  // 목록에 이미 있던 메시지 중 받은 쪽보다 새 것은, 서버가 이 쪽을 만든 뒤에 실시간으로 왔거나 내가 보낸 것이다.
+  // 그 사이에 놓친 메시지가 있었다면 그것도 실시간으로 왔을 것이므로, 받은 쪽에 빠짐없이 이어진다.
+  // (연결이 끊겨 놓친 메시지는 그때까지 받은 어떤 메시지보다도 id가 커서, 이 범위 안에 들어오지 않는다)
+  // 그래서 이 쪽을 반영한 뒤에는 목록의 가장 새 메시지까지 빠짐없이 받은 것이다.
+  const newestOf = (messages: readonly DmMessage[]) =>
+    messages.length === 0 ? 0 : messages[messages.length - 1].id;
   const oldestLatestId = ids.length === 0 ? null : Math.min(...ids);
 
   // 처음 받은 쪽. 그 전에 실시간으로 왔거나 내가 보낸 메시지가 목록에 있을 수 있는데,
   // 그것들은 받은 쪽에 들어 있거나 그보다 새 것이라 합치면 이어진다. 더 오래된 쪽의 위치는 받은 값을 쓴다.
   if (state.syncedId === null) {
+    const messages = mergeMessages(state.messages, latest.messages);
+
     return {
-      messages: mergeMessages(state.messages, latest.messages),
+      messages,
       nextCursor: latest.nextCursor,
-      // 대화가 비어 있었으면 0으로 둔다. "한 쪽을 받았다"는 뜻이고, 어떤 메시지 id보다도 작다.
-      syncedId: newestLatestId ?? 0,
+      // 대화가 비어 있으면 0이다. "한 쪽을 받았다"는 뜻이고, 어떤 메시지 id보다도 작다.
+      syncedId: newestOf(messages),
     };
   }
 
@@ -68,10 +76,12 @@ export function applyLatestPage(
   // 받은 쪽이 지난번에 빠짐없이 받은 곳과 겹치거나, 받은 쪽이 대화 전체면(nextCursor가 null) 빠진 것이 없다.
   // 이때는 합치고, 앞서 더 불러온 옛 메시지와 그 위치를 그대로 둔다.
   if (oldestLatestId <= state.syncedId || latest.nextCursor === null) {
+    const messages = mergeMessages(state.messages, latest.messages);
+
     return {
-      messages: mergeMessages(state.messages, latest.messages),
+      messages,
       nextCursor: latest.nextCursor === null ? null : state.nextCursor,
-      syncedId: Math.max(state.syncedId, newestLatestId),
+      syncedId: Math.max(state.syncedId, newestOf(messages)),
     };
   }
 
@@ -79,13 +89,15 @@ export function applyLatestPage(
   // 빠진 채로 이어 붙이면 대화가 건너뛴 것을 알 수 없으므로, 받은 쪽부터 다시 시작한다.
   // 받은 쪽보다 새 메시지(조회하는 사이 실시간으로 온 것)는 받은 쪽에 이어지므로 남긴다.
   // 빠진 구간과 그 앞은 "이전 메시지 더 보기"로 다시 받을 수 있다.
+  const messages = mergeMessages(
+    state.messages.filter((m) => m.id > newestLatestId),
+    latest.messages,
+  );
+
   return {
-    messages: mergeMessages(
-      state.messages.filter((m) => m.id > newestLatestId),
-      latest.messages,
-    ),
+    messages,
     nextCursor: latest.nextCursor,
-    syncedId: newestLatestId,
+    syncedId: newestOf(messages),
   };
 }
 
