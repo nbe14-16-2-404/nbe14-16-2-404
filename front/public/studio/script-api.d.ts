@@ -58,6 +58,8 @@ interface Player {
   walkSpeed: number;
   /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
   jumpPower: number;
+  /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
+  screenText: string;
   /** 이 플레이어 화면에만 메시지를 보여 준다 */
   message(text: any): void;
   /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */

@@ -59,6 +59,8 @@ export type ServerMessage =
   | { t: "teleport"; p: Vec3; n: number }
   /** 스크립트가 내 걷는 속도나 뛰는 힘을 바꿨다 */
   | { t: "movement"; walkSpeed: number; jumpPower: number }
+  /** 화면 위쪽에 계속 떠 있는 글자. 빈 문자열이면 지운다 */
+  | { t: "screenText"; text: string }
   | { t: "msg"; text: string }
   /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
   | ({ t: "purchase" } & PurchaseOffer)

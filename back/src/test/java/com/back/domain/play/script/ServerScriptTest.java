@@ -39,6 +39,7 @@ class ServerScriptTest {
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
         public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
+        public String setScreenText(String id, String text) { calls.add("screenText " + id + " " + text); return text; }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
@@ -125,6 +126,38 @@ class ServerScriptTest {
             r.calls.clear();
             s.dispatch("chat", "{\"playerId\":\"u2\",\"text\":\"안녕\"}");
             assertThat(r.calls).containsExactly("log info 나간 뒤 16");
+        }
+    }
+
+    @Test
+    void 화면_글자는_문자열과_숫자를_받고_나간_플레이어에게는_보내지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                let first;
+                players.onJoin((player) => {
+                  first ??= player;
+                  for (const value of ['1라운드', 30, null, undefined]) {
+                    player.screenText = value;
+                    print(toText(player.screenText));
+                  }
+                  try { player.screenText = { a: 1 }; } catch (e) { print(e.message); }
+                });
+                players.onChat(() => { first.screenText = '끝'; print('나간 뒤 ' + toText(first.screenText)); });
+                const toText = (value) => typeof value + '[' + value + ']';
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            assertThat(r.calls).containsExactly(
+                    "screenText u1 1라운드", "log info string[1라운드]",
+                    "screenText u1 30", "log info string[30]",
+                    "screenText u1 ", "log info string[]",
+                    "screenText u1 ", "log info string[]",
+                    "log info screenText 는 문자열이나 숫자여야 합니다");
+
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            r.calls.clear();
+            s.dispatch("chat", "{\"playerId\":\"u2\",\"text\":\"안녕\"}");
+            assertThat(r.calls).containsExactly("log info 나간 뒤 string[]");
         }
     }
 

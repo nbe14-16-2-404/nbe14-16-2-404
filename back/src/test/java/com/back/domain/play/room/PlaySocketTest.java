@@ -1015,6 +1015,58 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("화면 글자: 그 플레이어에게만 마지막 값을 한 번 보내고, 값이 그대로면 보내지 않으며, 긴 글자는 자른다")
+    void screenText() throws Exception {
+        long id = publishScript("""
+                const actions = {
+                  표시: (player) => { player.screenText = '준비'; player.screenText = '1라운드\\n남은 시간 30초'; },
+                  그대로: (player) => { const now = player.screenText; player.screenText = ''; player.screenText = now; },
+                  길게: (player) => { player.screenText = '가'.repeat(99) + '😀'; },
+                  여러줄: (player) => { player.screenText = '1\\n2\\n\\n4\\n5\\n6'; },
+                  지우기: (player) => { player.screenText = ''; },
+                };
+                players.onChat((player, text) => {
+                  actions[text](player);
+                  players.all().forEach((p) => p.message(player.screenText));
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        a.next("init");
+        b.next("init");
+
+        a.chat("표시");
+        assertThat(a.next("screenText").path("text").asString()).isEqualTo("1라운드\n남은 시간 30초");
+        // 그대로인 값을 보냈다면 다음 screenText 가 "길게"의 값이 아니다
+        a.chat("그대로");
+        a.chat("길게");
+        assertThat(a.next("screenText").path("text").asString()).isEqualTo("가".repeat(99));
+        a.chat("여러줄");
+        assertThat(a.nextText()).isEqualTo("1\n2\n\n4\n5"); // 읽어도 자른 값이다
+        assertThat(a.next("screenText").path("text").asString()).isEqualTo("1\n2\n\n4\n5");
+        a.chat("지우기");
+        assertThat(a.next("screenText").path("text").asString()).isEmpty();
+        assertThat(b.messages).extracting(m -> m.path("t").asString()).contains("msg").doesNotContain("screenText");
+    }
+
+    @Test
+    @DisplayName("화면 글자: 다시 연결하면 빈 값에서 시작하고, onJoin 에서 정한 값을 새 연결에 보낸다")
+    void screenTextAfterReconnect() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  player.message('[' + player.screenText + ']');
+                  player.screenText = '1라운드';
+                });
+                """);
+        join(id, "하준").next("screenText");
+
+        // 신호 없이 끊기면 옛 연결이 방에 남은 채로 다시 들어온다
+        Client after = join(id, "하준");
+        assertThat(after.nextText()).isEqualTo("[]");
+        assertThat(after.next("screenText").path("text").asString()).isEqualTo("1라운드");
+    }
+
+    @Test
     @DisplayName("닿음: 한 틱 사이에 지나친 얇은 블록은 닿은 것이고, 뛰어넘은 블록과 순간이동으로 건너뛴 블록은 아니다. 지나간 순서대로 알린다")
     void touchWhilePassing() throws Exception {
         long id = publishScript("""

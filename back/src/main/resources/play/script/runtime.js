@@ -16,6 +16,7 @@
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
+//  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
 //  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
@@ -241,6 +242,7 @@
     move[key] = value;
     host.setMovement(id, move.walkSpeed, move.jumpPower);
   };
+  const playerTexts = new Map(); // id -> 화면 위쪽에 떠 있는 글자
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
   class Player {
@@ -260,6 +262,14 @@
     set walkSpeed(value) { setMove(this.id, 'walkSpeed', value); }
     get jumpPower() { return (playerMoves.get(this.id) || DEFAULT_MOVE).jumpPower; }
     set jumpPower(value) { setMove(this.id, 'jumpPower', value); }
+    /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. ''로 지운다. 너무 길면 Room 이 자르고, 자른 값을 돌려준다 */
+    get screenText() { return playerTexts.get(this.id) || ''; }
+    set screenText(value) {
+      const text = value ?? '';
+      if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('screenText 는 문자열이나 숫자여야 합니다');
+      if (!playerTexts.has(this.id)) return; // 이미 나간 플레이어
+      playerTexts.set(this.id, host.setScreenText(this.id, String(text)));
+    }
     /** 이 플레이어 화면에만 메시지 */
     message(text) { host.message(this.id, String(text)); }
     /** 순위표(리더보드)에 보이는 값 */
@@ -460,6 +470,7 @@
         playerObjs.set(e.id, p);
         playerStats.set(e.id, {});
         playerMoves.set(e.id, { ...DEFAULT_MOVE });
+        playerTexts.set(e.id, '');
         playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
@@ -471,6 +482,7 @@
         playerObjs.delete(e.id);
         playerStats.delete(e.id);
         playerMoves.delete(e.id);
+        playerTexts.delete(e.id);
         playerOwned.delete(e.id);
         break;
       }

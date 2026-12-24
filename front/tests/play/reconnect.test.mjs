@@ -124,20 +124,23 @@ test("메시지를 받으면 처음부터 다시 세고, 멈춘 뒤에는 알리
   assert.equal(count, 0);
 });
 
-test("다시 연결하는 동안 제목과 채팅은 남기고 순위표와 알림은 비운다", () => {
+test("다시 연결하는 동안 제목과 채팅은 남기고 순위표와 알림, 화면 글자는 비운다", () => {
   const playing = [
     { t: "game", title: "점프맵", official: true },
     { t: "chat", name: "가", text: "안녕" },
     { t: "msg", text: "알림" },
+    { t: "screenText", text: "1라운드" },
     { t: "stats", rows: [{ id: "1", name: "가", stats: {} }] },
   ].reduce(hudReducer, initialHud);
+
+  assert.equal(playing.screenText, "1라운드");
 
   const hud = hudReducer(playing, { t: "reconnect" });
 
   assert.equal(hud.phase, "reconnecting");
   assert.equal(hud.title, "점프맵");
   assert.equal(hud.chat.length, 1);
-  assert.deepEqual([hud.rows, hud.toasts], [[], []]);
+  assert.deepEqual([hud.rows, hud.toasts, hud.screenText], [[], [], ""]);
   // 남은 채팅과 key가 겹치지 않아야 한다
   assert.equal(hud.nextKey, playing.nextKey);
 });
