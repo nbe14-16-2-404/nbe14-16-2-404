@@ -47,6 +47,7 @@ class ServerScriptTest {
         public String setScreenText(String id, String text) { calls.add("screenText " + id + " " + text); return text; }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
+        public void setPlayerColor(String id, String color) { calls.add("color " + id + " " + color); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
         public void setTimer(int id, double ms, boolean repeat) { calls.add("timer " + id + " " + (long) ms + " " + repeat); }
         public void clearTimer(int id) { calls.add("clearTimer " + id); }
@@ -218,6 +219,28 @@ class ServerScriptTest {
             s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
         }
         assertThat(r.calls).containsExactly("clickable a", "message u1 Lava", "destroy a");
+    }
+
+    @Test
+    void 플레이어_색을_읽고_바꾸고_나간_뒤에는_바꾸지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  print(player.color);
+                  player.color = '#FF0000';
+                  for (const color of ['red', '#f00', null]) try { player.color = color; } catch (e) { print(e.name); }
+                  print(player.color);
+                  after(1, () => { player.color = '#00ff00'; print(player.color === null); });
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\",\"color\":\"#123456\"}");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("timer", "{\"id\":1}");
+        }
+        assertThat(r.calls).containsExactly(
+                "log info #123456", "color u1 #FF0000",
+                "log info TypeError", "log info TypeError", "log info TypeError",
+                "log info #FF0000", "timer 1 1000 false", "log info true");
     }
 
     @Test

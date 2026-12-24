@@ -67,6 +67,8 @@ interface Player {
   walkSpeed: number;
   /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
   jumpPower: number;
+  /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null. 예: player.color = '#ff0000' */
+  color: string;
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
   /** 이 플레이어 화면에만 메시지를 보여 준다 */

@@ -277,8 +277,13 @@ export function createAvatar(name, color) {
   );
   face.position.set(0, PLAYER_HALF[1] - 0.5, -0.62); // -z 쪽이 앞
   group.add(body, head, face);
+  group.userData.body = body;
   group.add(makeLabel(name));
   return group;
+}
+
+export function setAvatarColor(avatar, color) {
+  avatar.userData.body.material.color.set(color);
 }
 
 /** 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다 */

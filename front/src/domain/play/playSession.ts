@@ -19,6 +19,7 @@ import {
   createBubble,
   disposeAvatar,
   moveAndCollide,
+  setAvatarColor,
 } from "../../../public/studio/engine.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
@@ -170,6 +171,10 @@ export function startPlaySession(
         }
         for (const id of m.clickable ?? []) clickable.add(id);
         for (const key of m.keys ?? []) scriptKeys.add(key);
+        for (const { id, color } of m.colors ?? []) {
+          const avatar = avatarOf(id);
+          if (avatar) setAvatarColor(avatar, color);
+        }
         return;
       case "join":
         return addOther(m.player);
@@ -236,9 +241,13 @@ export function startPlaySession(
     others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0 });
   }
 
+  function avatarOf(id: string) {
+    return id === me?.id ? me.avatar : others.get(id)?.avatar;
+  }
+
   /** 말한 캐릭터의 머리 위에 띄운다 */
   function showBubble(id: string, text: string) {
-    const avatar = id === me?.id ? me.avatar : others.get(id)?.avatar;
+    const avatar = avatarOf(id);
     if (!avatar) return;
     bubbles.show(id, performance.now(), () => {
       const sprite = createBubble(text);

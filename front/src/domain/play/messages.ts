@@ -60,6 +60,8 @@ export type ServerMessage =
       removed?: string[];
       /** 새로 클릭을 받게 된 블록 id */
       clickable?: string[];
+      /** 스크립트가 바꾼 캐릭터 색 */
+      colors?: { id: string; color: string }[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
     }

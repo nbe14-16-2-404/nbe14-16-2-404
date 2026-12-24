@@ -15,6 +15,7 @@
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
+//  - player.color = '#ff0000'      ≈ Player.Team 의 TeamColor (팀은 없고 색만 바꾼다)
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
@@ -267,6 +268,7 @@
   const respawnPositions = new Map(); // id -> [x, y, z]. 정하지 않았으면 없다
   const VOID_Y = -80; // Room.VOID_Y 와 같아야 한다
   const respawnHandlers = [];
+  const playerColors = new Map(); // id -> 캐릭터 색 '#rrggbb'
   const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
   const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
@@ -310,6 +312,14 @@
     set walkSpeed(value) { setMove(this.id, 'walkSpeed', value); }
     get jumpPower() { return (playerMoves.get(this.id) || DEFAULT_MOVE).jumpPower; }
     set jumpPower(value) { setMove(this.id, 'jumpPower', value); }
+    /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null */
+    get color() { return playerColors.get(this.id) || null; }
+    set color(value) {
+      const color = SETTERS.color(value);
+      if (!playerColors.has(this.id)) return; // 이미 나간 플레이어
+      playerColors.set(this.id, color);
+      host.setPlayerColor(this.id, color);
+    }
     /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. ''로 지운다. 너무 길면 Room 이 자르고, 자른 값을 돌려준다 */
     get screenText() { return playerTexts.get(this.id) || ''; }
     set screenText(value) {
@@ -555,6 +565,7 @@
         playerStats.set(e.id, {});
         playerMoves.set(e.id, { ...DEFAULT_MOVE });
         playerTexts.set(e.id, '');
+        playerColors.set(e.id, e.color);
         playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
@@ -567,6 +578,7 @@
         playerStats.delete(e.id);
         playerMoves.delete(e.id);
         playerTexts.delete(e.id);
+        playerColors.delete(e.id);
         playerOwned.delete(e.id);
         respawnPositions.delete(e.id);
         break;

@@ -1053,6 +1053,31 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("플레이어 색: 바뀐 때만 tick 으로 모두에게 알리고, 나중에 들어온 사람은 init 으로 받는다")
+    void playerColor() throws Exception {
+        long id = publishScript("""
+                players.onChat((player) => {
+                  player.message(player.color);
+                  player.color = '#00ff00';
+                  player.color = '#ff0000';
+                });
+                """);
+        Client a = join(id, "하준");
+        String first = a.next("init").path("players").get(0).path("color").asString();
+        Client b = join(id, "서연");
+        b.next("init");
+
+        a.chat("바꾸기");
+        assertThat(a.nextText()).isEqualTo(first);
+        JsonNode colors = b.nextTickWith("colors").path("colors");
+        assertThat(colors).hasSize(1);
+        assertThat(colors.get(0).path("color").asString()).isEqualTo("#ff0000");
+        assertThat(b.next("tick").has("colors")).isFalse();
+
+        assertThat(join(id, "지우").next("init").path("players").get(0).path("color").asString()).isEqualTo("#ff0000");
+    }
+
+    @Test
     @DisplayName("블록 모양: 맵에 놓은 모양과 스크립트로 바꾼 모양을 화면에 보내고, 없거나 모르는 값은 상자로 보낸다")
     void partShape() throws Exception {
         Place place = Place.template("3d");
@@ -2488,6 +2513,15 @@ class PlaySocketTest {
         }
 
         /** 방은 초당 20번 상태를 보내므로, 다른 종류는 건너뛰고 원하는 종류만 기다린다. */
+        /** 이 값이 담긴 다음 tick */
+        JsonNode nextTickWith(String field) throws InterruptedException {
+            for (int i = 0; i < 100; i++) {
+                JsonNode tick = next("tick");
+                if (tick.has(field)) return tick;
+            }
+            throw new AssertionError("'" + field + "'이 담긴 tick이 오지 않았습니다");
+        }
+
         JsonNode next(String type) throws InterruptedException {
             long deadline = System.currentTimeMillis() + 5000;
             while (System.currentTimeMillis() < deadline) {
