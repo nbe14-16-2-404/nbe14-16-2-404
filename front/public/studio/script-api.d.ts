@@ -86,6 +86,8 @@ interface Player {
   set scale(value: number);
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
+  /** players.onKey 로 받고 있는 키의 설명을 이 플레이어에게만 다르게 보여 준다. ''면 숨기고, null 이면 다시 모두에게 보이는 설명을 따른다. 숨겨도 키는 동작한다. 다시 들어오면 사라진다. 예: door.onTouched((player) => player.setKeyLabel('E', '문 열기')) */
+  setKeyLabel(key: string, label: string | null): void;
   /** 화면에 질문과 버튼(1~6개)을 띄우고 누른 선택지를 돌려준다. 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10) */
   ask<T extends string | number>(
     question: string | number,

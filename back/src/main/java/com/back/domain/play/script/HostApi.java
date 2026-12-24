@@ -39,6 +39,9 @@ public final class HostApi {
         /** 받는 키가 무엇을 하는지 플레이 화면에 보여 줄 설명을 정한다. 빈 글자나 빈칸뿐이면 설명을 지운다 */
         void setKeyLabel(String key, String label);
 
+        /** 이 플레이어에게만 보일 키 설명을 정한다. 빈 글자나 빈칸뿐이면 숨기고, null 이면 다시 모두의 설명을 따른다 */
+        void setPlayerKeyLabel(String playerId, String key, String label);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
@@ -166,6 +169,11 @@ public final class HostApi {
     @HostAccess.Export
     public void setKeyLabel(String key, String label) {
         target.setKeyLabel(key, label);
+    }
+
+    @HostAccess.Export
+    public void setPlayerKeyLabel(String playerId, String key, String label) {
+        target.setPlayerKeyLabel(playerId, key, label);
     }
 
     @HostAccess.Export
