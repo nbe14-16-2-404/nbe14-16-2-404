@@ -112,6 +112,33 @@ function nextInterval(motion: Motion | undefined, now: number) {
 const distanceOf = (a: Vec3, b: Vec3) =>
   Math.hypot(...a.map((v, i) => v - b[i]));
 
+/** 움직이는 블록을 옮기고 캐릭터도 맞춰 옮긴다. 밟고 있던 블록과는 함께 가고, 옆에서 온 블록에는 밀려난다 */
+export function moveWithParts(
+  pos: Vec3,
+  grounded: boolean,
+  motion: PartMotion,
+  partsById: Map<string, Part>,
+  now: number,
+  lockZ: boolean,
+) {
+  // 블록을 옮기기 전에 찾아야 한다. 옮긴 뒤에는 발판이 이미 발밑에 없을 수 있다.
+  const ground = grounded ? partUnder(pos, partsById.values()) : null;
+  const moved = motion.advance(now);
+  const parts = [...partsById.values()];
+
+  const before = [...pos];
+  const ride = moved.find(({ part }) => part === ground);
+  if (ride) carry(pos, ride.delta, parts, lockZ);
+  const carried = pos.map((v, i) => v - before[i]);
+
+  for (const { part, delta } of moved) {
+    if (part === ground) continue;
+    // 실려 간 캐릭터가 보기에 다가온 거리. 발판과 벽이 마주 오면 둘을 합친 만큼 파고든다.
+    const approach = delta.map((v, i) => v - carried[i]) as Vec3;
+    push(pos, { part, delta: approach }, parts, lockZ);
+  }
+}
+
 /** 캐릭터가 밟고 있는 블록. 여러 개에 걸쳐 있으면 가장 많이 밟은 것 */
 export function partUnder(pos: Vec3, parts: Iterable<Part>) {
   let best: Part | null = null;
@@ -158,8 +185,8 @@ export function push(
   if (![0, 1, 2].every((i) => overlapLength(pos, part, i) > 0)) return;
   for (const i of lockZ ? [0] : [0, 2]) {
     const depth = overlapLength(pos, part, i);
-    // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다.
-    if (delta[i] === 0 || depth > Math.abs(delta[i])) continue;
+    // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다. 1e-6은 소수 계산 오차만큼의 여유다.
+    if (delta[i] === 0 || depth > Math.abs(delta[i]) + 1e-6) continue;
     const out: Vec3 = [0, 0, 0];
     out[i] = Math.sign(delta[i]) * (depth + 1e-4);
     return carry(pos, out, parts, lockZ);

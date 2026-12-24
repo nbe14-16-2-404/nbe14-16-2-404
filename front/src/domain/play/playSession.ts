@@ -27,7 +27,7 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
-import { PartMotion, carry, partUnder, push } from "./partMotion";
+import { PartMotion, moveWithParts } from "./partMotion";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
@@ -347,17 +347,11 @@ export function startPlaySession(
   const axis = (a: string[], b: string[]) =>
     Number(a.some((c) => keys.has(c))) - Number(b.some((c) => keys.has(c)));
 
-  /** 움직이는 블록을 옮긴다. 내 캐릭터는 밟고 있으면 함께 가고, 옆에서 오면 밀려난다 */
   function moveParts(view: SceneView, now: number) {
-    const ground = me?.grounded ? partUnder(me.pos, view.parts.values()) : null;
-    const moved = motion?.advance(now) ?? [];
-    if (!me) return;
-    const parts = [...view.parts.values()];
+    if (!motion) return;
+    if (!me) return void motion.advance(now);
     const is2d = view.dimension === "2d";
-    const ride = moved.find(({ part }) => part === ground);
-    if (ride) carry(me.pos, ride.delta, parts, is2d);
-    for (const other of moved)
-      if (other !== ride) push(me.pos, other, parts, is2d);
+    moveWithParts(me.pos, me.grounded, motion, view.parts, now, is2d);
   }
 
   function stepMe(view: SceneView, me: Me, dt: number) {

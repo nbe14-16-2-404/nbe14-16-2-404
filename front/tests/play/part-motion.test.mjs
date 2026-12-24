@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { moveAndCollide } from "../../public/studio/engine.js";
 import {
   PartMotion,
   carry,
+  moveWithParts,
   partUnder,
   push,
 } from "../../src/domain/play/partMotion.ts";
@@ -143,4 +145,44 @@ test("옆에서 다가온 벽은 가던 쪽으로 밀어내고, 뒤가 막혀 �
   const lift = part("lift", [0, -0.3, 0], [4, 1, 4]);
   push(lifted, { part: lift, delta: [0, 0.2, 0] }, [lift], false);
   assert.deepEqual(lifted, [0, 2, 0]);
+});
+
+/** 발판에 탄 채로 화면을 그리는 순서(블록 옮기기, 내 캐릭터 계산)를 되풀이하고 마지막 자리를 돌려준다 */
+function rideAgainst(wallSpeed, axis = 0, sign = 1) {
+  const along = (v, y = 0) => {
+    const p = [0, y, 0];
+    p[axis] = v * sign;
+    return p;
+  };
+  const wallSize = axis === 0 ? [1, 20, 9] : [9, 20, 1];
+  const { view, motion } = start(
+    part("a", [0, -0.5, 0], [40, 1, 40]),
+    part("wall", along(4, 10), wallSize),
+  );
+  const pos = [0, 2.0001, 0];
+  let next = 0;
+  for (let now = 0; now < 1500; now += 16) {
+    for (; next * 50 <= now; next++) {
+      const sec = (next + 1) * 0.05;
+      motion.update(part("a", along(5 * sec, -0.5), [40, 1, 40]), now);
+      const wall = along(4 + wallSpeed * sec, 10);
+      motion.update(part("wall", wall, wallSize), now);
+    }
+    moveWithParts(pos, true, motion, view.parts, now, false);
+    moveAndCollide(pos, [0, -1, 0], 0.016, [...view.parts.values()], false);
+  }
+  const gap = view.parts.get("wall").position[axis] - pos[axis];
+  return { y: pos[1], gap: gap * sign };
+}
+
+test("발판을 탄 채 벽에 닿으면 벽 위로 올라가지 않고 벽 앞에서 밀려난다", () => {
+  // 마주 오는 벽(빠르게, 느리게), 가만히 있는 벽, 같은 쪽으로 느리게 가는 벽
+  for (const speed of [-5, -1, 0, 2])
+    for (const axis of [0, 2])
+      for (const sign of [1, -1]) {
+        const { y, gap } = rideAgainst(speed, axis, sign);
+        const label = `벽 속도 ${speed}, 축 ${axis}, 방향 ${sign}`;
+        assert.equal(y.toFixed(2), "2.00", label);
+        assert.equal(gap.toFixed(2), "1.50", label);
+      }
 });
