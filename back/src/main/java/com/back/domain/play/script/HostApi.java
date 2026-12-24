@@ -27,6 +27,9 @@ public final class HostApi {
         /** 스크립트가 이 블록의 클릭을 받기 시작했다. 클릭하면 "click" 이벤트({playerId, partId})를 보낸다 */
         void setClickable(String id);
 
+        /** 스크립트가 이 키(대문자나 숫자 한 글자)를 받기 시작했다. 누르면 "key" 이벤트({playerId, key})를 보낸다 */
+        void listenKey(String key);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
@@ -117,6 +120,11 @@ public final class HostApi {
     @HostAccess.Export
     public void setClickable(String id) {
         target.setClickable(id);
+    }
+
+    @HostAccess.Export
+    public void listenKey(String key) {
+        target.listenKey(key);
     }
 
     @HostAccess.Export

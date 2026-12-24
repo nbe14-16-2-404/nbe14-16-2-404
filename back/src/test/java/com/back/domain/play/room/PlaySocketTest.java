@@ -53,6 +53,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1418,6 +1419,69 @@ class PlaySocketTest {
         for (Client client : List.of(a, b)) client.send(Map.of("t", "chat", "text", "몇 번?"));
 
         for (Client client : List.of(a, b)) assertThat(client.nextText()).isEqualTo("클릭 1");
+    }
+
+    @Test
+    @DisplayName("키 입력: 스크립트가 받는 키만 화면에 알리고, 받지 않는 키와 너무 잦은 입력은 무시한다")
+    void pressKey() throws Exception {
+        long id = publishScript("""
+                const long = 'a'.repeat(1000000);
+                const listen = (key) => players.onKey(key, (player) => {
+                  player.message(key);
+                  const end = Date.now() + 10; // 조금 걸리는 스크립트여도 뒤에 온 키를 버리지 않아야 한다
+                  while (Date.now() < end) long.indexOf('b');
+                });
+                listen('E');
+                listen('1');
+                players.onChat((player) => { listen('F'); player.message('추가'); });
+                """);
+        Client a = join(id, "하준");
+        assertThat(a.next("init").path("keys")).extracting(JsonNode::asString).containsExactly("E", "1");
+
+        // 한꺼번에 도착해도 서로 다른 키는 모두 받고, 같은 키는 한 번만 받는다
+        for (String key : List.of("F", "e", "", "E", "E", "1")) a.send(Map.of("t", "key", "key", key));
+        a.send(Map.of("t", "chat", "text", "추가"));
+        assertThat(List.of(a.nextText(), a.nextText(), a.nextText())).containsExactly("E", "1", "추가");
+
+        // 플레이하는 중에 새로 받게 된 키는 tick 으로 알린다. 첫 틱에는 init 으로 받은 키가 한 번 더 올 수 있다
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        boolean added = false;
+        while (!added) {
+            assertThat(System.nanoTime()).as("tick 으로 F 가 와야 한다").isLessThan(deadline);
+            for (JsonNode key : a.next("tick").path("keys")) added |= key.asString().equals("F");
+        }
+        Thread.sleep(Room.KEY_MIN_INTERVAL_MS + 50);
+        for (String key : List.of("F", "E")) a.send(Map.of("t", "key", "key", key));
+        assertThat(List.of(a.nextText(), a.nextText())).containsExactly("F", "E");
+
+        assertThat(join(id, "서연").next("init").path("keys")).extracting(JsonNode::asString).containsExactly("E", "1", "F");
+    }
+
+    @Test
+    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭과 키는 번갈아 보내도 이어서 실행하지 않는다")
+    void keyAndClickWhileScriptIsSlow() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                const slow = () => {
+                  count++;
+                  const end = Date.now() + 200;
+                  while (Date.now() < end) long.indexOf('b');
+                };
+                const button = workspace.create({ name: '버튼', position: [5, 2, 0], size: [2, 2, 2] });
+                button.onClicked(slow);
+                for (const key of ['E', 'F']) players.onKey(key, slow);
+                players.onChat((player) => player.message('실행 ' + count));
+                """);
+        Client a = join(id, "하준");
+        String button = a.next("init").path("clickable").get(0).asString();
+
+        for (int i = 0; i < 3; i++) {
+            for (String key : List.of("E", "F")) a.send(Map.of("t", "key", "key", key));
+            a.send(Map.of("t", "click", "id", button));
+        }
+        a.send(Map.of("t", "chat", "text", "몇 번?")); // 위의 입력을 모두 처리한 뒤에 실행된다
+        assertThat(a.nextText()).isEqualTo("실행 1");
     }
 
     @Test

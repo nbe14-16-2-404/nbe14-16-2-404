@@ -11,6 +11,7 @@ import com.back.domain.play.game.place.ScriptModule;
 import com.back.standard.util.DueumRule;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,7 @@ class ServerScriptTest {
         public String createPart(String json) { calls.add("create " + json); return json.replace("{", "{\"id\":\"s1\","); }
         public void destroyPart(String id) { calls.add("destroy " + id); }
         public void setClickable(String id) { calls.add("clickable " + id); }
+        public void listenKey(String key) { calls.add("listenKey " + key); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
         public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }
@@ -182,6 +184,28 @@ class ServerScriptTest {
             s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
         }
         assertThat(r.calls).containsExactly("clickable a", "message u1 Lava", "destroy a");
+    }
+
+    @Test
+    void onKey는_영문자나_숫자_한_글자만_받고_이동_키는_이유를_알려_준다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onKey('e', (player) => player.message('첫째'));
+                players.onKey('E', (player) => player.message('둘째'));
+                players.onKey('1', (player) => player.message('숫자'));
+                for (const key of ['w', 'A', 'S', 'd', ' ', 'Space', 'Enter', 'ArrowUp', 'EE', '', 'ㄷ', 1, null, ['E']]) {
+                  try { players.onKey(key, () => {}); print('통과'); } catch (e) { print(e.name + (e.message.includes('이동') ? ' 이동' : '')); }
+                }
+                try { players.onKey('F'); } catch (e) { print(e.name); }
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("key", "{\"playerId\":\"u1\",\"key\":\"E\"}");
+        }
+        List<String> expected = new ArrayList<>(List.of("listenKey E", "listenKey 1"));
+        expected.addAll(Collections.nCopies(4, "log info TypeError 이동"));
+        expected.addAll(Collections.nCopies(11, "log info TypeError"));
+        expected.addAll(List.of("message u1 첫째", "message u1 둘째"));
+        assertThat(r.calls).containsExactlyElementsOf(expected);
     }
 
     @Test

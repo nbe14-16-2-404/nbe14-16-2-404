@@ -386,6 +386,7 @@ player.teleport([x, y, z])
 player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
 player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
 players.onChat((player, text) => { })
+players.onKey('E', (player) => { })  // 키를 누르면. 영문자나 숫자 하나, W A S D 제외
 part.text = '전광판\n두 번째 줄'
 
 const res = await http.fetch('https://...', { query, headers, body })
