@@ -210,8 +210,8 @@ export default function PlayPage() {
           </div>
 
           <div className="pointer-events-none absolute inset-x-0 top-16 flex flex-col items-center gap-2">
-            {/* 매초 바뀔 수 있어서, 화면 낭독기가 계속 읽지 않게 role="status" 밖에 둔다 */}
-            {hud.screenText && (
+            {/* 매초 바뀔 수 있어서, 화면 낭독기가 계속 읽지 않게 role="status" 밖에 둔다. 빈칸만 있으면 빈 상자가 보이므로 띄우지 않는다 */}
+            {hud.screenText.trim() && (
               <p className="max-w-1/3 rounded-lg bg-black/55 px-4 py-2 text-center text-lg font-bold break-words whitespace-pre-wrap text-white">
                 {hud.screenText}
               </p>
