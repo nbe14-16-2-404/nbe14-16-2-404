@@ -205,7 +205,10 @@ export default function PlayPage() {
 
       {hud.phase === "playing" && (
         <>
-          <div className="absolute top-3 right-3 max-h-1/2 max-w-1/2 overflow-auto rounded-lg">
+          {/* 화면 글자는 가운데 1/3을 쓴다. 글자가 떠 있으면 순위표는 오른쪽 1/3 안에서 스크롤한다 */}
+          <div
+            className={`absolute top-3 right-3 max-h-1/2 overflow-auto rounded-lg ${hud.screenText ? "max-w-[calc(100%/3-1.25rem)]" : "max-w-1/2"}`}
+          >
             <Leaderboard rows={hud.rows} myId={hud.myId} />
           </div>
 

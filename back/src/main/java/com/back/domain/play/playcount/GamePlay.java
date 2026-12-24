@@ -3,6 +3,7 @@ package com.back.domain.play.playcount;
 import com.back.global.jpa.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
@@ -17,7 +18,9 @@ import static lombok.AccessLevel.PROTECTED;
 @Table(
         name = "game_play",
         // 같은 회원이 동시에 처음 들어와도 한 줄만 남게 한다. 게임별로 합칠 때의 인덱스로도 쓴다
-        uniqueConstraints = @UniqueConstraint(name = "uk_game_play_game_app_member", columnNames = {"game_app_id", "member_id"})
+        uniqueConstraints = @UniqueConstraint(name = "uk_game_play_game_app_member", columnNames = {"game_app_id", "member_id"}),
+        // 회원이 최근에 플레이한 게임을 찾을 때 쓴다
+        indexes = @Index(name = "idx_game_play_member", columnList = "member_id")
 )
 @Getter
 @NoArgsConstructor(access = PROTECTED)
