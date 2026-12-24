@@ -2242,6 +2242,7 @@ class PlaySocketTest {
         b.session.close();
         assertThat(a.nextText()).isEqualTo("숨김 서연");
         a.next("tick");
+        a.next("tick"); // 키 안내는 모두에게 가는 tick 바로 뒤에 따로 오므로 한 번 더 기다린다
         assertThat(a.received).filteredOn(m -> m.contains("\"keyLabels\"")).hasSize(2); // init 과 문에 닿았을 때
     }
 
