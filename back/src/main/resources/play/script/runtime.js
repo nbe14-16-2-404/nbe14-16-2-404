@@ -383,6 +383,9 @@
     if (v.length > MAX_WORD) throw new TypeError(what + ' 은(는) ' + MAX_WORD + '자까지입니다');
     return v;
   };
+  // 사전 확인은 다른 스레드에서 하고 결과는 나중에 'noun' 이벤트로 온다. (http.fetch 와 같은 방식)
+  const pendingNounChecks = new Map(); // id -> { resolve, reject }
+  let nextNounCheck = 1;
   const korean = Object.freeze({
     /** 앞 단어(또는 끝 글자) 뒤에 이을 수 있는 첫 글자들. '력' → ['력', '역'] */
     allowedFirstChars(last) {
@@ -397,6 +400,25 @@
     },
     /** 초성만 뽑는다. '사과' → 'ㅅㄱ' */
     chosung(word) { return host.chosung(checkWord(word, '단어')); },
+    /**
+     * 표준국어대사전에 있는 명사인지. await 하면 true / false 를 받는다. 두 글자 이상의 한글이 아니면 false.
+     * 한도를 넘었거나 사전이 고장 나 확인하지 못하면 예외를 던진다.
+     * 결과로 false 를 주지 않는 이유: 사전이 잠깐 안 될 때 끝말잇기가 멀쩡한 단어를 틀렸다고 처리하면 안 된다.
+     */
+    isNoun(word) {
+      let clean;
+      try {
+        clean = checkWord(word, '단어');
+      } catch (e) {
+        return Promise.reject(e);
+      }
+      return new Promise((resolve, reject) => {
+        const id = nextNounCheck++;
+        const err = host.checkNoun(id, clean);
+        if (err) { reject(new Error(err)); return; }
+        pendingNounChecks.set(id, { resolve, reject });
+      });
+    },
   });
 
   // ---------- 모듈 ----------
@@ -514,6 +536,14 @@
         if (!p || p.owns(e.code)) break;
         playerOwned.get(p.id).add(e.code);
         for (const fn of purchaseHandlers.slice()) safeCall(fn, p, e.code);
+        break;
+      }
+      case 'noun': {
+        const c = pendingNounChecks.get(e.id);
+        if (!c) break;
+        pendingNounChecks.delete(e.id);
+        if (e.error) c.reject(new Error(e.error));
+        else c.resolve(e.noun === true);
         break;
       }
       case 'vocabulary': {

@@ -1979,6 +1979,33 @@ class PlaySocketTest {
         }
     }
 
+    @Test
+    @DisplayName("스크립트가 사전 명사인지 기다렸다 받는다. 반복문으로 불러도 정해진 수까지만 기다리고, 결과가 온 뒤에는 다시 물을 수 있다")
+    void t58() throws Exception {
+        long id = publishScript("""
+                players.onJoin(async (p) => {
+                  const known = await korean.isNoun('사과');
+                  const unknown = await korean.isNoun('뷁뷁');
+                  const english = await korean.isNoun('apple');
+                  const checks = [];
+                  for (let i = 0; i < 1000; i++) checks.push(korean.isNoun('사과'));
+                  const over = (await Promise.allSettled(checks))
+                    .filter((r) => r.status === 'rejected' && r.reason.message.includes('동시에')).length;
+                  let again;
+                  try { again = await korean.isNoun('사과'); } catch (e) { again = e.message; }
+                  p.message([known, unknown, english, over, again].join(' / '));
+                });
+                """);
+        // 가짜 사전에서 처음 찾은 단어는 DB에 저장되므로, 이 테스트가 만든 단어는 끝나면 지운다
+        Set<Long> wordIdsBefore = wordRepository.findAll().stream().map(Word::getId).collect(Collectors.toSet());
+        try {
+            assertThat(join(id, "하준").next("msg").path("text").asString())
+                    .isEqualTo("true / false / false / " + (1000 - Room.MAX_PENDING_NOUN_CHECKS) + " / true");
+        } finally {
+            wordRepository.deleteAll(wordRepository.findAll().stream().filter(w -> !wordIdsBefore.contains(w.getId())).toList());
+        }
+    }
+
     /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */
     void privateRoomGrace(long millis) {
         long before = roomManager.privateRoomEmptyGraceMs;

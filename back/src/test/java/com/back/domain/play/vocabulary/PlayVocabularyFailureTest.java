@@ -65,6 +65,12 @@ class PlayVocabularyFailureTest {
         return result.get(3, TimeUnit.SECONDS);
     }
 
+    PlayVocabularyService.NounCheck checkNoun(long gameId, String word) throws Exception {
+        CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+        service.checkNoun(gameId, word, result::complete);
+        return result.get(3, TimeUnit.SECONDS);
+    }
+
     @Test
     @DisplayName("한 게임의 사전 조회가 멈춰 있어도 다른 게임의 저장과 게스트 거절은 기다리지 않는다")
     void slowGame() throws Exception {
@@ -141,5 +147,42 @@ class PlayVocabularyFailureTest {
 
         assertThat(get(slow).orElseThrow()).contains("사전에 없는");
         assertThat(get(next)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("명사 확인: DB에 있으면 사전을 부르지 않고, 사전에 없던 단어는 다시 묻지 않는다")
+    void nounCache() throws Exception {
+        when(wordService.findSaved("과자")).thenReturn(Optional.of(mock(Word.class)));
+        assertThat(checkNoun(1, "과자").noun()).isTrue();
+        verify(wordService, times(0)).findNoun(anyString());
+
+        for (int i = 0; i < 3; i++) assertThat(checkNoun(1, "뷁뷁").noun()).isFalse();
+        verify(wordService, times(1)).findNoun("뷁뷁");
+    }
+
+    @Test
+    @DisplayName("명사 확인: 사전 장애, 예상 밖 예외, 하루 한도는 false 가 아니라 이유로 알린다")
+    void nounFailures() throws Exception {
+        when(wordService.findNoun("장애")).thenThrow(new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다"));
+        when(wordService.findNoun("오류")).thenThrow(new IllegalStateException("비밀 정보"));
+
+        assertThat(checkNoun(1, "장애").error()).isEqualTo("사전 서비스에 연결할 수 없습니다");
+        assertThat(checkNoun(1, "오류").error()).isEqualTo("사전을 확인하지 못했습니다");
+
+        // 위에서 두 번 불렀으므로 한 번 더 부르면 하루 한도(3)를 다 쓴다
+        assertThat(checkNoun(1, "사과")).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
+        assertThat(checkNoun(1, "새말").error()).contains("오늘은");
+    }
+
+    @Test
+    @DisplayName("명사 확인: 사전이 멈춰 있어도 다른 확인은 기다리지 않고, 서버를 내린 뒤에는 실패로 알린다")
+    void nounSlowAndShutdown() throws Exception {
+        CompletableFuture<PlayVocabularyService.NounCheck> slow = new CompletableFuture<>();
+        service.checkNoun(1, "느림", slow::complete);
+        assertThat(checkNoun(1, "사과").noun()).isTrue();
+        assertThat(slow).isNotDone();
+
+        service.shutdown(Duration.ofMillis(100));
+        assertThat(checkNoun(2, "사과").error()).isEqualTo("사전을 확인하지 못했습니다");
     }
 }

@@ -18,31 +18,37 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * 스크립트의 player.saveToVocabulary를 v1 단어장에 저장한다.
+ * 스크립트의 player.saveToVocabulary를 v1 단어장에 저장하고, korean.isNoun으로 사전에 있는 명사인지 확인한다.
+ * 둘 다 DB에 저장된 단어를 먼저 보고, 없을 때만 플랫폼 키로 사전 API를 부른다. 하루 한도(budget)도 함께 쓴다.
  * <p>
- * 게임마다 줄을 따로 세워 한 번에 하나씩 저장한다. 사전이 느려도 한 게임이 다른 게임의 저장을 막지 못하고, 부른 순서도 지켜진다.
+ * 저장은 게임마다 줄을 따로 세워 한 번에 하나씩 한다. 사전이 느려도 한 게임이 다른 게임의 저장을 막지 못하고, 부른 순서도 지켜진다.
  */
 @Service
 @Slf4j
 public class PlayVocabularyService {
     static final int MAX_SAVES_PER_MINUTE = 60;
+    static final int MAX_NOUN_CHECKS_PER_MINUTE = 60;
     /** 운영 DB 연결이 5개뿐이라, 저장이 몰려도 다른 API가 쓸 연결을 남긴다. 사전 응답을 기다리는 동안은 자리를 잡지 않는다. */
     private static final int DB_PERMITS = 2;
     /** 서버를 내릴 때 밀린 저장을 기다리는 시간. 배포 환경이 강제로 끄기 전에 끝나야 한다. */
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
     private static final String FAILED = "단어장에 저장하지 못했습니다";
+    private static final String CHECK_FAILED = "사전을 확인하지 못했습니다";
 
     private final MemberService memberService;
     private final WordService wordService;
     private final VocabularyService vocabularyService;
     private final DictionaryBudget budget;
     private final MinuteLimiter limiter = new MinuteLimiter(MAX_SAVES_PER_MINUTE);
+    /** 저장 한도와 따로 센다. 한쪽을 많이 써도 다른 쪽이 막히지 않는다 */
+    private final MinuteLimiter nounLimiter = new MinuteLimiter(MAX_NOUN_CHECKS_PER_MINUTE);
     private final Semaphore db = new Semaphore(DB_PERMITS);
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     /** 게임 번호 → 그 게임의 줄 맨 끝 작업. 줄이 비면 지운다 */
@@ -94,15 +100,9 @@ public class PlayVocabularyService {
             Member member = withDb(() -> memberService.findById(memberId).orElse(null));
             if (member == null) return "회원을 찾을 수 없습니다";
 
-            Word word = null;
-            if (WordService.canBeNoun(name)) {
-                word = withDb(() -> wordService.findSaved(name).orElse(null));
-                if (word == null && !budget.isUnknown(name)) {
-                    if (!budget.tryCall()) return "오늘은 처음 나온 단어를 더 저장할 수 없습니다";
-                    word = wordService.findNoun(name).orElse(null);
-                    if (word == null) budget.rememberUnknown(name);
-                }
-            }
+            Lookup lookup = lookup(name);
+            if (lookup.overDailyLimit()) return "오늘은 처음 나온 단어를 더 저장할 수 없습니다";
+            Word word = lookup.word();
             if (word == null) return "사전에 없는 단어이거나 명사가 아닙니다";
 
             long wordId = word.getId();
@@ -115,6 +115,89 @@ public class PlayVocabularyService {
         } catch (RuntimeException e) {
             log.warn("게임 {}의 단어장 저장 실패", gameId, e);
             return FAILED;
+        }
+    }
+
+    /**
+     * 사전에 있는 명사인지 다른 스레드에서 확인하고 결과를 done으로 넘긴다. 바로 거절할 때는 이 스레드에서 done을 부른다.
+     * done은 방 루프로 다시 넘겨야 한다. 예외는 던지지 않는다.
+     * <p>
+     * 저장과 달리 결과가 순서에 기대지 않으므로 게임마다 줄을 세우지 않는다. 방마다 기다리는 확인 수는 방이 막는다.
+     */
+    public void checkNoun(long gameId, String word, Consumer<NounCheck> done) {
+        if (closing) {
+            done.accept(NounCheck.failed(CHECK_FAILED));
+            return;
+        }
+        // 스크립트가 부른 횟수로 센다. DB에 있어 사전을 부르지 않은 확인도 센다
+        if (!nounLimiter.tryAcquire(gameId)) {
+            done.accept(NounCheck.failed("사전 확인 한도 초과 (게임당 분당 " + MAX_NOUN_CHECKS_PER_MINUTE + "회)"));
+            return;
+        }
+        String name = word.strip();
+        // 두 글자 이상의 한글이 아니면 DB와 사전을 볼 필요가 없다
+        if (!WordService.canBeNoun(name)) {
+            done.accept(NounCheck.of(false));
+            return;
+        }
+        try {
+            executor.execute(() -> done.accept(tryCheckNoun(gameId, name)));
+        } catch (RejectedExecutionException e) {
+            // 서버를 내리는 중
+            done.accept(NounCheck.failed(CHECK_FAILED));
+        }
+    }
+
+    private NounCheck tryCheckNoun(long gameId, String name) {
+        try {
+            Lookup lookup = lookup(name);
+            if (lookup.overDailyLimit()) return NounCheck.failed("오늘은 처음 나온 단어를 더 확인할 수 없습니다");
+            return NounCheck.of(lookup.word() != null);
+        } catch (ServiceException e) {
+            // 사전 장애(503-1). "사전에 없다"와 구분해야 스크립트가 멀쩡한 단어를 틀렸다고 하지 않는다
+            return NounCheck.failed(e.getRsData().msg());
+        } catch (RuntimeException e) {
+            log.warn("게임 {}의 사전 확인 실패", gameId, e);
+            return NounCheck.failed(CHECK_FAILED);
+        }
+    }
+
+    /**
+     * DB에 저장된 단어를 먼저 보고, 없을 때만 사전 API를 부른다. 사전에 없던 단어는 한동안 다시 묻지 않는다.
+     * 사전 장애면 ServiceException(503-1)이 그대로 나간다.
+     *
+     * @param name 앞뒤 공백을 지운 단어
+     */
+    private Lookup lookup(String name) {
+        if (!WordService.canBeNoun(name)) return Lookup.NOT_FOUND;
+        Word word = withDb(() -> wordService.findSaved(name).orElse(null));
+        if (word != null) return new Lookup(word, false);
+        if (budget.isUnknown(name)) return Lookup.NOT_FOUND;
+        if (!budget.tryCall()) return Lookup.OVER_DAILY_LIMIT;
+        word = wordService.findNoun(name).orElse(null);
+        if (word == null) budget.rememberUnknown(name);
+        return new Lookup(word, false);
+    }
+
+    /** @param word 사전에 있으면 그 단어, 없으면 null */
+    private record Lookup(Word word, boolean overDailyLimit) {
+        static final Lookup NOT_FOUND = new Lookup(null, false);
+        static final Lookup OVER_DAILY_LIMIT = new Lookup(null, true);
+    }
+
+    /**
+     * korean.isNoun 결과.
+     *
+     * @param noun  사전에 있는 명사면 true
+     * @param error 확인하지 못했으면 그 이유(한도 초과, 사전 장애). 확인했으면 null
+     */
+    public record NounCheck(boolean noun, String error) {
+        static NounCheck of(boolean noun) {
+            return new NounCheck(noun, null);
+        }
+
+        static NounCheck failed(String error) {
+            return new NounCheck(false, error);
         }
     }
 
