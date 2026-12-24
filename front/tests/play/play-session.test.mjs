@@ -394,6 +394,21 @@ test("말풍선은 말한 사람의 머리 위에만 뜨고, 시간이 지나면
   assert.deepEqual(bubbles(), [[], []]);
 });
 
+test("메시지는 화면에도 알리되, tick은 키 설명이 바뀐 때만 알린다. Enter를 누르면 채팅창을 연다", () => {
+  enter();
+  receive({ t: "chat", id: ME.id, name: "하준", text: "안녕" });
+  receive({ t: "tick", players: [] });
+  assert.deepEqual(calls, ["init", "chat"]);
+
+  receive({
+    t: "tick",
+    players: [],
+    keyLabels: [{ key: "Q", label: "문 열기" }],
+  });
+  input(window, "keydown", { code: "Enter", key: "Enter" });
+  assert.deepEqual(calls, ["init", "chat", "tick", "openChat"]);
+});
+
 test("stop()을 부르면 화면과 연결을 정리하고, 그 뒤에 온 메시지와 입력은 무시한다", () => {
   enter();
   assert.equal(canvases.size, 1);
