@@ -38,8 +38,13 @@ async function add(e) {
   // 실패해도 다시 읽는다. 응답만 끊겼거나 다른 탭에서 먼저 등록했으면 서버에는 이미 있다
   await refresh();
   button.disabled = false;
-  if (r.error) alert("등록 실패: " + r.error.msg);
-  else form.reset();
+  if (!r.error) form.reset();
+  else if (["500-0", "503-0"].includes(r.error.resultCode))
+    // 지울 수 없는 상품을 다른 코드로 또 등록하지 않게, 실패했다고 단정하지 않는다
+    alert(
+      "등록됐는지 확인하지 못했습니다. 상품 목록을 확인하고, 없으면 같은 코드로 다시 등록해 주세요.",
+    );
+  else alert("등록 실패: " + r.error.msg);
 }
 
 function render(products) {

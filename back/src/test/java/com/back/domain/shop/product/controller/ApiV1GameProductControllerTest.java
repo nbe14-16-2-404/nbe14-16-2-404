@@ -100,6 +100,22 @@ class ApiV1GameProductControllerTest {
     }
 
     @Test
+    @DisplayName("로그인하지 않으면 상품 목록을 볼 수 없다 (401)")
+    void listWithoutLogin() throws Exception {
+        mvc.perform(get("/api/v1/game-apps/" + gameId + "/products"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("없는 게임의 상품 목록은 404-1")
+    @WithUserDetails("user1")
+    void listOfMissingGame() throws Exception {
+        mvc.perform(get("/api/v1/game-apps/999999999/products"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
+    }
+
+    @Test
     @DisplayName("남의 게임에는 상품을 등록할 수 없다 (403-3)")
     @WithUserDetails("user2")
     void onlyOwner() throws Exception {
