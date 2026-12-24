@@ -346,6 +346,13 @@ export function createBubble(text) {
   return sprite;
 }
 
+// 국기나 가족 이모지는 코드 여러 개가 모여 한 글자로 보인다. 눈에 보이는 글자 단위로 나눠야 중간에서 잘리지 않는다.
+// Intl.Segmenter가 없는 옛 브라우저에서도 화면은 열리게, 없으면 코드 단위로 나눈다.
+const segmenter =
+  Intl.Segmenter && new Intl.Segmenter("ko", { granularity: "grapheme" });
+const splitChars = (text) =>
+  segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : [...text];
+
 /** 폭에 맞게 줄을 나눈다. 띄어쓰기에서 나누고, 한 단어가 한 줄보다 길면 글자에서 나눈다 */
 export function wrapText(text, maxLines, fits) {
   const lines = [];
@@ -355,7 +362,7 @@ export function wrapText(text, maxLines, fits) {
       lines.push(line.trimEnd());
       line = "";
     }
-    for (const char of word) {
+    for (const char of splitChars(word)) {
       if (line && !fits((line + char).trimEnd())) {
         lines.push(line);
         line = "";
@@ -366,7 +373,7 @@ export function wrapText(text, maxLines, fits) {
   lines.push(line.trimEnd());
   if (lines.length <= maxLines) return lines;
 
-  const last = [...lines[maxLines - 1]];
+  const last = splitChars(lines[maxLines - 1]);
   while (last.length && !fits(last.join("") + "…")) last.pop();
   return [...lines.slice(0, maxLines - 1), last.join("") + "…"];
 }

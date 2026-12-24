@@ -20,6 +20,7 @@ import {
   disposeAvatar,
   moveAndCollide,
 } from "../../../public/studio/engine.js";
+import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
 import type {
   ClientMessage,
@@ -31,7 +32,6 @@ import type {
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
-const BUBBLE_MS = 6000;
 
 type Me = {
   id: string;
@@ -74,8 +74,7 @@ export function startPlaySession(
   let view: SceneView | null = null;
   let me: Me | null = null;
   const others = new Map<string, Other>();
-  // 플레이어마다 지금 떠 있는 말풍선 하나
-  const bubbles = new Map<string, { sprite: THREE.Sprite; hideAt: number }>();
+  const bubbles = new Bubbles();
   const keys = new Set<string>();
   let camYaw = 0;
   let camDist = 22;
@@ -106,7 +105,7 @@ export function startPlaySession(
     container.style.cursor = "";
     for (const id of [...others.keys()]) removeOther(id);
     if (me) {
-      hideBubble(me.id);
+      bubbles.hide(me.id);
       disposeAvatar(me.avatar);
     }
     me = null;
@@ -227,28 +226,24 @@ export function startPlaySession(
     others.set(p.id, { avatar, target: p.p, yaw: 0 });
   }
 
-  /** 말한 캐릭터의 머리 위에 띄운다. 앞서 띄운 것이 있으면 바꾼다 */
+  /** 말한 캐릭터의 머리 위에 띄운다 */
   function showBubble(id: string, text: string) {
     const avatar = id === me?.id ? me.avatar : others.get(id)?.avatar;
     if (!avatar) return;
-    hideBubble(id);
-    const sprite = createBubble(text);
-    avatar.add(sprite);
-    bubbles.set(id, { sprite, hideAt: performance.now() + BUBBLE_MS });
-  }
-
-  function hideBubble(id: string) {
-    const bubble = bubbles.get(id);
-    if (!bubble) return;
-    bubble.sprite.removeFromParent();
-    disposeAvatar(bubble.sprite);
-    bubbles.delete(id);
+    bubbles.show(id, performance.now(), () => {
+      const sprite = createBubble(text);
+      avatar.add(sprite);
+      return () => {
+        sprite.removeFromParent();
+        disposeAvatar(sprite);
+      };
+    });
   }
 
   function removeOther(id: string) {
     const other = others.get(id);
     if (!other) return;
-    hideBubble(id);
+    bubbles.hide(id);
     view?.scene.remove(other.avatar);
     disposeAvatar(other.avatar);
     others.delete(id);
@@ -350,7 +345,7 @@ export function startPlaySession(
       );
       other.avatar.rotation.y = other.yaw;
     }
-    for (const [id, { hideAt }] of bubbles) if (now >= hideAt) hideBubble(id);
+    bubbles.expire(now);
     view.render();
 
     sendAcc += dt;
