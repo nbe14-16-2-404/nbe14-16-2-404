@@ -104,8 +104,13 @@ test("에디터가 카메라를 움직여도 순서가 같은 블록은 높이�
     controls.target.set(x, y, 0);
     controls.update();
     camera.updateMatrixWorld();
+    // three가 투명한 물체를 정렬할 때처럼 두 행렬을 먼저 합친다. 따로 곱하면 오차가 사라져 문제가 보이지 않는다
+    const matrix = new THREE.Matrix4().multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    );
     const depths = [-20, 0, 3, 12.25, 40].map(
-      (py) => new THREE.Vector3(x, py, 0).project(camera).z,
+      (py) => new THREE.Vector4(x, py, 0, 1).applyMatrix4(matrix).z,
     );
     assert.equal(new Set(depths).size, 1, String(depths));
   }
