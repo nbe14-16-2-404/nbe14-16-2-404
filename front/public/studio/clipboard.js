@@ -1,0 +1,65 @@
+// 블록 복사·붙여넣기에서 클립보드에 담긴 값을 다루는 부분. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
+import { copyDistance } from "./multi-edit.js";
+
+/** 클립보드에 담는 형식의 이름. 글자(text/plain)로 담지 않아서 다른 입력칸에 붙여 넣어도 JSON 이 나오지 않는다 */
+export const PARTS_TYPE = "application/x-studio-parts";
+export const MAX_PARTS = 2000; // 서버의 Place.MAX_PARTS
+const MAX_CHARS = 3_000_000; // 블록을 한도까지 복사해도 넘지 않는 크기
+
+const round = (v) => Math.round(v * 100) / 100;
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const isVector = (v) =>
+  Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+
+/** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매긴다 */
+function cleanPart(part) {
+  const { name, kind, position, size, color, transparency, canCollide, text } =
+    part;
+  return {
+    name:
+      (typeof name === "string" && name.trim() && name.slice(0, 50)) || "Part",
+    kind: kind === "Spawn" ? "Spawn" : "Part",
+    position: position.map((v) => clamp(v, -5000, 5000)),
+    size: size.map((v) => clamp(v, 0.1, 2000)),
+    color:
+      typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
+        ? color
+        : "#a3a3a3",
+    transparency: Number.isFinite(transparency) ? clamp(transparency, 0, 1) : 0,
+    canCollide: canCollide !== false,
+    text: typeof text === "string" ? text.slice(0, 80) : "",
+  };
+}
+
+/**
+ * 클립보드에서 읽은 글을 블록 목록으로 바꾼다. 다른 페이지가 넣은 값일 수도 있어 그대로 믿지 않는다.
+ * @returns 우리가 복사한 블록이 아니면 null
+ */
+export function readParts(json) {
+  if (json.length > MAX_CHARS) return null;
+  let parts;
+  try {
+    parts = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const isValid =
+    Array.isArray(parts) &&
+    parts.length > 0 &&
+    parts.every((p) => isVector(p?.position) && isVector(p.size));
+  return isValid ? parts.map(cleanPart) : null;
+}
+
+/**
+ * 붙여 넣을 블록들의 자리를 정한다. 복사한 자리에 놓되, 그 자리에 이미 블록이 있으면 빌 때까지 복제처럼 옆(+x)으로 옮긴다.
+ * 그래서 같은 맵에 여러 번 붙여 넣으면 옆으로 줄지어 놓인다.
+ */
+export function placeParts(parts, existing, dimension) {
+  if (dimension === "2d") for (const part of parts) part.position[2] = 0;
+  const key = (part) => part.position.map(round).join();
+  const taken = new Set([...existing].map(key));
+  const distance = copyDistance(parts);
+  while (parts.some((part) => taken.has(key(part))))
+    for (const part of parts)
+      part.position[0] = round(part.position[0] + distance);
+}
