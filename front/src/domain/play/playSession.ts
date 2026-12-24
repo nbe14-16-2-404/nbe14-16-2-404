@@ -133,9 +133,9 @@ export function startPlaySession(
       silenceWatch.heard();
       const m = JSON.parse(e.data) as ServerMessage;
       applyToScene(m);
-      // tick은 장면에만 쓴다. 초당 20번 오므로 넘기면 화면(React)이 그때마다 다시 그려진다.
+      // tick은 키 설명이 바뀐 때만 넘긴다. 초당 20번 오므로 다 넘기면 화면(React)이 그때마다 다시 그려진다.
       // 장면을 만들지 못해 위에서 끝났을 때도 알리지 않는다.
-      if (m.t !== "tick" && !signal.aborted) onMessage(m);
+      if ((m.t !== "tick" || m.keyLabels) && !signal.aborted) onMessage(m);
     },
     { signal },
   );

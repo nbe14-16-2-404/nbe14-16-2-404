@@ -16,3 +16,20 @@ test("화면 글자가 빈칸이나 줄바꿈뿐이면 빈 상자가 뜨지 않�
   assert.equal(show("0"), "0");
   assert.equal(show(" 1라운드\n"), " 1라운드\n"); // 보여 줄 글자의 빈칸은 그대로 둔다
 });
+
+test("키 설명은 바뀐 tick에서 통째로 바꾸고, 다시 연결하면 새 방의 것만 보인다", () => {
+  const open = [{ key: "E", label: "문 열기" }];
+  const close = [{ key: "E", label: "문 닫기" }];
+  const init = { t: "init", you: "1", title: "방", dimension: "3d" };
+
+  let hud = hudReducer(initialHud, { ...init, keyLabels: open });
+  assert.deepEqual(hud.keyLabels, open);
+  assert.equal(hudReducer(hud, { t: "tick", players: [] }), hud);
+  hud = hudReducer(hud, { t: "tick", players: [], keyLabels: close });
+  assert.deepEqual(hud.keyLabels, close);
+
+  hud = hudReducer(hud, { t: "reconnect" });
+  assert.deepEqual(hud.keyLabels, []);
+  // 옛 백엔드는 keyLabels를 보내지 않는다
+  assert.deepEqual(hudReducer(hud, init).keyLabels, []);
+});

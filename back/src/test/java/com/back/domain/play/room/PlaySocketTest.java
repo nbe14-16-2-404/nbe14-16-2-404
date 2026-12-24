@@ -1629,6 +1629,78 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("키 설명: 적은 키만 등록한 순서대로 알리고, 플레이하는 중에 바뀌면 tick 과 나중에 들어온 사람의 init 에 담는다")
+    void keyLabels() throws Exception {
+        long id = publishScript("""
+                const noop = () => {};
+                players.onKey('E', noop, '  문\\n\\t  열기 ');
+                players.onKey('E', noop);
+                players.onKey('F', noop);
+                players.onKey('G', noop, ' \\n ');
+                players.onKey('1', noop, '가'.repeat(19) + '🍎');
+                let error = '';
+                try { players.onKey('H', noop, 1); } catch (e) { error = e.name; }
+                players.onChat((player) => {
+                  players.onKey('F', noop, '줍기');
+                  players.onKey('E', noop, '문 닫기');
+                  player.message(error);
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        assertThat(keyLabels(init)).containsExactly("E 문 열기", "1 " + "가".repeat(19));
+        assertThat(init.path("keys")).extracting(JsonNode::asString).containsExactly("E", "F", "G", "1");
+
+        a.send(Map.of("t", "chat", "text", "바꾸기"));
+        assertThat(a.nextText()).isEqualTo("TypeError");
+        List<String> changed = List.of("E 문 닫기", "F 줍기", "1 " + "가".repeat(19));
+        // 바뀐 것은 다음 틱에 한 번만 온다
+        assertThat(keyLabels(a.next("tick"))).isEqualTo(changed);
+        assertThat(a.next("tick").has("keyLabels")).isFalse();
+
+        assertThat(keyLabels(join(id, "서연").next("init"))).isEqualTo(changed);
+    }
+
+    private static List<String> keyLabels(JsonNode message) {
+        List<String> labels = new ArrayList<>();
+        for (JsonNode k : message.path("keyLabels")) labels.add(k.path("key").asString() + " " + k.path("label").asString());
+        return labels;
+    }
+
+    @Test
+    @DisplayName("setKeyLabel: 함수를 더 쌓지 않고 설명만 바꾸고, 빈 글자면 지운다. 받지 않는 키면 오류다")
+    void setKeyLabel() throws Exception {
+        long id = publishScript("""
+                let isOpen = false;
+                players.onKey('E', (player) => {
+                  isOpen = !isOpen;
+                  players.setKeyLabel('e', isOpen ? '문 닫기' : '');
+                  player.message(isOpen ? '열림' : '닫힘');
+                }, '문 열기');
+                players.onChat((player) => {
+                  const errors = [['F', '줍기'], [1, '줍기'], ['E', 1], ['E']].map((args) => {
+                    try { players.setKeyLabel(...args); return '통과'; } catch (e) { return e.name; }
+                  });
+                  player.message(errors.join());
+                });
+                """);
+        Client a = join(id, "하준");
+        assertThat(keyLabels(a.next("init"))).containsExactly("E 문 열기");
+
+        a.send(Map.of("t", "key", "key", "E"));
+        assertThat(a.nextText()).isEqualTo("열림");
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 문 닫기");
+
+        a.pressAfterRest("E");
+        assertThat(a.nextText()).isEqualTo("닫힘"); // 함수가 쌓였다면 "열림"이 먼저 온다
+        assertThat(keyLabels(a.nextKeyLabels())).isEmpty();
+        assertThat(keyLabels(join(id, "서연").next("init"))).isEmpty();
+
+        a.chat("오류");
+        assertThat(a.nextText()).isEqualTo("TypeError,TypeError,TypeError,TypeError");
+    }
+
+    @Test
     @DisplayName("느린 스크립트가 도는 동안 밀린 클릭과 키는 번갈아 보내도 이어서 실행하지 않는다")
     void keyAndClickWhileScriptIsSlow() throws Exception {
         long id = publishScript("""
@@ -2508,6 +2580,15 @@ class PlaySocketTest {
                 if (m != null && type.equals(m.path("t").asString())) return m;
             }
             throw new AssertionError("5초 안에 '" + type + "' 메시지가 오지 않았습니다");
+        }
+
+        /** 키 설명이 담긴 다음 tick */
+        JsonNode nextKeyLabels() throws InterruptedException {
+            for (int i = 0; i < 100; i++) {
+                JsonNode tick = next("tick");
+                if (tick.has("keyLabels")) return tick;
+            }
+            throw new AssertionError("키 설명이 담긴 tick이 오지 않았습니다");
         }
 
         /** 채팅을 보낸다. 방의 도배 방지(최소 간격)에 걸리지 않게 조금 쉬었다 보낸다. */

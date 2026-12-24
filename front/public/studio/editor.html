@@ -60,6 +60,15 @@
         이동
       </button>
       <button id="mode-scale" class="btn toggle" title="크기 (2)">크기</button>
+      <label class="dim" title="블록을 옮기고 크기를 바꾸는 간격"
+        >간격
+        <select id="step" autocomplete="off">
+          <option>0.1</option>
+          <option selected>0.5</option>
+          <option>1</option>
+          <option>5</option>
+        </select>
+      </label>
       <span class="sep"></span>
       <label class="dim"
         >모드
@@ -411,6 +420,8 @@ player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
 player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
 players.onChat((player, text) => { })
 players.onKey('E', (player) => { })  // 키를 누르면. 영문자나 숫자 하나, W A S D 제외
+players.onKey('E', (player) => { }, '문 열기')  // 플레이 화면에 "E 문 열기"로 알려 줌
+players.setKeyLabel('E', '문 닫기')  // 설명만 바꾸기. ''이면 지우기
 part.text = '전광판\n두 번째 줄'
 
 const res = await http.fetch('https://...', { query, headers, body })
@@ -420,6 +431,7 @@ http.secret('KEY')  // 자리표시자. 실제 값은 플랫폼이 채움
 korean.canFollow('노력', '역사')  // 두음법칙까지 따짐 → true
 korean.allowedFirstChars('력')     // ['력', '역']
 korean.chosung('사과')             // 'ㅅㄱ'
+await korean.isNoun('사과')        // 사전에 있는 명사인지 → true. 확인하지 못하면 오류가 남
 const { ok, reason } = await player.saveToVocabulary('사과')  // 게스트면 ok = false
 
 market.hasProduct('상품코드')       // 등록한 상품인지 (새 상품은 다시 발행하면 바로 보임)
