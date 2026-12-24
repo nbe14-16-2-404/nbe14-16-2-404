@@ -11,6 +11,7 @@ import {
 const wall = {
   name: "벽",
   kind: "Spawn",
+  shape: "Ball",
   position: [1.5, 2, -3],
   size: [4, 1, 4],
   color: "#12abEF",
@@ -39,6 +40,7 @@ test("이상한 값은 서버와 같은 기본값과 범위로 맞춘다", () =>
   const [part] = read({
     name: { a: 1 },
     kind: "<b>",
+    shape: "constructor",
     position: [1e300, -1e300, 0],
     size: [-1, 0, 1e300],
     color: ["#123456"], // 정규식은 배열도 글자로 바꿔 통과시킨다
@@ -49,6 +51,7 @@ test("이상한 값은 서버와 같은 기본값과 범위로 맞춘다", () =>
   assert.deepEqual(part, {
     name: "Part",
     kind: "Part",
+    shape: "Block",
     position: [5000, -5000, 0],
     size: [0.1, 0.1, 2000],
     color: "#a3a3a3",

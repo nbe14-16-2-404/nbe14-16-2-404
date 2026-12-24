@@ -125,6 +125,14 @@
             <option>Spawn</option>
           </select></label
         >
+        <label
+          >모양 (부딪힘은 상자로 판정)
+          <select name="shape">
+            <option value="Block">상자</option>
+            <option value="Ball">공</option>
+            <option value="Cylinder">원기둥</option>
+          </select></label
+        >
         <fieldset>
           <legend>Position (중심)</legend>
           <input name="px" type="number" step="0.5" /><input
@@ -379,8 +387,9 @@
           <pre>
 workspace.find('이름')     // 블록 하나
 workspace.findAll('이름')  // 블록 배열
-workspace.create({ name, position, size, color, transparency, canCollide })
+workspace.create({ name, shape, position, size, color, transparency, canCollide })
 
+part.shape = 'Ball'        // 'Block' 상자, 'Cylinder' 원기둥. 부딪힘은 상자로 판정
 part.position = [x, y, z]  // size, color, transparency, canCollide, name 도
 part.onTouched((player, part) => { })
 part.onTouchEnded((player, part) => { })  // 벗어나면. 게임을 나가도 실행

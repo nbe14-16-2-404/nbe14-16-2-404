@@ -9,6 +9,7 @@ const MERGE_MS = 1000; // 같은 칸을 이 시간 안에 이어서 바꾸면 �
 // 문자열로 비교하므로, 나중에 채워진 속성도 늘 같은 자리에 오게 맨 앞에 둔다
 const DEFAULTS = {
   kind: "Part",
+  shape: "Block",
   transparency: 0,
   canCollide: true,
   text: "",
@@ -21,6 +22,7 @@ const serialize = (part) =>
     ...DEFAULTS,
     ...part,
     kind: part.kind || DEFAULTS.kind,
+    shape: part.shape || DEFAULTS.shape,
     transparency: part.transparency || DEFAULTS.transparency,
     canCollide: part.canCollide !== false,
     text: part.text || DEFAULTS.text,
