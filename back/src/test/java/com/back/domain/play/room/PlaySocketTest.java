@@ -1054,6 +1054,26 @@ class PlaySocketTest {
         assertThat(a.next("question").path("question").isNull()).isTrue();
         assertThat(b.messages).noneMatch(m -> m.path("t").asString().equals("question"));
     }
+    @Test
+    @DisplayName("질문: 느린 스크립트 때문에 방이 쉬는 동안 시간이 끝나도, 그 전에 누른 답을 준다")
+    void askAnsweredWhileResting() throws Exception {
+        long id = publishScript("""
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                players.onKey('K', async (player) => {
+                  const pick = player.ask('빨리!', ['O'], 0.9);
+                  const end = Date.now() + 600;
+                  while (Date.now() < end) long.indexOf('b');
+                  player.message('답 ' + await pick);
+                });
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        a.send(Map.of("t", "key", "key", "K"));
+        int askId = a.next("question").path("question").path("id").asInt();
+        a.send(Map.of("t", "answer", "id", askId, "choice", 0));
+        assertThat(a.nextText()).isEqualTo("답 O");
+    }
+
 
     @Test
     @DisplayName("화면 글자: 그 플레이어에게만 마지막 값을 한 번 보내고, 값이 그대로면 보내지 않으며, 긴 글자는 자른다")

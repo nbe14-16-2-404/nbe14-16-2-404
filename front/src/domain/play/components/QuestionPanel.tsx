@@ -36,6 +36,8 @@ export function QuestionPanel({
           <button
             key={i}
             className="rounded bg-white px-3 py-2 text-sm break-words text-black hover:bg-amber-100"
+            // 버튼에 포커스가 남으면 이어 뜬 질문에서 점프 키(Space)가 답이 된다. Tab으로 고르는 것은 그대로 된다
+            onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               if (e.timeStamp - shownAtRef.current >= IGNORE_CLICK_MS)
                 onAnswer(i);

@@ -71,11 +71,11 @@ public class Room implements HostApi.Target {
     /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
     static final double TOUCH_MARGIN = 0.15;
     static final int MAX_PARTS = 3000;
-    /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_QUESTION_CHARS = 100;
     static final int MAX_CHOICE_CHARS = 30;
     /** runtime.js 의 MAX_ASK_CHOICES 와 같아야 한다 */
     static final int MAX_CHOICES = 6;
+    /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_SCREEN_TEXT_CHARS = 100;
     static final int MAX_SCREEN_TEXT_LINES = 5;
@@ -857,13 +857,16 @@ public class Room implements HostApi.Target {
     }
 
     @Override
-    public void closeQuestion(String playerId) {
+    public int closeQuestion(String playerId) {
         PlayerState p = players.get(playerId);
-        if (p == null || p.question == null) return;
+        if (p == null || p.question == null) return -1;
+        // 방이 입력을 쉬는 동안 시간이 끝나도, 그 전에 누른 답은 버리지 않는다
+        int answer = p.answer == null ? -1 : p.answer;
         p.question = null;
         p.answer = null;
         p.newQuestion = mapper.createObjectNode().put("t", "question");
         p.newQuestion.putNull("question");
+        return answer;
     }
 
     /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
