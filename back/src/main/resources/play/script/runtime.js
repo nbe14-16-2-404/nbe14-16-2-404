@@ -10,6 +10,7 @@
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
 //  - part.onTouchEnded(fn)         ≈ part.TouchEnded:Connect(fn)
+//  - part.touchingPlayers()        ≈ part:GetTouchingParts() 에서 캐릭터만 골라 Player 로 바꾼 것
 //  - part.onClicked(fn)            ≈ ClickDetector 를 넣고 MouseClick:Connect(fn)
 //  - await part.moveTo([x, y, z], sec) ≈ TweenService:Create(part, TweenInfo.new(sec, Linear), { Position = … }):Play() 뒤에 Completed:Wait()
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
@@ -131,6 +132,7 @@
   const partObjs = new Map();     // id -> Part 래퍼 (회원이 받는 객체)
   const touchHandlers = new Map(); // id -> [fn]
   const touchEndedHandlers = new Map(); // id -> [fn]
+  const touchingIds = new Map(); // 블록 id -> 지금 닿아 있는 플레이어 id Set. 한 번도 닿지 않았으면 없다
   const clickHandlers = new Map(); // id -> [fn]
   const moving = new Map(); // moveTo 로 움직이는 블록 id -> resolve
   const MAX_MOVE_SECONDS = 600;
@@ -170,6 +172,11 @@
       if (!touchEndedHandlers.has(this.id)) touchEndedHandlers.set(this.id, []);
       touchEndedHandlers.get(this.id).push(fn);
     }
+    /** 지금 닿아 있는 플레이어들. 순서는 players.all() 과 같다. 지운 블록이면 빈 배열 */
+    touchingPlayers() {
+      const ids = touchingIds.get(this.id);
+      return ids && ids.size ? players.all().filter((p) => ids.has(p.id)) : [];
+    }
     /** 플레이어가 이 블록을 마우스로 클릭하면 (player, part). 너무 멀리 있으면 클릭되지 않는다 */
     onClicked(fn) {
       if (typeof fn !== 'function') throw new TypeError('onClicked 에는 함수를 넘겨야 합니다');
@@ -199,6 +206,7 @@
       partObjs.delete(this.id);
       touchHandlers.delete(this.id);
       touchEndedHandlers.delete(this.id);
+      touchingIds.delete(this.id);
       clickHandlers.delete(this.id);
       host.destroyPart(this.id);
       endMove(this.id, false);
@@ -658,6 +666,11 @@
       case 'touchEnded':
       case 'click': {
         const p = playerObjs.get(e.playerId);
+        // 핸들러가 없는 블록도 기록한다. 핸들러보다 먼저 고쳐야 onTouched 안에서는 들어 있고 onTouchEnded 안에서는 빠져 있다
+        if (type === 'touch' && p && partData.has(e.partId)) {
+          if (!touchingIds.has(e.partId)) touchingIds.set(e.partId, new Set());
+          touchingIds.get(e.partId).add(e.playerId);
+        } else if (type === 'touchEnded' && touchingIds.has(e.partId)) touchingIds.get(e.partId).delete(e.playerId);
         const fns = ({ touch: touchHandlers, touchEnded: touchEndedHandlers, click: clickHandlers })[type].get(e.partId);
         if (!p || !fns) break;
         const part = wrapPart(e.partId);
