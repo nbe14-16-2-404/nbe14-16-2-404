@@ -19,11 +19,13 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -184,5 +186,48 @@ class PlayVocabularyFailureTest {
 
         service.shutdown(Duration.ofMillis(100));
         assertThat(checkNoun(2, "사과").error()).isEqualTo("사전을 확인하지 못했습니다");
+    }
+
+    @Test
+    @DisplayName("처음 나온 같은 단어를 동시에 확인해도 사전은 한 번만 부르고, 모두 같은 결과를 받는다")
+    void sameNewWordAtOnce() throws Exception {
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> checks = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(i, "느림", result::complete);
+            checks.add(result);
+        }
+        verify(wordService, timeout(1000).times(1)).findNoun("느림");
+        dictionary.countDown();
+
+        for (var result : checks) assertThat(result.get(3, TimeUnit.SECONDS)).isEqualTo(new PlayVocabularyService.NounCheck(false, null));
+        verify(wordService, times(1)).findNoun("느림");
+    }
+
+    @Test
+    @DisplayName("사전은 동시에 2개까지만 부르고, 끝나면 기다리던 조회가 이어서 부른다")
+    void dictionaryPermits() throws Exception {
+        AtomicInteger asking = new AtomicInteger();
+        CountDownLatch release = new CountDownLatch(1);
+        for (String word : List.of("가람", "나래", "다솜")) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                asking.incrementAndGet();
+                release.await();
+                return Optional.empty();
+            });
+        }
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> checks = new ArrayList<>();
+        for (String word : List.of("가람", "나래", "다솜")) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(1, word, result::complete);
+            checks.add(result);
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        Thread.sleep(200); // 세 번째가 기다리지 않고 들어왔다면 이 사이에 불렸을 것이다
+        assertThat(asking.get()).isEqualTo(2);
+
+        release.countDown();
+        for (var result : checks) assertThat(result.get(3, TimeUnit.SECONDS).noun()).isFalse();
+        assertThat(asking.get()).isEqualTo(3);
     }
 }

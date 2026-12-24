@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,6 +38,11 @@ public class PlayVocabularyService {
     static final int MAX_NOUN_CHECKS_PER_MINUTE = 60;
     /** 운영 DB 연결이 5개뿐이라, 저장이 몰려도 다른 API가 쓸 연결을 남긴다. 사전 응답을 기다리는 동안은 자리를 잡지 않는다. */
     private static final int DB_PERMITS = 2;
+    /**
+     * 사전 조회(wordService.findNoun)를 동시에 하는 수. 조회 안에서도 DB를 읽고 저장하므로 withDb 와 합쳐도 연결이 남게 한다.
+     * 사전 응답을 기다리는 동안 DB 연결을 잡지는 않으므로 withDb 로 감싸지 않고 따로 센다.
+     */
+    private static final int DICTIONARY_PERMITS = 2;
     /** 서버를 내릴 때 밀린 저장을 기다리는 시간. 배포 환경이 강제로 끄기 전에 끝나야 한다. */
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
     private static final String FAILED = "단어장에 저장하지 못했습니다";
@@ -50,6 +56,9 @@ public class PlayVocabularyService {
     /** 저장 한도와 따로 센다. 한쪽을 많이 써도 다른 쪽이 막히지 않는다 */
     private final MinuteLimiter nounLimiter = new MinuteLimiter(MAX_NOUN_CHECKS_PER_MINUTE);
     private final Semaphore db = new Semaphore(DB_PERMITS);
+    private final Semaphore dictionary = new Semaphore(DICTIONARY_PERMITS);
+    /** 단어 → 지금 사전에 묻고 있는 조회. 같은 새 단어를 동시에 물어도 사전은 한 번만 부르고 결과를 나눠 받는다 */
+    private final Map<String, CompletableFuture<Lookup>> askingByWord = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     /** 게임 번호 → 그 게임의 줄 맨 끝 작업. 줄이 비면 지운다 */
     private final Map<Long, CompletableFuture<String>> lastByGame = new ConcurrentHashMap<>();
@@ -173,10 +182,50 @@ public class PlayVocabularyService {
         Word word = withDb(() -> wordService.findSaved(name).orElse(null));
         if (word != null) return new Lookup(word, false);
         if (budget.isUnknown(name)) return Lookup.NOT_FOUND;
+
+        CompletableFuture<Lookup> mine = new CompletableFuture<>();
+        CompletableFuture<Lookup> asking = askingByWord.putIfAbsent(name, mine);
+        if (asking != null) return waitFor(asking);
+        try {
+            Lookup result = askDictionary(name);
+            mine.complete(result);
+            return result;
+        } catch (Throwable e) {
+            // 기다리던 요청도 같은 이유(사전 장애)를 받는다. 어떤 예외든 끝내 줘야 기다리던 요청이 멈추지 않는다
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            askingByWord.remove(name, mine);
+        }
+    }
+
+    private Lookup askDictionary(String name) {
+        // 위에서 확인한 뒤 줄에 서기 전에, 앞서 묻던 조회가 끝나 결과를 남겼을 수 있다
+        if (budget.isUnknown(name)) return Lookup.NOT_FOUND;
+        Word saved = withDb(() -> wordService.findSaved(name).orElse(null));
+        if (saved != null) return new Lookup(saved, false);
+
         if (!budget.tryCall()) return Lookup.OVER_DAILY_LIMIT;
-        word = wordService.findNoun(name).orElse(null);
+        dictionary.acquireUninterruptibly();
+        Word word;
+        try {
+            word = wordService.findNoun(name).orElse(null);
+        } finally {
+            dictionary.release();
+        }
+        // 조회를 나눠 받는 줄에서 빠지기 전에 기억해야, 그 뒤에 온 요청이 사전을 다시 부르지 않는다
         if (word == null) budget.rememberUnknown(name);
         return new Lookup(word, false);
+    }
+
+    /** 다른 요청이 하고 있는 조회를 기다린다. 그 조회가 던진 예외는 그대로 던진다 */
+    private static Lookup waitFor(CompletableFuture<Lookup> asking) {
+        try {
+            return asking.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException cause) throw cause;
+            throw e;
+        }
     }
 
     /** @param word 사전에 있으면 그 단어, 없으면 null */
