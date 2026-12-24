@@ -11,6 +11,7 @@ import java.io.IOException;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
 import com.back.domain.shop.product.entity.Product;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -59,8 +60,8 @@ public class Room implements HostApi.Target {
     static final int TICK_MS = 50;
     /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 engine.js 의 PLAYER_HALF 와 같아야 한다 */
     static final double[] PLAYER_HALF = {1, 2, 1};
-    /** 위치 검사용 최대 속도 (걷기·낙하를 넉넉히 덮는 값) */
-    static final double MAX_SPEED = 90;
+    /** 위치 검사용 최대 속도. 가장 빠르게 걸으면서(50) 가장 빠르게 떨어질 때(80)의 94.4보다 커야 한다 */
+    static final double MAX_SPEED = 95;
     /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
@@ -553,21 +554,24 @@ public class Room implements HostApi.Target {
     /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에만 touch 이벤트를 보낸다 (로블록스 Touched 와 같음). */
     private void detectTouches() {
         for (PlayerState p : new ArrayList<>(players.values())) {
-            Set<String> now = new HashSet<>();
-            // 지금 닿은 블록 + 지금은 떨어져 있지만 지난 틱부터 지나온 블록
-            Set<String> touched = new LinkedHashSet<>();
+            // 지난 틱부터 지나온 블록을 처음 닿은 순서로, 그다음에 움직이지 않았는데 닿은 블록(블록이 다가온 경우)
+            Map<String, Double> touchedAt = new LinkedHashMap<>();
             for (Part part : parts.values()) {
-                boolean touchingNow = overlaps(p.pos, part, TOUCH_MARGIN);
-                if (touchingNow) now.add(part.id);
-                if (touchingNow || p.path.touches(part, PLAYER_HALF, TOUCH_MARGIN)) touched.add(part.id);
+                double at = p.path.firstTouch(part, PLAYER_HALF, TOUCH_MARGIN);
+                if (at < Double.POSITIVE_INFINITY || overlaps(p.pos, part, TOUCH_MARGIN)) touchedAt.put(part.id, at);
             }
             p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
-            for (String partId : touched) {
-                if (!p.touching.contains(partId) && players.containsKey(p.id)) {
-                    dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
-                }
+
+            Set<String> notified = new HashSet<>(p.touching);
+            int seq = p.seq;
+            for (String partId : touchedAt.keySet().stream().sorted(Comparator.comparing(touchedAt::get)).toList()) {
+                // 앞의 블록이 순간이동시켰으면 그 뒤의 길은 가지 않은 것이다
+                if (p.seq != seq || !players.containsKey(p.id)) break;
+                if (notified.add(partId)) dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
             }
-            p.touching = now;
+            // 이미 알린 블록과 계속 닿아 있으면 다시 알리지 않는다. 밟은 블록 위로 순간이동시켜도 끝없이 되풀이되지 않게, 옮겨 간 자리에서 본다
+            notified.removeIf(id -> !parts.containsKey(id) || !overlaps(p.pos, parts.get(id), TOUCH_MARGIN));
+            p.touching = notified;
         }
     }
 

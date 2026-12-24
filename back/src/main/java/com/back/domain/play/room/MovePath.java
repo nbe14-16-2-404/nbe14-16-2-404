@@ -30,16 +30,17 @@ final class MovePath {
         points.add(pos);
     }
 
-    /** half 크기의 상자가 이 길을 따라 움직일 때 블록과 겹친 적이 있는지 */
-    boolean touches(Part part, double[] half, double margin) {
+    /** half 크기의 상자가 이 길을 따라 움직일 때 블록과 처음 겹친 때. 클수록 나중이고, 겹친 적이 없으면 무한대 */
+    double firstTouch(Part part, double[] half, double margin) {
         for (int i = 1; i < points.size(); i++) {
-            if (crosses(points.get(i - 1), points.get(i), part, half, margin)) return true;
+            double enter = enter(points.get(i - 1), points.get(i), part, half, margin);
+            if (enter <= 1) return i + enter;
         }
-        return false;
+        return Double.POSITIVE_INFINITY;
     }
 
-    /** from 에서 to 로 곧게 갈 때 세 축이 모두 겹치는 순간이 있는지. 0(출발)~1(도착) 중 겹치는 구간을 축마다 좁혀 간다 */
-    private static boolean crosses(double[] from, double[] to, Part part, double[] half, double margin) {
+    /** from 에서 to 로 곧게 갈 때 세 축이 모두 겹치기 시작하는 때. 0(출발)~1(도착) 중 겹치는 구간을 축마다 좁혀 간다. 없으면 무한대 */
+    private static double enter(double[] from, double[] to, Part part, double[] half, double margin) {
         double enter = 0;
         double exit = 1;
         for (int i = 0; i < 3; i++) {
@@ -47,15 +48,15 @@ final class MovePath {
             double start = from[i] - part.position[i];
             double move = to[i] - from[i];
             if (move == 0) {
-                if (Math.abs(start) >= reach) return false;
+                if (Math.abs(start) >= reach) return Double.POSITIVE_INFINITY;
                 continue;
             }
             double a = (-reach - start) / move;
             double b = (reach - start) / move;
             enter = Math.max(enter, Math.min(a, b));
             exit = Math.min(exit, Math.max(a, b));
-            if (enter >= exit) return false;
+            if (enter >= exit) return Double.POSITIVE_INFINITY;
         }
-        return true;
+        return enter;
     }
 }

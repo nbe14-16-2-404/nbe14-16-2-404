@@ -984,7 +984,7 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("닿음: 한 틱 사이에 지나친 얇은 블록은 닿은 것이고, 뛰어넘은 블록과 순간이동으로 건너뛴 블록은 아니다")
+    @DisplayName("닿음: 한 틱 사이에 지나친 얇은 블록은 닿은 것이고, 뛰어넘은 블록과 순간이동으로 건너뛴 블록은 아니다. 지나간 순서대로 알린다")
     void touchWhilePassing() throws Exception {
         long id = publishScript("""
                 players.onJoin((player) => {
@@ -994,6 +994,7 @@ class PlaySocketTest {
                       p.message(part.name);
                       if (name === '문') p.teleport([x + 60, y, z]);
                     });
+                  add('문 뒤의 용암', 37); // 맵에는 먼저 놓였지만 나중에 지나간다
                   add('선', 5);
                   add('용암', 20);
                   add('문', 35);
@@ -1017,6 +1018,33 @@ class PlaySocketTest {
         Thread.sleep(200);
         sendPosition(a, n, start, new double[] {70, 0});
         assertThat(a.nextText()).isEqualTo("끝");
+    }
+
+    @Test
+    @DisplayName("닿음: 밟은 블록 위로 순간이동시켜도 계속 닿아 있는 것이라 한 번만 알린다")
+    void touchTeleportsOntoSamePart() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  workspace.create({ position: [x + 5, y, z], size: [2, 1, 1], canCollide: false }).onTouched((p, part) => {
+                    count++;
+                    p.teleport(part.position);
+                  });
+                });
+                players.onChat((player) => player.message('닿음 ' + count));
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+
+        Thread.sleep(200); // 한꺼번에 움직일 수 있는 거리가 쌓이게 기다린다
+        sendPosition(a, init.path("n").asInt(), start, new double[] {3.5, 0});
+        a.next("teleport");
+        Thread.sleep(Room.TICK_MS * 4);
+        a.send(Map.of("t", "chat", "text", "몇 번?"));
+        assertThat(a.nextText()).isEqualTo("닿음 1");
     }
 
     private void sendPosition(Client client, int n, double[] start, double[] move) throws Exception {
