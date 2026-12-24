@@ -250,10 +250,18 @@ public class GameAppService {
     /** 운영자가 비공개로 바꾼 게임. 최근에 바뀐 순 */
     @Transactional(readOnly = true)
     public Page<GameApp> findHiddenPage(int page, int pageSize) {
-        return gameAppRepository.findByStatus(
-                GameAppStatus.HIDDEN,
-                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "modifiedAt", "id"))
-        );
+        return gameAppRepository.findByStatus(GameAppStatus.HIDDEN, latestModifiedFirst(page, pageSize));
+    }
+
+    /** 제작자가 공개를 내린 게임({@link GameApp#isUnpublished()}). 최근에 바뀐 순 */
+    @Transactional(readOnly = true)
+    public Page<GameApp> findUnpublishedPage(int page, int pageSize) {
+        return gameAppRepository.findByStatusAndPublishedVersionGreaterThan(
+                GameAppStatus.DRAFT, 0, latestModifiedFirst(page, pageSize));
+    }
+
+    private static PageRequest latestModifiedFirst(int page, int pageSize) {
+        return PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "modifiedAt", "id"));
     }
 
     /** 방 서버가 방을 열 때 쓰는 맵 + 스크립트. version 0은 초안(테스트 플레이)이다. */

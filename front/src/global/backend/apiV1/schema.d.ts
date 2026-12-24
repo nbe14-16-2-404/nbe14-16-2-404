@@ -1092,9 +1092,29 @@ export interface paths {
         };
         /**
          * 게임 목록
-         * @description hidden=false면 공개 중인 게임, true면 비공개 처리한 게임. 발행 전 게임은 나오지 않는다.
+         * @description hidden=false면 공개 중인 게임, true면 비공개 처리한 게임. 발행 전 게임과 제작자가 공개를 내린 게임은 나오지 않는다. 비공개 게임의 publishedAt이 null이면 제작자가 먼저 공개를 내린 것이라, 비공개를 풀어도 공개되지 않는다.
          */
         get: operations["getItems_4"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adm/game-apps/unpublished": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 제작자가 공개를 내린 게임 목록
+         * @description 제작자가 언제든 다시 공개할 수 있다. 막으려면 비공개로 바꾼다.
+         */
+        get: operations["getUnpublishedItems"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3860,6 +3880,38 @@ export interface operations {
         parameters: {
             query?: {
                 hidden?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getUnpublishedItems: {
+        parameters: {
+            query?: {
                 page?: number;
                 pageSize?: number;
             };

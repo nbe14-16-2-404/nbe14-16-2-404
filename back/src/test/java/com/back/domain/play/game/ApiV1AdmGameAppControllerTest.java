@@ -4,6 +4,7 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppService;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,31 @@ class ApiV1AdmGameAppControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(contains(publishedId))
                 .andExpect(notContains(draftId));
+    }
+
+    @Test
+    @DisplayName("제작자가 공개를 내린 게임은 따로 보여 주고, 비공개로 바꾸면 비공개 목록에 발행 시각 없이 나온다")
+    @WithUserDetails("admin")
+    void unpublishedList() throws Exception {
+        long publicId = gameAppService.create(owner, "계속 공개", "", Place.template("3d")).getId();
+        gameAppService.publish(owner, publicId);
+        gameAppService.unpublish(owner, publishedId);
+
+        mvc.perform(get(URL)).andExpect(contains(publicId)).andExpect(notContains(publishedId));
+        mvc.perform(get(URL + "/unpublished"))
+                .andExpect(status().isOk())
+                .andExpect(contains(publishedId))
+                .andExpect(notContains(publicId))
+                .andExpect(notContains(draftId));
+
+        gameAppService.hide(publicId);
+        mvc.perform(post(URL + "/" + publishedId + "/hide")).andExpect(status().isOk());
+
+        mvc.perform(get(URL + "/unpublished")).andExpect(notContains(publishedId));
+        mvc.perform(get(URL).param("hidden", "true"))
+                .andExpect(contains(publishedId))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].publishedAt".formatted(publishedId)).value(Matchers.contains(Matchers.nullValue())))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].publishedAt".formatted(publicId)).value(Matchers.contains(Matchers.notNullValue())));
     }
 
     @Test
@@ -145,7 +171,8 @@ class ApiV1AdmGameAppControllerTest {
     @DisplayName("일반 회원은 게임 주인이어도 목록 조회, 비공개 처리, 비공개 해제를 할 수 없다 (403-1)")
     @WithUserDetails("user1")
     void requiresAdmin() throws Exception {
-        mvc.perform(get(URL)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-1"));
+        for (String list : List.of("", "/unpublished"))
+            mvc.perform(get(URL + list)).andExpect(status().isForbidden()).andExpect(jsonPath("$.resultCode").value("403-1"));
         for (String action : List.of("/hide", "/unhide")) {
             mvc.perform(post(URL + "/" + publishedId + action))
                     .andExpect(status().isForbidden())
