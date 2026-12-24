@@ -36,6 +36,11 @@ export class PartMotion {
   private readonly view: PartView;
   private readonly motions = new Map<string, Motion>();
   private readonly moving = new Set<string>();
+  /**
+   * 내 캐릭터를 누르고 있는 블록. 바닥과 천장 사이처럼 밀려날 자리가 없을 때다. 겹쳐 있는 동안에는 통과한다.
+   * 부딪히는 것으로 두면 걷는 순간 블록 끝으로 튀거나 블록 꼭대기로 올라간다.
+   */
+  readonly pressing = new Set<string>();
 
   constructor(view: PartView) {
     this.view = view;
@@ -127,7 +132,13 @@ export function moveWithParts(
   half: readonly number[] = PLAYER_HALF,
 ) {
   // 블록을 옮기기 전에 찾아야 한다. 옮긴 뒤에는 발판이 이미 발밑에 없을 수 있다.
-  const ground = grounded ? partUnder(pos, partsById.values(), half) : null;
+  const ground = grounded
+    ? partUnder(pos, solidParts(motion, partsById), half)
+    : null;
+  // 순간이동해 온 자리에 이미 겹쳐 있던 블록은 누른 것이 아니다. 내려가는 발판 위로 오면 화면의 발판이 서버보다 늦어 살짝 파묻힌 채 시작한다.
+  const alreadyInside = new Set(
+    [...partsById.values()].filter((part) => isInside(pos, part, half)),
+  );
   const moved = motion.advance(now);
   const parts = [...partsById.values()];
 
@@ -137,12 +148,53 @@ export function moveWithParts(
   const carried = pos.map((v, i) => v - before[i]);
 
   for (const { part, delta } of moved) {
-    if (part === ground) continue;
+    if (motion.pressing.has(part.id)) continue;
     // 실려 간 캐릭터가 보기에 다가온 거리. 발판과 벽이 마주 오면 둘을 합친 만큼 파고든다.
     const approach = delta.map((v, i) => v - carried[i]) as Vec3;
-    push(pos, { part, delta: approach }, parts, lockZ, half);
+    if (part !== ground)
+      push(pos, { part, delta: approach }, parts, lockZ, half);
+    // 밀려나고도 겹쳐 있으면 막혀서 더 갈 곳이 없는 것이다. 밟고 있던 발판도 천장에 막히면 캐릭터를 파고든다.
+    if (
+      part.canCollide !== false &&
+      !alreadyInside.has(part) &&
+      isInside(pos, part, half)
+    )
+      motion.pressing.add(part.id);
+  }
+  for (const part of alreadyInside)
+    if (!motion.pressing.has(part.id)) liftOnto(pos, part, parts, half);
+  for (const id of motion.pressing) {
+    const part = partsById.get(id);
+    if (!part || !isInside(pos, part, half)) motion.pressing.delete(id);
   }
 }
+
+/**
+ * 블록의 위쪽에 파묻혀 있으면 윗면에 올려놓는다. 그대로 두면 걷는 순간 충돌 계산이 옆면에 부딪힌 것으로 보고 블록 끝으로 옮긴다.
+ * 올라간 자리가 막혀 있으면 그대로 둔다.
+ */
+function liftOnto(
+  pos: Vec3,
+  part: Part,
+  parts: Part[],
+  half: readonly number[],
+) {
+  if (part.canCollide === false || pos[1] <= part.position[1]) return;
+  if (!isInside(pos, part, half)) return;
+  const top = part.position[1] + part.size[1] / 2 + half[1] + 1e-4;
+  const above: Vec3 = [pos[0], top, pos[2]];
+  const isBlocked = parts.some(
+    (other) => other.canCollide !== false && isInside(above, other, half),
+  );
+  if (!isBlocked) pos[1] = top;
+}
+
+/** 내 캐릭터가 부딪히는 블록. 지금 누르고 있는 블록은 뺀다 */
+export const solidParts = (motion: PartMotion, parts: Map<string, Part>) =>
+  [...parts.values()].filter(({ id }) => !motion.pressing.has(id));
+
+const isInside = (pos: Vec3, part: Part, half: readonly number[]) =>
+  [0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0);
 
 /** 캐릭터가 밟고 있는 블록. 여러 개에 걸쳐 있으면 가장 많이 밟은 것 */
 export function partUnder(
@@ -183,9 +235,7 @@ export function carry(
   half: readonly number[] = PLAYER_HALF,
 ) {
   // 이미 겹친 블록은 뺀다. 발판과 함께 온 난간이 캐릭터보다 먼저 옮겨져 겹친 것이라, 부딪히면 난간 반대쪽으로 밀려난다.
-  const others = [...parts].filter(
-    (part) => ![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0),
-  );
+  const others = [...parts].filter((part) => !isInside(pos, part, half));
   moveAndCollide(pos, [...delta], 1, others, lockZ, half);
 }
 
@@ -201,7 +251,7 @@ export function push(
   half: readonly number[] = PLAYER_HALF,
 ) {
   if (part.canCollide === false) return;
-  if (![0, 1, 2].every((i) => overlapLength(pos, part, i, half) > 0)) return;
+  if (!isInside(pos, part, half)) return;
   for (const i of lockZ ? [0, 1] : [0, 2, 1]) {
     const depth = overlapLength(pos, part, i, half);
     // 움직인 것보다 깊이 겹쳤으면 이 방향에서 온 블록이 아니다. 1e-6은 소수 계산 오차만큼의 여유다.
@@ -222,7 +272,9 @@ export function ridingOf(
   parts: Map<string, Part>,
   half: readonly number[] = PLAYER_HALF,
 ): Riding | undefined {
-  const ground = grounded ? partUnder(pos, parts.values(), half) : null;
+  const ground = grounded
+    ? partUnder(pos, solidParts(motion, parts), half)
+    : null;
   if (!ground || !motion.isMoving(ground.id)) return undefined;
   const offset = pos.map(
     (v, i) => Math.round((v - ground.position[i]) * 1000) / 1000,
