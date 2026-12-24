@@ -1052,6 +1052,52 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("블록 모양: 맵에 놓은 모양과 스크립트로 바꾼 모양을 화면에 보내고, 없거나 모르는 값은 상자로 보낸다")
+    void partShape() throws Exception {
+        Place place = Place.template("3d");
+        Map<String, String> shapes = new HashMap<>();
+        shapes.put("ball", "Ball");
+        shapes.put("old", null);
+        shapes.put("unknown", "Cone");
+        shapes.forEach((partId, shape) -> {
+            Part part = new Part();
+            part.id = partId;
+            part.shape = shape;
+            place.parts.add(part);
+        });
+        place.script = """
+                let part;
+                players.onChat((player) => {
+                  if (part) part.shape = 'Cylinder';
+                  else part = workspace.create({ shape: 'Ball' });
+                });
+                """;
+        long id = gameAppService.create(owner, "모양 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        Client a = join(id, "하준");
+        Map<String, String> sent = new HashMap<>();
+        a.next("init").path("parts").forEach(p -> sent.put(p.path("id").asString(), p.path("shape").asString()));
+        assertThat(sent).containsEntry("ball", "Ball").containsEntry("old", "Block").containsEntry("unknown", "Block");
+
+        a.chat("만들기");
+        assertThat(nextChangedPart(a).path("shape").asString()).isEqualTo("Ball");
+        a.chat("바꾸기");
+        assertThat(nextChangedPart(a).path("shape").asString()).isEqualTo("Cylinder");
+    }
+
+    /** 바뀐 블록이 담긴 상태가 올 때까지 기다린다. 상태는 계속 오므로 시간을 따로 잰다 */
+    private JsonNode nextChangedPart(Client client) throws Exception {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            JsonNode tick = client.next("tick");
+            if (tick.has("parts")) return tick.path("parts").get(0);
+        }
+        throw new AssertionError("5초 안에 바뀐 블록이 오지 않았습니다");
+    }
+
+    @Test
     @DisplayName("화면 글자: 다시 연결하면 빈 값에서 시작하고, onJoin 에서 정한 값을 새 연결에 보낸다")
     void screenTextAfterReconnect() throws Exception {
         long id = publishScript("""

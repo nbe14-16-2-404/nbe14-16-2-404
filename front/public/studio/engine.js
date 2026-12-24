@@ -3,7 +3,7 @@
 //  - SceneView: 블록(Part) 목록을 Three.js 장면으로 그린다. 3D 는 원근 카메라, 2D 는 옆에서 보는 직교 카메라.
 //  - moveAndCollide: 내 캐릭터 이동·충돌 계산. 로블록스처럼 자기 캐릭터 물리는 각자 브라우저가 계산한다.
 //
-// 블록은 회전이 없는 직육면체(AABB)라서 충돌은 "상자끼리 겹치는가"만 보면 된다.
+// 블록은 보이는 모양과 상관없이 회전이 없는 직육면체(AABB)로 보므로 충돌은 "상자끼리 겹치는가"만 보면 된다.
 import * as THREE from "three";
 
 /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 서버 Room.PLAYER_HALF 와 같아야 한다 */
@@ -15,6 +15,12 @@ export const JUMP_SPEED = 22;
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 export const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
+/** 상자가 아닌 블록의 모양. 상자처럼 1x1x1 안에 꽉 차게 만들어 size 만큼 늘려 쓴다 */
+const UNIT_SHAPES = new Map([
+  ["Ball", new THREE.SphereGeometry(0.5, 24, 12)],
+  ["Cylinder", new THREE.CylinderGeometry(0.5, 0.5, 1, 24)],
+]);
+const SHARED_GEOMETRIES = [UNIT_BOX, UNIT_EDGES, ...UNIT_SHAPES.values()];
 
 export class SceneView {
   constructor(container, { dimension = "3d", background = "#bfe3ff" } = {}) {
@@ -77,7 +83,7 @@ export class SceneView {
     this.ortho.updateProjectionMatrix();
   }
 
-  /** 블록 추가 또는 갱신. 메시는 1x1x1 상자를 size 만큼 늘려서(scale) 쓴다 */
+  /** 블록 추가 또는 갱신. 메시는 1x1x1 모양을 size 만큼 늘려서(scale) 쓴다 */
   upsertPart(part) {
     this.parts.set(part.id, part);
     let mesh = this.meshes.get(part.id);
@@ -94,10 +100,13 @@ export class SceneView {
         }),
       );
       mesh.add(edges);
+      mesh.userData.edges = edges;
       mesh.userData.partId = part.id;
       this.scene.add(mesh);
       this.meshes.set(part.id, mesh);
     }
+    mesh.geometry = UNIT_SHAPES.get(part.shape) ?? UNIT_BOX;
+    mesh.userData.edges.visible = mesh.geometry === UNIT_BOX;
     mesh.position.set(...part.position);
     mesh.scale.set(...part.size);
     const t = part.transparency || 0;
@@ -117,9 +126,9 @@ export class SceneView {
     this.meshes.get(id).position.set(...position);
   }
 
-  /** text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 내용이 바뀔 때만 다시 그린다 */
+  /** 상자에 text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 다른 모양에는 평평한 앞뒷면이 없어 붙이지 않는다. 내용이 바뀔 때만 다시 그린다 */
   applyText(mesh, part) {
-    const text = part.text || "";
+    const text = (mesh.geometry === UNIT_BOX && part.text) || "";
     const key = [
       text,
       part.color,
@@ -214,12 +223,8 @@ export class SceneView {
     this.resizeObserver.disconnect();
     this.clearParts();
     this.scene.traverse((object) => {
-      // 블록이 같이 쓰는 상자 모양은 다음 장면에서도 쓰므로 남긴다.
-      if (
-        object.geometry &&
-        object.geometry !== UNIT_BOX &&
-        object.geometry !== UNIT_EDGES
-      )
+      // 블록이 같이 쓰는 모양은 다음 장면에서도 쓰므로 남긴다.
+      if (object.geometry && !SHARED_GEOMETRIES.includes(object.geometry))
         object.geometry.dispose();
       const materials = Array.isArray(object.material)
         ? object.material

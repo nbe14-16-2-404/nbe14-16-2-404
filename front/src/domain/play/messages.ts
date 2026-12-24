@@ -7,6 +7,8 @@ export type Part = {
   position: Vec3;
   size: Vec3;
   color: string;
+  /** 없으면 상자 */
+  shape?: string;
   transparency?: number;
   canCollide?: boolean;
   text?: string;

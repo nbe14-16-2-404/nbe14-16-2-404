@@ -679,6 +679,7 @@ public class Room implements HostApi.Target {
         JsonNode v = mapper.readTree(valueJson);
         switch (key) {
             case "name" -> p.name = v.asString(p.name);
+            case "shape" -> p.shape = v.asString(p.shape);
             case "position" -> {
                 p.position = vec(v, p.position);
                 moves.remove(id);

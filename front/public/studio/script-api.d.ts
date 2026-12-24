@@ -13,6 +13,8 @@ type Vec3 = number[];
 
 interface PartProps {
   name?: string;
+  /** 보이는 모양. "Block" 상자, "Ball" 공, "Cylinder" 세워 둔 원기둥. 충돌과 닿음은 모두 상자로 판정한다 */
+  shape?: "Block" | "Ball" | "Cylinder";
   /** 블록 중심 [x, y, z] */
   position?: Vec3;
   /** 가로·높이·깊이 [x, y, z]. 0.1 이상 */
@@ -23,7 +25,7 @@ interface PartProps {
   transparency?: number;
   /** false 면 통과할 수 있다 (닿음 이벤트는 그대로 발생) */
   canCollide?: boolean;
-  /** 블록 앞뒷면에 쓰는 글자. 80자까지, \n 으로 줄바꿈 */
+  /** 블록 앞뒷면에 쓰는 글자. shape 가 "Block"일 때만 보인다. 80자까지, \n 으로 줄바꿈 */
   text?: string;
 }
 
