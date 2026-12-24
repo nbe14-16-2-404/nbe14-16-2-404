@@ -18,6 +18,8 @@
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
+//  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
+//  - players.onRespawn(fn)         ≈ Player.CharacterAdded:Connect(fn) (처음 들어올 때는 부르지 않는다)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
 //  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
 //  - require('shop')              ≈ require(script.Parent.shop) (ModuleScript)
@@ -230,6 +232,9 @@
   const pendingSaves = new Map(); // 단어장 저장 id -> resolve
   let nextSave = 1;
   const playerOwned = new Map(); // id -> 가진 상품 코드 Set
+  const respawnPositions = new Map(); // id -> [x, y, z]. 정하지 않았으면 없다
+  const VOID_Y = -80; // Room.VOID_Y 와 같아야 한다
+  const respawnHandlers = [];
   const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
   const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
@@ -250,8 +255,18 @@
     get online() { return playerObjs.has(this.id); }
     /** 현재 위치 [x, y, z] (캐릭터 중심) */
     get position() { return parse(host.playerPosition(this.id)); }
-    /** 스폰 지점으로 되돌린다 */
+    /** 되살아날 자리로 되돌린다. respawnPosition 을 정하지 않았으면 스폰 지점 */
     respawn() { host.respawn(this.id); }
+    /** 떨어지거나 respawn() 을 부르면 되살아날 자리 [x, y, z] (캐릭터 중심). null 이면 스폰 지점 */
+    get respawnPosition() { const at = respawnPositions.get(this.id); return at ? at.slice() : null; }
+    set respawnPosition(position) {
+      if (position !== null && !isVec(position)) throw new TypeError('respawnPosition 은 [x, y, z] 숫자 배열이나 null 이어야 합니다');
+      if (position && position[1] <= VOID_Y) throw new TypeError('respawnPosition 의 높이는 ' + VOID_Y + '보다 커야 합니다. 그보다 낮으면 되살아나자마자 다시 떨어집니다');
+      if (!playerObjs.has(this.id)) return; // 이미 나간 플레이어
+      if (position) respawnPositions.set(this.id, position.slice());
+      else respawnPositions.delete(this.id);
+      host.setRespawnPosition(this.id, position && toJson(position));
+    }
     /** 원하는 위치로 순간이동 [x, y, z] (캐릭터 중심 기준) */
     teleport(position) {
       if (!isVec(position)) throw new TypeError('position 은 [x, y, z] 숫자 배열이어야 합니다');
@@ -306,6 +321,8 @@
   const players = Object.freeze({
     onJoin(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); joinHandlers.push(fn); },
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
+    /** 플레이어가 맵 밖으로 떨어지거나 respawn() 으로 되살아나면 (player). 처음 들어올 때는 실행하지 않는다 */
+    onRespawn(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); respawnHandlers.push(fn); },
     /** 플레이어가 채팅을 치면 (player, text) */
     onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
     /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
@@ -484,6 +501,7 @@
         playerMoves.delete(e.id);
         playerTexts.delete(e.id);
         playerOwned.delete(e.id);
+        respawnPositions.delete(e.id);
         break;
       }
       case 'touch':
@@ -497,6 +515,12 @@
           if (!partData.has(e.partId)) break; // 앞 핸들러가 블록을 지웠으면 멈춤
           safeCall(fn, p, part);
         }
+        break;
+      }
+      case 'respawn': {
+        const p = playerObjs.get(e.playerId);
+        if (!p) break;
+        for (const fn of respawnHandlers.slice()) safeCall(fn, p);
         break;
       }
       case 'chat': {

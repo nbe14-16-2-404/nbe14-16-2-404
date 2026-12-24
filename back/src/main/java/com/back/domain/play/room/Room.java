@@ -65,6 +65,7 @@ public class Room implements HostApi.Target {
     static final double MAX_SPEED = 95;
     /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
     static final double MOVE_SLACK = 3;
+    /** 이보다 낮으면 떨어진 것이다. runtime.js 의 VOID_Y 와 같아야 한다 */
     static final double VOID_Y = -80;
     /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
     static final double TOUCH_MARGIN = 0.15;
@@ -485,9 +486,10 @@ public class Room implements HostApi.Target {
         runDueTimers();
 
         for (PlayerState p : new ArrayList<>(players.values())) {
-            if (p.pos[1] < VOID_Y) teleport(p, spawnPosition()); // 맵 밖으로 떨어지면 리스폰
+            if (p.pos[1] < VOID_Y) respawn(p); // 맵 밖으로 떨어지면 리스폰
         }
         detectTouches();
+        notifyRespawns();
 
         ObjectNode msg = mapper.createObjectNode();
         msg.put("t", "tick");
@@ -587,6 +589,13 @@ public class Room implements HostApi.Target {
         }
     }
 
+    /** 되살아난 플레이어를 틱마다 한 번 알린다. 핸들러가 다시 respawn 을 불러도 다음 틱에 알리므로 끝없이 되풀이되어 방이 멈추지 않는다 */
+    private void notifyRespawns() {
+        List<PlayerState> respawned = players.values().stream().filter(p -> p.respawned).toList();
+        respawned.forEach(p -> p.respawned = false);
+        for (PlayerState p : respawned) dispatch("respawn", mapper.createObjectNode().put("playerId", p.id));
+    }
+
     private void dispatchTouch(String type, PlayerState p, String partId) {
         dispatch(type, mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
     }
@@ -659,7 +668,21 @@ public class Room implements HostApi.Target {
     @Override
     public void respawn(String playerId) {
         PlayerState p = players.get(playerId);
-        if (p != null) teleport(p, spawnPosition());
+        if (p != null) respawn(p);
+    }
+
+    private void respawn(PlayerState p) {
+        teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition());
+        p.respawned = true;
+    }
+
+    /** @param positionJson null 이면 시작 지점으로 되돌린다 */
+    @Override
+    public void setRespawnPosition(String playerId, String positionJson) {
+        PlayerState p = players.get(playerId);
+        if (p == null) return;
+        p.respawnPosition = positionJson == null ? null : vec(mapper.readTree(positionJson), null);
+        if (p.respawnPosition != null && "2d".equals(dimension)) p.respawnPosition[2] = 0;
     }
 
     /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
@@ -1008,6 +1031,10 @@ public class Room implements HostApi.Target {
         long nextClickAt = Long.MIN_VALUE;
         /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
         int missedPings;
+        /** 스크립트가 정한 되살아날 자리. 없으면 null 이고 시작 지점에서 되살아난다 */
+        double[] respawnPosition;
+        /** 되살아났는데 아직 스크립트에 알리지 않았는지 */
+        boolean respawned;
         /** touch 를 보냈고 아직 touchEnded 를 보내지 않은 블록. 순간이동해도 비우지 않아야 다음 틱에 끝을 알린다 */
         Set<String> touching = new HashSet<>();
         Map<String, JsonNode> stats = new LinkedHashMap<>();

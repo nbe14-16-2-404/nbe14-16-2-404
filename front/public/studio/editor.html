@@ -364,8 +364,10 @@ part.destroy()
 
 players.onJoin((player) => { })
 players.onLeave((player) => { })
+players.onRespawn((player) => { })  // 떨어지거나 respawn()으로 되살아났을 때
 player.name / player.position
 player.respawn()
+player.respawnPosition = [x, y, z]  // 되살아날 자리. null이면 시작 지점
 player.message('텍스트')
 player.screenText = '남은 시간 30초'  // 화면 위쪽에 계속 떠 있는 글자. ''로 지움
 player.setStat('코인', 3) / player.getStat('코인')

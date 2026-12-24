@@ -38,6 +38,7 @@ class ServerScriptTest {
         public void setClickable(String id) { calls.add("clickable " + id); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
+        public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }
         public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
         public String setScreenText(String id, String text) { calls.add("screenText " + id + " " + text); return text; }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
@@ -176,6 +177,51 @@ class ServerScriptTest {
             s.dispatch("click", "{\"playerId\":\"u1\",\"partId\":\"a\"}");
         }
         assertThat(r.calls).containsExactly("clickable a", "message u1 Lava", "destroy a");
+    }
+
+    @Test
+    void 되살아날_자리는_좌표나_null만_받고_나간_플레이어에게는_보내지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                let first;
+                players.onJoin((player) => {
+                  first ??= player;
+                  print(String(player.respawnPosition));
+                  const at = [1, 2, 3];
+                  player.respawnPosition = at;
+                  at[1] = 99;
+                  player.respawnPosition[1] = 99;
+                  print(player.respawnPosition);
+                  for (const value of [[1, 2], '1,2,3', undefined, [1, -80, 3]]) {
+                    try { player.respawnPosition = value; print('받음'); } catch (e) { print(e.message.slice(0, 17)); }
+                  }
+                  player.respawnPosition = null;
+                  print(String(player.respawnPosition));
+                });
+                players.onRespawn((player) => print('되살아남 ' + player.name));
+                players.onChat(() => { first.respawnPosition = [0, 0, 0]; });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            assertThat(r.calls).containsExactly(
+                    "log info null",
+                    "respawnPosition u1 [1,2,3]", "log info [1,2,3]",
+                    "log info respawnPosition 은",
+                    "log info respawnPosition 은",
+                    "log info respawnPosition 은",
+                    "log info respawnPosition 의",
+                    "respawnPosition u1 null", "log info null");
+
+            r.calls.clear();
+            s.dispatch("respawn", "{\"playerId\":\"u1\"}");
+            assertThat(r.calls).containsExactly("log info 되살아남 철수");
+
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            r.calls.clear();
+            s.dispatch("chat", "{\"playerId\":\"u2\",\"text\":\"안녕\"}");
+            s.dispatch("respawn", "{\"playerId\":\"u1\"}");
+            assertThat(r.calls).isEmpty();
+        }
     }
 
     @Test
