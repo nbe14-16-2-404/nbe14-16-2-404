@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  pageToMoveTo,
   purchaseStateOf,
   shouldKeepKey,
 } from "../../src/domain/shop/purchasable.ts";
@@ -38,4 +39,16 @@ test("서버가 답한 실패는 새 키로, 답을 못 받은 실패는 같은 
   assert.equal(shouldKeepKey(undefined), true);
   assert.equal(shouldKeepKey("400-8"), false);
   assert.equal(shouldKeepKey("500-1"), false);
+});
+
+test("보던 쪽이 사라졌으면 마지막 쪽으로 옮기고, 남아 있으면 옮기지 않는다", () => {
+  assert.equal(pageToMoveTo(2, 1), 1);
+  assert.equal(pageToMoveTo(5, 3), 3);
+  assert.equal(pageToMoveTo(1, 1), null);
+  assert.equal(pageToMoveTo(2, 3), null);
+});
+
+test("상품이 하나도 없어 전체 쪽 수가 0이어도 1쪽에 머문다", () => {
+  assert.equal(pageToMoveTo(1, 0), null);
+  assert.equal(pageToMoveTo(2, 0), 1);
 });

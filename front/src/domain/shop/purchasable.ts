@@ -27,3 +27,11 @@ export function purchaseStateOf(
 // 답을 받지 못했으면(연결 끊김) 서버에서 처리됐을 수도 있다. 같은 키로 다시 보내야 두 번 사지 않는다.
 export const shouldKeepKey = (resultCode: string | undefined) =>
   resultCode === undefined;
+
+// 보던 쪽이 사라졌을 때 옮겨 갈 쪽. 2쪽을 보는 사이 상품이 줄어 전체가 1쪽이 되면 2쪽은 비어서 온다.
+// 그때는 쪽 번호도 그려지지 않아 돌아갈 방법이 없으므로 마지막 쪽(최소 1)으로 옮긴다. 옮길 필요가 없으면 null.
+export function pageToMoveTo(page: number, totalPages: number): number | null {
+  const lastPage = Math.max(1, totalPages);
+
+  return page > lastPage ? lastPage : null;
+}

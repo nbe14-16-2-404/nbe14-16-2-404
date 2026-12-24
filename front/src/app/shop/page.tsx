@@ -11,7 +11,11 @@ import {
   getProducts,
   purchase,
 } from "@/domain/shop/api";
-import { purchaseStateOf, shouldKeepKey } from "@/domain/shop/purchasable";
+import {
+  pageToMoveTo,
+  purchaseStateOf,
+  shouldKeepKey,
+} from "@/domain/shop/purchasable";
 import Pagination from "@/domain/vocabulary/components/Pagination";
 import { formatCoin, getWallet } from "@/domain/wallet/api";
 import withLogin from "@/global/auth/hoc/withLogin";
@@ -63,6 +67,16 @@ export default withLogin(function Page() {
 
         if (!productsRes.ok) {
           setErrorMsg(productsRes.msg);
+          return;
+        }
+
+        // 보던 쪽이 사라졌으면(그사이 상품이 줄어듦) 빈 목록을 보여 주지 않고 마지막 쪽을 다시 불러온다.
+        const movedPage = pageToMoveTo(
+          page,
+          productsRes.data.pageable.totalPages,
+        );
+        if (movedPage !== null) {
+          setPage(movedPage);
           return;
         }
 
