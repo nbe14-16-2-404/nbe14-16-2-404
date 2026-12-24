@@ -163,6 +163,11 @@ declare const korean: {
   allowedFirstChars(last: string): string[];
   /** 초성만 뽑는다. 예: korean.chosung('사과') 는 'ㅅㄱ' */
   chosung(word: string): string;
+  /**
+   * 표준국어대사전에 있는 명사인지. await 로 받는다. 예: if (await korean.isNoun('사과')) { }
+   * 두 글자 이상의 한글이 아니면 false. 빈 글자나 100자가 넘는 글자를 넣거나, 한도를 넘었거나 사전이 고장 나 확인하지 못하면 오류가 난다
+   */
+  isNoun(word: string): Promise<boolean>;
 };
 
 /** 모듈(이름.js)이 return 한 값을 돌려준다. 모듈은 처음 부를 때 한 번만 실행된다. 예: const shop = require('shop') */
