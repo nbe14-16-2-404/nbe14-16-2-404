@@ -20,7 +20,11 @@ export type PresenceMessage = {
   status: "ONLINE" | "OFFLINE";
 };
 
+// 친구가 보낸 DM. 서버가 /user/queue/dm 으로 보낸다. API의 DmMessageDto와 같은 모양이다.
+export type DmEventMessage = components["schemas"]["DmMessageDto"];
+
 type PresenceListener = (message: PresenceMessage) => void;
+type DmListener = (message: DmEventMessage) => void;
 type ConnectListener = () => void;
 
 // 연결이 끊기면 다시 연결하기까지 기다리는 시간. 입장권을 받지 못했을 때도 이만큼 쉬고 다시 받는다.
@@ -51,9 +55,11 @@ function stompUrl(ticket: string) {
 
 const StompContext = createContext<{
   addPresenceListener: (listener: PresenceListener) => () => void;
+  addDmListener: (listener: DmListener) => () => void;
   addConnectListener: (listener: ConnectListener) => () => void;
 }>({
   addPresenceListener: () => () => {},
+  addDmListener: () => () => {},
   addConnectListener: () => () => {},
 });
 
@@ -64,6 +70,7 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
   // 회원이 바뀌면(로그아웃 → 다른 계정 로그인) 연결을 새로 연다
   const memberId = isLogin ? loginMember.id : null;
   const presenceListenersRef = useRef(new Set<PresenceListener>());
+  const dmListenersRef = useRef(new Set<DmListener>());
   const connectListenersRef = useRef(new Set<ConnectListener>());
 
   useEffect(() => {
@@ -95,6 +102,10 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
           const message = JSON.parse(frame.body) as PresenceMessage;
           presenceListenersRef.current.forEach((listener) => listener(message));
         });
+        stomp.subscribe("/user/queue/dm", (frame) => {
+          const message = JSON.parse(frame.body) as DmEventMessage;
+          dmListenersRef.current.forEach((listener) => listener(message));
+        });
         // 구독한 뒤에 알린다. 화면이 이때 목록을 다시 받으면, 끊긴 동안 놓친 변화와 목록 조회~구독 사이의 변화가 모두 반영된다
         connectListenersRef.current.forEach((listener) => listener());
       },
@@ -116,6 +127,15 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const addDmListener = useCallback((listener: DmListener) => {
+    const listeners = dmListenersRef.current;
+    listeners.add(listener);
+
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+
   const addConnectListener = useCallback((listener: ConnectListener) => {
     const listeners = connectListenersRef.current;
     listeners.add(listener);
@@ -126,7 +146,9 @@ export function StompProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <StompContext.Provider value={{ addPresenceListener, addConnectListener }}>
+    <StompContext.Provider
+      value={{ addPresenceListener, addDmListener, addConnectListener }}
+    >
       {children}
     </StompContext.Provider>
   );
@@ -145,6 +167,21 @@ export function usePresenceEvents(listener: PresenceListener) {
   useEffect(
     () => addPresenceListener((message) => listenerRef.current(message)),
     [addPresenceListener],
+  );
+}
+
+// DM을 받을 때마다 listener를 부른다. 내게 온 메시지만 온다. (내가 보낸 메시지는 오지 않는다)
+export function useDmEvents(listener: DmListener) {
+  const { addDmListener } = useContext(StompContext);
+  const listenerRef = useRef(listener);
+
+  useEffect(() => {
+    listenerRef.current = listener;
+  });
+
+  useEffect(
+    () => addDmListener((message) => listenerRef.current(message)),
+    [addDmListener],
   );
 }
 
