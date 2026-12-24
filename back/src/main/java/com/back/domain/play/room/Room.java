@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
@@ -80,6 +81,8 @@ public class Room implements HostApi.Target {
     static final int PURCHASE_GAP_MS = 3000;
     /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
     static final int SHUTDOWN_GRACE_SECONDS = 3;
+    /** ping 에 이만큼 연달아 답이 없으면 끊긴 사람으로 보고 내보낸다. 느린 사람은 처음 맵을 받는 동안 답이 늦을 수 있어 넉넉히 둔다 */
+    static final int MAX_MISSED_PINGS = 3;
     /** 짝이 없는 서로게이트. 짝이 맞는 이모지는 한 글자로 읽혀 걸리지 않는다 */
     private static final Pattern LONE_SURROGATE = Pattern.compile("\\p{Cs}");
 
@@ -148,8 +151,9 @@ public class Room implements HostApi.Target {
     /**
      * @param privateRoom  수업용 비공개 방이면 true. 처음엔 아무도 없으므로, emptyGraceMs 안에 아무도 들어오지 않으면 닫힌다
      * @param emptyGraceMs 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다. 비공개 방이 아니면 쓰지 않는다
+     * @param pingIntervalMs 살아 있는지 묻는 ping 을 보내는 간격(밀리초)
      */
-    Room(String key, String title, boolean draft, boolean privateRoom, long emptyGraceMs, Place place, Object managerLock,
+    Room(String key, String title, boolean draft, boolean privateRoom, long emptyGraceMs, long pingIntervalMs, Place place, Object managerLock,
          Runnable onClosed, ObjectMapper mapper, DataStore store, HttpGateway gateway, HttpGateway.Grant grant,
          PlayVocabularyService vocabularyService, List<Product> products, Consumer<String> onPublicScriptError) {
         this.key = key;
@@ -177,6 +181,8 @@ public class Room implements HostApi.Target {
         });
         loop.execute(() -> script = new ServerScript(scriptCode, scriptModules, mapper.writeValueAsString(parts.values()), this));
         loop.scheduleAtFixedRate(this::safeTick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS);
+        // 정해진 시각마다(AtFixedRate) 돌리면, 서버가 멈췄다 깨어날 때 밀린 만큼 한꺼번에 돌아 멀쩡한 사람까지 내보낸다
+        loop.scheduleWithFixedDelay(this::safeCheckAlive, pingIntervalMs, pingIntervalMs, TimeUnit.MILLISECONDS);
         // 비공개 방은 만든 사람이 코드를 나눠 주는 동안 비어 있다. 그동안 닫지 않고, 오래 아무도 오지 않을 때만 닫는다
         if (privateRoom) loop.execute(this::closeIfEmpty);
     }
@@ -218,6 +224,17 @@ public class Room implements HostApi.Target {
     void enqueueLeave(String sessionId) {
         sessions.remove(sessionId);
         loop.execute(() -> leave(sessionId));
+    }
+
+    void enqueuePong(String sessionId) {
+        try {
+            loop.execute(() -> {
+                PlayerState p = players.get(playerBySession.get(sessionId));
+                if (p != null) p.missedPings = 0;
+            });
+        } catch (RejectedExecutionException e) {
+            // 방이 닫힌 뒤 연결이 끊기기 전에 온 답. 버린다
+        }
     }
 
     void enqueueMessage(String sessionId, String payload) {
@@ -312,9 +329,37 @@ public class Room implements HostApi.Target {
         closeIfEmpty();
     }
 
+    private void safeCheckAlive() {
+        try {
+            checkAlive();
+        } catch (RuntimeException e) {
+            log.warn("room {} 연결 확인 실패", key, e); // 예외가 나가면 다음 확인이 예약되지 않는다
+        }
+    }
+
+    /**
+     * 신호 없이 끊긴 사람(공유기가 꺼짐 등)을 내보낸다. 이런 연결은 close 이벤트가 몇 분 뒤에나 와서, 그동안 캐릭터가 방에 남고 자리도 차지한다.
+     * 위치 메시지로는 알 수 없다. 브라우저 탭을 숨기면 연결은 살아 있어도 위치를 보내지 않는다.
+     */
+    private void checkAlive() {
+        for (Map.Entry<String, String> entry : List.copyOf(playerBySession.entrySet())) {
+            PlayerState p = players.get(entry.getValue());
+            if (p == null) continue;
+            if (p.missedPings >= MAX_MISSED_PINGS) {
+                sessions.remove(entry.getKey());
+                p.outbox.close();
+                leave(entry.getKey());
+                continue;
+            }
+            p.missedPings++;
+            p.outbox.send(new PingMessage());
+        }
+    }
+
     private void onMessage(String sessionId, String payload) {
         PlayerState p = players.get(playerBySession.get(sessionId));
         if (p == null) return;
+        p.missedPings = 0;
         JsonNode m;
         try {
             m = mapper.readTree(payload);
@@ -875,6 +920,8 @@ public class Room implements HostApi.Target {
         long lastChatAt;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
+        /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
+        int missedPings;
         Set<String> touching = new HashSet<>();
         Map<String, JsonNode> stats = new LinkedHashMap<>();
         /** 가진 이 게임 상품의 코드 */
