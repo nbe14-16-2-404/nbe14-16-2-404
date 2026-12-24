@@ -236,7 +236,7 @@ export interface paths {
         };
         /**
          * 공개 게임 목록
-         * @description 최근 발행 순. 로그인 없이 볼 수 있다.
+         * @description 최근 발행 순. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원
          */
         get: operations["getItems_1"];
         put?: never;
@@ -702,7 +702,7 @@ export interface paths {
         };
         /**
          * 공개 게임 상세
-         * @description 발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다.
+         * @description 발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원
          */
         get: operations["getItem_1"];
         put?: never;
@@ -1462,14 +1462,42 @@ export interface components {
             msg: string;
             data: components["schemas"]["InventoryItemDto"][];
         };
-        PageDtoGameAppDto: {
-            content: components["schemas"]["GameAppDto"][];
+        PageDtoPublicGameAppDto: {
+            content: components["schemas"]["PublicGameAppDto"][];
             pageable: components["schemas"]["PageableDto"];
         };
-        RsDataPageDtoGameAppDto: {
+        PublicGameAppDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            publishedAt: string;
+            /** Format: int64 */
+            ownerId: number;
+            ownerName: string;
+            official: boolean;
+            title: string;
+            description: string;
+            dimension: string;
+            /** @enum {string} */
+            status: "DRAFT" | "PUBLISHED" | "HIDDEN";
+            /** Format: int32 */
+            publishedVersion: number;
+            /** Format: int32 */
+            maxPlayers: number;
+            /** Format: int32 */
+            playingCount: number;
+        };
+        RsDataPageDtoPublicGameAppDto: {
             resultCode: string;
             msg: string;
-            data: components["schemas"]["PageDtoGameAppDto"];
+            data: components["schemas"]["PageDtoPublicGameAppDto"];
+        };
+        RsDataPublicGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PublicGameAppDto"];
         };
         GameVersionDto: {
             /** Format: int32 */
@@ -1509,6 +1537,15 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameTemplateDto"][];
+        };
+        PageDtoGameAppDto: {
+            content: components["schemas"]["GameAppDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoGameAppDto"];
         };
         MyGameAppDto: {
             /** Format: int64 */
@@ -2109,7 +2146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoPublicGameAppDto"];
                 };
             };
             /** @description Bad Request */
@@ -2940,7 +2977,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPublicGameAppDto"];
                 };
             };
             /** @description Bad Request */
