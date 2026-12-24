@@ -103,7 +103,8 @@ public class GameAppService {
      */
     @Transactional
     public GameApp duplicate(Member actor, long id) {
-        GameApp original = gameAppRepository.findById(id).get();
+        // 저장이나 비공개 처리와 겹치면 반쯤 바뀐 초안이나 막 숨겨진 게임이 복사될 수 있어, 발행처럼 잠그고 읽는다
+        GameApp original = gameAppRepository.findWithLockById(id).get();
         original.checkOwner(actor);
         if (original.getStatus() == GameAppStatus.HIDDEN)
             throw new ServiceException("403-4", "운영자가 비공개로 바꾼 게임은 복제할 수 없습니다.");
