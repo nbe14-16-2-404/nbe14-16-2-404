@@ -268,6 +268,25 @@ test("tick의 색은 나와 다른 사람 가운데 그 id의 캐릭터에만 �
   assert.equal(look("서연").color, "#00ffff");
 });
 
+test("먼저 와 있던 사람의 투명도와 tick의 투명도를 반영하고, 내 캐릭터는 다 사라지지 않는다", () => {
+  const seen = (name) => {
+    const [avatar] = avatarsOf(name);
+    return avatar.visible && round([avatar.userData.body.material.opacity])[0];
+  };
+  enter({ players: [{ ...OTHER, transparency: 1 }, ME] });
+  assert.deepEqual([seen("하준"), seen("서연")], [1, false]);
+
+  receive({
+    t: "tick",
+    players: [],
+    transparencies: [
+      { id: OTHER.id, transparency: 0.2 },
+      { id: ME.id, transparency: 1 },
+    ],
+  });
+  assert.deepEqual([seen("하준"), seen("서연")], [0.3, 0.8]);
+});
+
 test("tick의 블록은 바뀐 모습으로 옮겨 가고, 움직이던 중에도 지울 수 있다", () => {
   enter();
   const moved = { ...block("a", -4), position: [-4, 2, -9], color: "#ffff00" };
