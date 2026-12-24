@@ -5,7 +5,7 @@ const SNAP = 0.5; // 이동 손잡이가 움직이는 간격 (editor.js 의 setT
 const round = (v) => Math.round(v * 100) / 100;
 
 /** 축 하나에서 블록들이 차지하는 범위 */
-function range(parts, axis) {
+export function range(parts, axis) {
   let min = Infinity;
   let max = -Infinity;
   for (const { position, size } of parts) {
