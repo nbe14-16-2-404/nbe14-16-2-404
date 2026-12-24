@@ -1084,7 +1084,9 @@ class PlaySocketTest {
         a.chat("만들기");
         assertThat(nextChangedPart(a).path("shape").asString()).isEqualTo("Ball");
         a.chat("바꾸기");
-        assertThat(nextChangedPart(a).path("shape").asString()).isEqualTo("Cylinder");
+        JsonNode changed = nextChangedPart(a);
+        assertThat(changed.path("shape").asString()).isEqualTo("Cylinder");
+        assertThat(changed.has("locked")).isFalse(); // 에디터에서만 쓰는 값은 tick 에서도 뺀다
     }
 
     /** 바뀐 블록이 담긴 상태가 올 때까지 기다린다. 상태는 계속 오므로 시간을 따로 잰다 */

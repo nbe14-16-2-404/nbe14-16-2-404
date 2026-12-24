@@ -552,7 +552,10 @@ function duplicate() {
   if (!selected.size || gizmo.dragging) return;
   const copies = structuredClone(partsToCopy());
   const distance = copyDistance(copies);
-  for (const copy of copies) copy.position[0] += distance;
+  for (const copy of copies) {
+    copy.position[0] += distance;
+    copy.locked = false; // 붙여넣기처럼 바로 자리를 잡을 수 있게 푼다
+  }
   addCopies(copies);
 }
 
