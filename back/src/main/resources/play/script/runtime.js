@@ -9,6 +9,7 @@
 // 로블록스와 비교
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
+//  - part.onClicked(fn)            ≈ ClickDetector 를 넣고 MouseClick:Connect(fn)
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
@@ -121,6 +122,7 @@
   const partData = new Map();     // id -> 서버와 같은 내용의 일반 객체 (읽기용 사본)
   const partObjs = new Map();     // id -> Part 래퍼 (회원이 받는 객체)
   const touchHandlers = new Map(); // id -> [fn]
+  const clickHandlers = new Map(); // id -> [fn]
 
   const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && isFinite(x));
   const SETTERS = {
@@ -143,11 +145,22 @@
       if (!touchHandlers.has(this.id)) touchHandlers.set(this.id, []);
       touchHandlers.get(this.id).push(fn);
     }
+    /** 플레이어가 이 블록을 마우스로 클릭하면 (player, part). 너무 멀리 있으면 클릭되지 않는다 */
+    onClicked(fn) {
+      if (typeof fn !== 'function') throw new TypeError('onClicked 에는 함수를 넘겨야 합니다');
+      data(this);
+      if (!clickHandlers.has(this.id)) {
+        clickHandlers.set(this.id, []);
+        host.setClickable(this.id);
+      }
+      clickHandlers.get(this.id).push(fn);
+    }
     destroy() {
       if (!partData.has(this.id)) return;
       partData.delete(this.id);
       partObjs.delete(this.id);
       touchHandlers.delete(this.id);
+      clickHandlers.delete(this.id);
       host.destroyPart(this.id);
     }
     toString() { return 'Part(' + (partData.get(this.id) || {}).name + ')'; }
@@ -451,9 +464,10 @@
         playerOwned.delete(e.id);
         break;
       }
-      case 'touch': {
+      case 'touch':
+      case 'click': {
         const p = playerObjs.get(e.playerId);
-        const fns = touchHandlers.get(e.partId);
+        const fns = (type === 'touch' ? touchHandlers : clickHandlers).get(e.partId);
         if (!p || !fns) break;
         const part = wrapPart(e.partId);
         for (const fn of fns.slice()) {

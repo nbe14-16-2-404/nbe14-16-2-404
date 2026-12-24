@@ -11,6 +11,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 import * as api from "./api.js";
 import { mountCodeEditor } from "./code-editor.js";
+import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
@@ -31,6 +32,7 @@ let dimension = "3d";
 let selected = null;
 let gizmoMode = "translate";
 let dirty = false;
+let backupTimer = null; // 편집을 보관할 예약
 let edits = 0; // 고친 횟수. 저장하는 동안 또 고쳤는지 알아내는 데 쓴다
 
 const round = (v) => Math.round(v * 100) / 100;
@@ -48,6 +50,7 @@ if (loaded.error) {
   throw new Error("에디터를 열 수 없음: " + loaded.error.resultCode);
 }
 const { game, place } = loaded.data;
+const backup = new DraftBackup(game.id);
 dimension = place.dimension;
 showInfo(loaded.data);
 openScripts(place, markDirty);
@@ -98,10 +101,16 @@ function loadVersion(version, data) {
         "이름, 설명, 허용 도메인, 맵, 스크립트가 모두 그때 내용으로 바뀝니다. 비밀키, 저장값, 상품은 바뀌지 않습니다.\n" +
         (dirty ? "저장하지 않은 내용은 바로 사라집니다.\n" : "") +
         "\n불러온 뒤 저장, 테스트 플레이, 발행 중 하나를 하면 지금 초안이 이 내용으로 바뀌고 되돌릴 수 없습니다. " +
-        "그 전에 새로고침하면 마지막으로 저장한 초안으로 돌아옵니다.",
+        "그 전에 새로고침하고 편집을 버리면 마지막으로 저장한 초안으로 돌아옵니다.",
     )
   )
     return;
+  replaceContent(data);
+  setStatus(`v${version} 불러옴 (저장 안 됨)`);
+}
+
+/** 편집 화면의 내용을 통째로 바꾼다. 서버의 초안은 그대로다 */
+function replaceContent(data) {
   loads++;
   showInfo(data);
   replaceScripts(data.place);
@@ -119,7 +128,6 @@ function loadVersion(version, data) {
   renderTree();
   showScriptError(data.scriptError);
   markDirty();
-  setStatus(`v${version} 불러옴 (저장 안 됨)`);
 }
 
 // ---------------------------------------------------------------- 장면 / 카메라 / 기즈모
@@ -509,9 +517,11 @@ addEventListener("keydown", (e) => {
   );
   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
     e.preventDefault();
-    save();
+    // 되살릴지 고르기 전에 저장하면 뒤에 있는 옛 초안이 저장되고, 되살린 편집이 그 저장과 부딪친다
+    if (!$("lost-draft").open) save();
     return;
   }
+  if ($("lost-draft").open) return;
   const run = historyShortcut(e);
   if (run && !isTextField(document.activeElement)) {
     e.preventDefault();
@@ -538,6 +548,70 @@ function markDirty() {
   dirty = true;
   edits++;
   setStatus("저장 안 됨");
+  // 고칠 때마다 쓰면 끄는 동안 느려진다. 1초에 한 번만 보관한다
+  backupTimer ??= setTimeout(backUp, 1000);
+}
+
+/** 지금 화면에 있는 편집 내용. 저장할 때 보내는 모양 */
+function readContent() {
+  return {
+    title: $("title").value,
+    description: $("description").value,
+    place: {
+      dimension,
+      parts: [...view.parts.values()],
+      ...getScripts(),
+    },
+    allowedHosts: $("hosts")
+      .value.split("\n")
+      .map((h) => h.trim())
+      .filter(Boolean),
+  };
+}
+
+// ---------------------------------------------------------------- 저장하지 못한 편집 보관 / 되살리기
+function backUp() {
+  clearTimeout(backupTimer);
+  backupTimer = null;
+  if (dirty && !backup.write(readContent(), saver.savedAt))
+    setStatus(
+      "저장 안 됨: 이 브라우저에 보관하지 못했습니다. 저장해 주세요",
+      "error",
+    );
+}
+addEventListener("pagehide", backUp); // 마지막 1초 안에 고친 것까지
+
+/** 앞서 저장하지 못하고 닫힌 편집이 있으면 되살릴지 묻는다 */
+async function askLostDraft() {
+  const lost = await backup.findLost();
+  if (!lost || dirty) return; // 묻기 전에 벌써 고치기 시작했으면 다음에 열 때 묻는다
+  const dialog = $("lost-draft");
+  $("lost-draft-time").textContent = new Date(lost.at).toLocaleString("ko-KR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+  $("lost-draft-older").hidden = !lost.olderCount;
+  $("lost-draft-older-count").textContent = lost.olderCount;
+  $("lost-draft-conflict").hidden = lost.baseSavedAt === saver.savedAt;
+  // Esc 로 닫으면 되살릴지 버릴지 알 수 없다. 둘 중 하나를 고르게 한다
+  dialog.oncancel = (e) => e.preventDefault();
+  dialog.onclose = () => dialog.showModal();
+  const close = () => {
+    dialog.onclose = null;
+    dialog.close();
+  };
+  $("lost-draft-restore").onclick = () => {
+    close();
+    backup.restore(lost, saver, (content) =>
+      replaceContent({ ...content, game: content }),
+    );
+    setStatus("되살림 (저장 안 됨)");
+  };
+  $("lost-draft-discard").onclick = () => {
+    close();
+    backup.discard(lost);
+  };
+  dialog.showModal();
 }
 
 function setStatus(text, cls = "") {
@@ -572,19 +646,7 @@ async function saveNow() {
   }
   const savedEdits = edits;
   const savedLoads = loads;
-  const body = {
-    title: $("title").value,
-    description: $("description").value,
-    place: {
-      dimension,
-      parts: [...view.parts.values()],
-      ...getScripts(),
-    },
-    allowedHosts: $("hosts")
-      .value.split("\n")
-      .map((h) => h.trim())
-      .filter(Boolean),
-  };
+  const body = readContent();
   setStatus("저장 중...");
   const r = await saver.send(body);
   if (r.cancelled) {
@@ -601,9 +663,11 @@ async function saveNow() {
   if (edits !== savedEdits) {
     // 저장하는 동안 또 고쳤다. 그 부분은 아직 저장되지 않았다
     setStatus("저장 안 됨");
+    backUp(); // 방금 저장한 초안을 고치는 중인 것으로 다시 보관한다
     return r.data;
   }
   dirty = false;
+  backup.clear();
   setStatus(
     scriptError ? "저장됨 (스크립트 오류 있음)" : "저장됨",
     scriptError ? "error" : "ok",
@@ -629,15 +693,20 @@ $("publish").onclick = async () => {
 };
 
 async function saveAndPublish() {
-  const draft = await save();
-  if (!draft) return;
-  if (draft.scriptError) {
-    alert(
-      "스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + draft.scriptError,
+  const r = await saver.saveAndPublish();
+  if (!r) return; // 저장하지 못했다. 이유는 saveNow 가 알렸다
+  if (r.scriptError) {
+    alert("스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + r.scriptError);
+    return;
+  }
+  if (r.error?.resultCode === "409-11") {
+    // 다시 누르면 저장부터 하므로, 덮어쓸지는 거기서 묻는다
+    setStatus(
+      "발행 안 됨: 그사이 이 게임이 또 저장됐습니다(다른 탭이나 컴퓨터 등). 새 탭에서 열어 확인하거나 다시 발행해 주세요",
+      "error",
     );
     return;
   }
-  const r = await api.publish();
   if (r.error) {
     setStatus("발행 실패: " + r.error.msg, "error");
     return;
@@ -649,3 +718,5 @@ async function saveAndPublish() {
   );
   showPublished(r.data.publishedVersion);
 }
+
+askLostDraft();

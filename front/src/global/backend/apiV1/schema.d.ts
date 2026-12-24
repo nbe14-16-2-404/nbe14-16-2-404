@@ -236,7 +236,7 @@ export interface paths {
         };
         /**
          * 공개 게임 목록
-         * @description 최근 발행 순. 로그인 없이 볼 수 있다.
+         * @description 최근 발행 순. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원
          */
         get: operations["getItems_1"];
         put?: never;
@@ -262,7 +262,7 @@ export interface paths {
         put?: never;
         /**
          * 발행
-         * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4
+         * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4, baseSavedAt이 지금 초안의 savedAt과 다르면(다른 곳에서 먼저 저장했으면) 409-11. 본문은 보내지 않아도 된다
          */
         post: operations["publish"];
         delete?: never;
@@ -365,6 +365,30 @@ export interface paths {
          * @description 요청을 받은 사람이 아니면 403-2, 이미 친구면 409-3
          */
         post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dm/{memberId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * DM 기록
+         * @description 상대와 주고받은 메시지를 최근 것부터 30개. 응답의 nextCursor를 cursor로 넘기면 더 오래된 메시지를 받고, nextCursor가 null이면 끝이다. 자기 자신이면 400-1, 없는 회원이면 404-1
+         */
+        get: operations["getMessages"];
+        put?: never;
+        /**
+         * DM 보내기
+         * @description 친구에게만 보낼 수 있다. 받는 사람이 접속해 있으면 STOMP /user/queue/dm 으로 같은 모양의 메시지를 바로 받는다. 자기 자신이거나 내용이 잘못되면 400-1, 친구가 아니면 403-7, 없는 회원이면 404-1
+         */
+        post: operations["send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -632,6 +656,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 인벤토리
+         * @description 내가 산 상품을 최근에 산 순으로. 게임 상품은 gameAppId·gameTitle에 어느 게임 것인지 나오고, 플랫폼 상품은 platform이 true이고 둘 다 null이다
+         */
+        get: operations["getInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/games/{id}": {
         parameters: {
             query?: never;
@@ -658,7 +702,7 @@ export interface paths {
         };
         /**
          * 공개 게임 상세
-         * @description 발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다.
+         * @description 발행 전이거나 비공개인 게임은 404-1. 로그인 없이 볼 수 있다. playingCount는 지금 공개 방에서 플레이 중인 인원
          */
         get: operations["getItem_1"];
         put?: never;
@@ -1198,6 +1242,13 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameTurnCreateResBody"];
         };
+        GamePublishReqBody: {
+            /**
+             * Format: date-time
+             * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
+             */
+            baseSavedAt: string | null;
+        };
         GameCreateReqBody: {
             title: string;
             description?: string;
@@ -1232,6 +1283,25 @@ export interface components {
         FriendRequestReqBody: {
             /** Format: int64 */
             memberId: number;
+        };
+        DmSendReqBody: {
+            content: string;
+        };
+        DmMessageDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            senderId: number;
+            /** Format: int64 */
+            receiverId: number;
+            content: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        RsDataDmMessageDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DmMessageDto"];
         };
         CoinGrantReqBody: {
             amount: number;
@@ -1370,14 +1440,64 @@ export interface components {
             msg: string;
             data: components["schemas"]["PageDtoGameDto"];
         };
-        PageDtoGameAppDto: {
-            content: components["schemas"]["GameAppDto"][];
-            pageable: components["schemas"]["PageableDto"];
+        InventoryItemDto: {
+            /** Format: int64 */
+            purchaseId: number;
+            /** Format: int64 */
+            productId: number;
+            code: string;
+            name: string;
+            /** Format: int64 */
+            price: number;
+            /** Format: date-time */
+            purchasedAt: string;
+            platform: boolean;
+            /** Format: int64 */
+            gameAppId: number;
+            gameTitle: string;
+            gamePublished: boolean;
         };
-        RsDataPageDtoGameAppDto: {
+        RsDataListInventoryItemDto: {
             resultCode: string;
             msg: string;
-            data: components["schemas"]["PageDtoGameAppDto"];
+            data: components["schemas"]["InventoryItemDto"][];
+        };
+        PageDtoPublicGameAppDto: {
+            content: components["schemas"]["PublicGameAppDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        PublicGameAppDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            publishedAt: string;
+            /** Format: int64 */
+            ownerId: number;
+            ownerName: string;
+            official: boolean;
+            title: string;
+            description: string;
+            dimension: string;
+            /** @enum {string} */
+            status: "DRAFT" | "PUBLISHED" | "HIDDEN";
+            /** Format: int32 */
+            publishedVersion: number;
+            /** Format: int32 */
+            maxPlayers: number;
+            /** Format: int32 */
+            playingCount: number;
+        };
+        RsDataPageDtoPublicGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoPublicGameAppDto"];
+        };
+        RsDataPublicGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PublicGameAppDto"];
         };
         GameVersionDto: {
             /** Format: int32 */
@@ -1417,6 +1537,15 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameTemplateDto"][];
+        };
+        PageDtoGameAppDto: {
+            content: components["schemas"]["GameAppDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoGameAppDto"];
         };
         MyGameAppDto: {
             /** Format: int64 */
@@ -1514,6 +1643,16 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoFriendRequestDto"];
+        };
+        DmMessagePageDto: {
+            messages: components["schemas"]["DmMessageDto"][];
+            /** Format: int64 */
+            nextCursor: number | null;
+        };
+        RsDataDmMessagePageDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DmMessagePageDto"];
         };
     };
     responses: never;
@@ -2007,7 +2146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoPublicGameAppDto"];
                 };
             };
             /** @description Bad Request */
@@ -2063,7 +2202,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GamePublishReqBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -2233,6 +2376,74 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getMessages: {
+        parameters: {
+            query?: {
+                cursor?: number;
+            };
+            header?: never;
+            path: {
+                memberId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataDmMessagePageDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmSendReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataDmMessageDto"];
                 };
             };
             /** @description Bad Request */
@@ -2689,6 +2900,35 @@ export interface operations {
             };
         };
     };
+    getInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListInventoryItemDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     getItem: {
         parameters: {
             query?: never;
@@ -2737,7 +2977,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPublicGameAppDto"];
                 };
             };
             /** @description Bad Request */

@@ -24,6 +24,9 @@ public final class HostApi {
 
         void destroyPart(String id);
 
+        /** 스크립트가 이 블록의 클릭을 받기 시작했다. 클릭하면 "click" 이벤트({playerId, partId})를 보낸다 */
+        void setClickable(String id);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
@@ -100,6 +103,11 @@ public final class HostApi {
     @HostAccess.Export
     public void destroyPart(String id) {
         target.destroyPart(id);
+    }
+
+    @HostAccess.Export
+    public void setClickable(String id) {
+        target.setClickable(id);
     }
 
     @HostAccess.Export

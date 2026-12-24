@@ -49,11 +49,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -1021,6 +1024,110 @@ class PlaySocketTest {
         client.send(Map.of("t", "pos", "n", n, "p", pos, "r", 0));
     }
 
+    @Test
+    @DisplayName("블록 클릭: 스크립트가 클릭을 받는 블록만 화면에 알리고, 받지 않는 블록·먼 블록은 무시한다")
+    void clickPart() throws Exception {
+        long id = publishScript("""
+                const add = (name, x) => {
+                  const part = workspace.create({ name, position: [x, 2, 0], size: [2, 2, 2] });
+                  part.onClicked((player, clicked) => player.message(clicked.name + ' ' + part.id));
+                };
+                add('가까움', 5);
+                add('멂', 200);
+                workspace.create({ name: '안 받음', position: [8, 2, 0], size: [2, 2, 2] });
+                players.onChat(() => add('나중', 10));
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        Map<String, String> ids = new HashMap<>();
+        for (JsonNode part : init.path("parts")) ids.put(part.path("name").asString(), part.path("id").asString());
+        String near = ids.get("가까움"), far = ids.get("멂");
+        assertThat(init.path("clickable")).extracting(JsonNode::asString).containsExactly(near, far);
+
+        a.send(Map.of("t", "click", "id", ids.get("안 받음")));
+        a.send(Map.of("t", "click", "id", far));
+        a.send(Map.of("t", "click", "id", "없는 블록"));
+        a.send(Map.of("t", "click", "id", near));
+        assertThat(a.nextText()).isEqualTo("가까움 " + near);
+
+        // 플레이하는 중에 새로 받게 된 블록은 tick 으로 알린다
+        a.send(Map.of("t", "chat", "text", "추가"));
+        // 첫 틱보다 먼저 들어왔으면 init 으로 받은 블록이 틱에 한 번 더 온다. 새 블록과 같은 틱에 올 수도 있다
+        String later = null;
+        while (later == null) {
+            for (JsonNode part : a.next("tick").path("clickable")) {
+                if (!List.of(near, far).contains(part.asString())) later = part.asString();
+            }
+        }
+        Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
+        a.send(Map.of("t", "click", "id", later));
+        assertThat(a.nextText()).isEqualTo("나중 " + later);
+
+        // 다시 연결한 화면은 목록을 처음부터 새로 받는다. 플레이하는 중에 늘어난 블록도 들어 있어야 한다
+        assertThat(join(id, "하준").next("init").path("clickable")).extracting(JsonNode::asString).containsExactly(near, far, later);
+    }
+
+    @Test
+    @DisplayName("블록 클릭: 거리는 32에 여유 3까지만 받고, 지운 블록은 무시하고 다시 들어온 화면에도 알리지 않는다")
+    void clickDistanceAndDestroyedPart() throws Exception {
+        long id = publishScript("""
+                let near;
+                players.onJoin((player) => {
+                  if (near) return;
+                  const [x, y, z] = player.position;
+                  const add = (name, distance) => {
+                    const part = workspace.create({ name, position: [x + distance + 1, y, z], size: [2, 2, 2] });
+                    part.onClicked((p, clicked) => p.message(clicked.name));
+                    return part;
+                  };
+                  near = add('안쪽', 34.9);
+                  add('바깥쪽', 35.1);
+                });
+                players.onChat((player) => { near.destroy(); player.message('지움'); });
+                """);
+        Client a = join(id, "하준");
+        JsonNode tick;
+        do tick = a.next("tick"); while (!tick.has("clickable"));
+        String near = tick.path("clickable").get(0).asString(), far = tick.path("clickable").get(1).asString();
+
+        a.send(Map.of("t", "click", "id", far)); // 받아들였으면 '바깥쪽'이 먼저 온다
+        a.send(Map.of("t", "click", "id", near));
+        assertThat(a.nextText()).isEqualTo("안쪽");
+
+        a.send(Map.of("t", "chat", "text", "지우기"));
+        assertThat(a.nextText()).isEqualTo("지움");
+        Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
+        a.send(Map.of("t", "click", "id", near));
+        assertThat(join(id, "하준").next("init").path("clickable")).extracting(JsonNode::asString).containsExactly(far);
+    }
+
+    @Test
+    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭은 여러 명이 눌러도 이어서 실행하지 않는다")
+    void clickWhileScriptIsSlow() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                const button = workspace.create({ name: '버튼', position: [5, 2, 0], size: [2, 2, 2] });
+                button.onClicked(() => {
+                  count++;
+                  const end = Date.now() + 200;
+                  while (Date.now() < end) long.indexOf('b');
+                });
+                players.onChat((player) => player.message('클릭 ' + count));
+                """);
+        Client a = join(id, "하준");
+        String button = a.next("init").path("clickable").get(0).asString();
+
+        Client b = join(id, "서연");
+        b.next("init");
+
+        for (int i = 0; i < 5; i++) for (Client client : List.of(a, b)) client.send(Map.of("t", "click", "id", button));
+        // 자기 클릭을 모두 처리한 뒤에 실행된다
+        for (Client client : List.of(a, b)) client.send(Map.of("t", "chat", "text", "몇 번?"));
+
+        for (Client client : List.of(a, b)) assertThat(client.nextText()).isEqualTo("클릭 1");
+    }
+
     long publishScript(String script) {
         Place place = Place.template("3d");
         place.script = script;
@@ -1601,6 +1708,33 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("공개 목록·상세의 플레이 인원은 공개 방(옛 버전 포함)의 회원만 겹치지 않게 세고, 테스트 플레이 방과 비공개 방은 세지 않는다. 나가면 줄어든다")
+    void playingCount() throws Exception {
+        privateRoomGrace(3000);
+        long emptyGameId = createGame(true);
+        Member member2 = memberService.findByUsername("user2").get();
+        Member member3 = memberService.findByUsername("user3").get();
+        join(gameId, false, member2, "민재").next("init");
+        gameAppService.publish(owner, gameId);
+        Client newVersion = join(gameId, false, member3, "서연");
+        newVersion.next("init");
+        join(gameId, false, member2, "민재").next("init"); // 다른 탭으로 새 버전 방에도 들어왔다
+        join(gameId, true, owner, "주인").next("init");
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
+        connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true)).next("init");
+        assertThat(roomManager.roomCount()).isEqualTo(4);
+
+        Map<Long, Integer> counts = new HashMap<>();
+        for (JsonNode game : getData("/api/v1/game-apps").path("content"))
+            counts.put(game.path("id").asLong(), game.path("playingCount").asInt(-1));
+        assertThat(counts).containsEntry(gameId, 2).containsEntry(emptyGameId, 0);
+        assertThat(getData("/api/v1/game-apps/" + gameId).path("playingCount").asInt(-1)).isEqualTo(2);
+
+        newVersion.session.close();
+        waitUntil(() -> roomManager.countPlaying(List.of(gameId)).get(gameId) == 1);
+    }
+
+    @Test
     @DisplayName("같은 회원이 비공개 방 만들기를 동시에 두 번 눌러도 방은 하나만 열리고, 남는 저장소는 돌려준다")
     void t54() throws Exception {
         privateRoomGrace(3000);
@@ -1712,6 +1846,14 @@ class PlaySocketTest {
     /** 로그인한 회원이 받은 것처럼 입장권을 발급하고, 그 입장권으로 접속한다. 권한 확인은 발급 API 테스트에서 본다 */
     Client join(long gameId, boolean draft, Member member, String nickname) throws Exception {
         return connect("/ws/play?ticket=" + playTicketService.issue(member.getId(), nickname, gameId, draft));
+    }
+
+    /** 로그인하지 않고 API를 불러 응답의 data를 받는다 */
+    JsonNode getData(String path) throws Exception {
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build();
+            return mapper.readTree(http.send(request, HttpResponse.BodyHandlers.ofString()).body()).path("data");
+        }
     }
 
     long createGame(boolean publish) {

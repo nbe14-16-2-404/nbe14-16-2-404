@@ -180,6 +180,22 @@ export class SceneView {
     for (const id of [...this.meshes.keys()]) this.removePart(id);
   }
 
+  /**
+   * 화면의 그 자리에 보이는 블록의 id. 없으면 null. 자리는 마우스 이벤트의 clientX, clientY 로 준다. 고르는 규칙은 pickPart 에 있다.
+   */
+  partAt(clientX, clientY, isTarget) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(
+      new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      ),
+      this.camera,
+    );
+    return pickPart(ray, [...this.meshes.values()], isTarget);
+  }
+
   render() {
     this.renderer.render(this.scene, this.camera);
   }
@@ -213,6 +229,18 @@ export class SceneView {
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
+}
+
+/**
+ * 광선이 가장 먼저 닿는 블록의 id. 없으면 null.
+ * 앞의 블록이 가리면 뒤의 블록은 나오지 않는다. 안 보이는 블록은 가리지 않는 것으로 보고, isTarget 이 true 면 고를 수 있다.
+ */
+export function pickPart(ray, meshes, isTarget) {
+  const [hit] = ray.intersectObjects(
+    meshes.filter((mesh) => mesh.visible || isTarget(mesh.userData.partId)),
+    false,
+  );
+  return hit ? hit.object.userData.partId : null;
 }
 
 /** 캐릭터 모양: 몸통 상자 + 머리 위 이름표 */

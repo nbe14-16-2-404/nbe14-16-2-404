@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import {
-  type GameAppPage,
+  type PublicGameAppPage,
   formatPublishedAt,
   gameAppUrlFromList,
   getPublicGames,
@@ -17,7 +17,7 @@ const PAGE_SIZE = 10;
 // 공개 게임 목록. 회원들이 만들어 발행한 게임을 둘러본다. 로그인 없이 볼 수 있다.
 export default function Page() {
   const [page, setPage] = useState(1);
-  const [games, setGames] = useState<GameAppPage | null>(null);
+  const [games, setGames] = useState<PublicGameAppPage | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   // "다시 시도"를 누를 때마다 올려서 같은 쪽을 다시 불러온다.
   const [retryCount, setRetryCount] = useState(0);
@@ -93,6 +93,12 @@ export default function Page() {
                 )}
                 <p className="text-xs text-gray-500">
                   {game.ownerName} · {formatPublishedAt(game)}
+                  {game.playingCount > 0 && (
+                    <span className="font-bold text-green-700">
+                      {" "}
+                      · {game.playingCount}명 플레이 중
+                    </span>
+                  )}
                 </p>
               </Link>
             </li>
