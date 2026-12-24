@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
+import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.ScriptModule;
 import com.back.standard.util.DueumRule;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -575,6 +577,38 @@ class ServerScriptTest {
             assertThat(r.calls).anyMatch(c -> c.startsWith("broadcast 🎉 철수"));
         }
         assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 점프맵_샘플_골인할_때마다_다른_방의_새_기록도_전광판에_쓴다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("lava-jump", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            r.store.put("best", "{\"name\":\"영희\",\"seconds\":-1}"); // 다른 방에서 저장했다. 철수는 깰 수 없다
+            touch(s, "u1", "goal");
+        }
+        assertThat(r.calls).contains("setPart record text \"서버 최고 기록\\n영희 -1초\"")
+                .noneMatch(c -> c.startsWith("broadcast 🏆"));
+    }
+
+    @Test
+    void 점프맵_샘플_전광판을_지웠거나_기록을_저장하지_못해도_다시_시작한다() {
+        JsonMapper json = JsonMapper.builder().build();
+        GameSample sample = new GameSampleService(json).load("lava-jump");
+        List<Part> withoutSign = sample.place().parts.stream().filter(p -> !p.name.equals("RecordSign")).toList();
+        for (String storeError : Arrays.asList(null, "저장이 밀렸습니다")) {
+            Recorder r = new Recorder() {
+                @Override
+                public String storeSet(String key, String v) { return storeError == null ? super.storeSet(key, v) : storeError; }
+            };
+            try (ServerScript s = new ServerScript(sample.place().script, sample.place().modules, json.writeValueAsString(withoutSign), r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+                touch(s, "u1", "goal");
+                assertThat(r.calls).filteredOn(c -> c.startsWith("log error")).hasSize(storeError == null ? 0 : 1);
+                r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
+            }
+            assertThat(r.calls).contains("respawn u1");
+        }
     }
 
     @Test

@@ -58,6 +58,13 @@ goal.onTouched((player) => {
   if (run.finished) return; // 골 위에서 뛰어도 한 번만 센다
   run.finished = true;
 
+  // 다시 시작하는 예약부터 한다. 아래에서 오류가 나도 이 사람이 골에 갇히지 않는다.
+  after(RESTART_SECONDS, () => {
+    if (!player.online) return; // 기다리는 동안 나갔다
+    startRun(player);
+    player.respawn();
+  });
+
   const seconds = toSeconds(Date.now() - run.startedAt);
   broadcast('🎉 ' + player.name + ' 님 골인! ' + seconds + '초');
   player.message(RESTART_SECONDS + '초 뒤에 처음부터 다시 시작해요');
@@ -71,19 +78,13 @@ goal.onTouched((player) => {
   if (!best || seconds < best.seconds) {
     datastore.set('best', { name: player.name, seconds });
     broadcast('🏆 서버 최고 기록이에요!');
-    showRecord();
   }
-
-  after(RESTART_SECONDS, () => {
-    if (!player.online) return; // 기다리는 동안 나갔다
-    startRun(player);
-    player.respawn();
-  });
+  showRecord(); // 다른 방에서 세운 기록도 보이게, 신기록이 아니어도 다시 쓴다
 });
 
-// 5) 시작 지점의 전광판에 서버 최고 기록을 쓴다
+// 5) 시작 지점의 전광판에 서버 최고 기록을 쓴다. 전광판을 지운 맵에서는 건너뛴다
 function showRecord() {
   const best = datastore.get('best');
-  if (best) recordSign.text = '서버 최고 기록\n' + best.name + ' ' + best.seconds + '초';
+  if (best && recordSign) recordSign.text = '서버 최고 기록\n' + best.name + ' ' + best.seconds + '초';
 }
 showRecord();
