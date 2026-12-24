@@ -484,14 +484,15 @@ $("script").addEventListener("keydown", (e) => {
 
 /**
  * 글자를 치는 칸인지. 여기서는 브라우저나 코드 편집기의 글자 되돌리기를 그대로 둔다.
- * 숫자 칸은 뺀다. 화살표 키로 바꾼 값은 브라우저가 되돌려 주지 않아서 맵 되돌리기를 쓴다
+ * 숫자 칸은 뺀다. 화살표 키로 바꾼 값은 브라우저가 되돌려 주지 않아서 맵 되돌리기를 쓴다.
+ * 상품 가격은 맵과 상관없는 숫자 칸이라 넣는다. 빼면 가격을 되돌리려다 맵이 되돌아간다
  */
 function isTextField(el) {
   return (
     el.tagName === "TEXTAREA" ||
     (el.tagName === "INPUT" &&
       !["checkbox", "color", "number"].includes(el.type)) ||
-    !!el.closest(".script-body")
+    !!el.closest(".script-body, .product-form input")
   );
 }
 
