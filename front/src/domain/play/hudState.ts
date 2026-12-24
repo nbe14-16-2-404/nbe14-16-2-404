@@ -1,5 +1,10 @@
 // 게임 위에 글자로 보여 주는 것(제목, 순위표, 화면 글자, 채팅, 알림, 스크립트 콘솔)의 상태.
-import type { PurchaseOffer, ServerMessage, StatRow } from "./messages";
+import type {
+  PurchaseOffer,
+  Question,
+  ServerMessage,
+  StatRow,
+} from "./messages";
 
 const MAX_CHAT_LINES = 8;
 const MAX_LOG_LINES = 200;
@@ -20,6 +25,8 @@ export type HudState = {
   rows: StatRow[];
   /** 스크립트가 player.screenText로 정한 글자. 없으면 빈 문자열 */
   screenText: string;
+  /** 답을 기다리는 질문(player.ask). 없으면 null */
+  question: Question | null;
   chat: { key: number; name: string; text: string }[];
   toasts: { key: number; text: string }[];
   logs: { key: number; level: string; text: string }[];
@@ -50,6 +57,7 @@ export const initialHud: HudState = {
   myId: "",
   rows: [],
   screenText: "",
+  question: null,
   chat: [],
   toasts: [],
   logs: [],
@@ -117,6 +125,8 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
     case "screenText":
       // 빈칸만 있으면 빈 상자가 보이므로 없는 것으로 본다
       return { ...state, screenText: action.text.trim() ? action.text : "" };
+    case "question":
+      return { ...state, question: action.question };
     case "msg":
       return {
         ...state,

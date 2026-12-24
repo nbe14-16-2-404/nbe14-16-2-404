@@ -1018,6 +1018,44 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("질문: 물은 사람에게만 보이고, 보낸 질문의 선택지만 한 번 받고, 시간이 지나면 닫는다")
+    void ask() throws Exception {
+        long id = publishScript("""
+                players.onChat(async (player, text) => {
+                  if (text === '빨리') { player.message('답 ' + await player.ask('빨리!', ['O'], 0.3)); return; }
+                  player.ask('바뀔 질문', ['X']);
+                  const pick = await player.ask('가'.repeat(101), ['쉬움', '나'.repeat(31)]);
+                  player.message('답 ' + pick.length);
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        a.next("init");
+        b.next("init");
+
+        a.send(Map.of("t", "answer", "id", 1, "choice", 0)); // 묻지 않았는데 보낸 답
+        a.chat("시작");
+        JsonNode question = a.next("question").path("question");
+        assertThat(question.path("text").asString()).isEqualTo("가".repeat(100));
+        assertThat(question.path("choices")).extracting(JsonNode::asString).containsExactly("쉬움", "나".repeat(30));
+
+        int askId = question.path("id").asInt();
+        a.send(Map.of("t", "answer", "id", askId - 1, "choice", 0));
+        a.send(Map.of("t", "answer", "id", askId, "choice", 2));
+        a.send(Map.of("t", "answer", "id", askId, "choice", -1));
+        b.send(Map.of("t", "answer", "id", askId, "choice", 0));
+        a.send(Map.of("t", "answer", "id", askId, "choice", 1));
+        a.send(Map.of("t", "answer", "id", askId, "choice", 0));
+        assertThat(a.nextText()).isEqualTo("답 31"); // 스크립트에는 자르지 않은 선택지를 준다
+
+        a.chat("빨리");
+        assertThat(a.next("question").path("question").path("text").asString()).isEqualTo("빨리!");
+        assertThat(a.nextText()).isEqualTo("답 null"); // 스크립트의 메시지는 바로, 질문을 닫는 것은 틱 끝에 보낸다
+        assertThat(a.next("question").path("question").isNull()).isTrue();
+        assertThat(b.messages).noneMatch(m -> m.path("t").asString().equals("question"));
+    }
+
+    @Test
     @DisplayName("화면 글자: 그 플레이어에게만 마지막 값을 한 번 보내고, 값이 그대로면 보내지 않으며, 긴 글자는 자른다")
     void screenText() throws Exception {
         long id = publishScript("""

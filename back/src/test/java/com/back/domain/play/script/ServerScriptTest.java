@@ -45,6 +45,8 @@ class ServerScriptTest {
         public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }
         public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
         public String setScreenText(String id, String text) { calls.add("screenText " + id + " " + text); return text; }
+        public void ask(String id, int askId, String question, String choices) { calls.add("ask " + id + " " + askId + " " + question + " " + choices); }
+        public void closeQuestion(String id) { calls.add("closeQuestion " + id); }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
@@ -100,6 +102,55 @@ class ServerScriptTest {
                 "respawn u1",
                 "setPart a color \"#00ff00\"");
         assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void ask는_누른_선택지를_돌려주고_바뀌거나_나가거나_시간이_지나면_null이다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin(async (player) => {
+                  const show = (name) => (answer) => print(name, answer === null ? 'null' : typeof answer + ' ' + answer);
+                  player.ask('첫째', ['가']).then(show('첫째'));
+                  await player.ask('몇 개?', [1, 2]).then(show('둘째'));
+                  await player.ask('빨리', ['O', 'X'], 5).then(show('셋째'));
+                  await player.ask('넷째', ['O']).then(show('넷째'));
+                  player.ask('또', ['O']); // 나간 뒤에는 오류로 알린다
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("answer", "{\"playerId\":\"u1\",\"id\":1,\"choice\":0}"); // 이미 바뀐 질문의 답
+            s.dispatch("answer", "{\"playerId\":\"u1\",\"id\":2,\"choice\":1}");
+            s.dispatch("timer", "{\"id\":" + r.timerIds().getFirst() + "}");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+        }
+        assertThat(r.calls).containsExactly(
+                "ask u1 1 첫째 [\"가\"]",
+                "ask u1 2 몇 개? [\"1\",\"2\"]",
+                "log info 첫째 null",
+                "log info 둘째 number 2",
+                "timer 1 5000 false",
+                "ask u1 3 빨리 [\"O\",\"X\"]",
+                "closeQuestion u1",
+                "log info 셋째 null",
+                "ask u1 4 넷째 [\"O\"]",
+                "log info 넷째 null",
+                r.calls.getLast());
+        assertThat(r.calls.getLast()).startsWith("log error").contains("이미 나간 플레이어");
+    }
+
+    @Test
+    void ask에_잘못된_값을_넘기면_질문을_띄우지_않고_오류가_난다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  const wrong = [[' ', ['O']], [undefined, ['O']], ['?', []], ['?', 'O'], ['?', ['']], ['?', ['O', null]],
+                    ['?', [1, 2, 3, 4, 5, 6, 7]], ['?', ['O'], 0], ['?', ['O'], 601], ['?', ['O'], '5']];
+                  for (const args of wrong) try { player.ask(...args); print('통과'); } catch (e) { print(e.name); }
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+        }
+        assertThat(r.calls).hasSize(10).containsOnly("log info TypeError");
     }
 
     @Test

@@ -69,6 +69,12 @@ interface Player {
   jumpPower: number;
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
+  /** 화면에 질문과 버튼(1~6개)을 띄우고 누른 선택지를 돌려준다. 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10) */
+  ask<T extends string | number>(
+    question: string | number,
+    choices: readonly T[],
+    seconds?: number,
+  ): Promise<T | null>;
   /** 이 플레이어 화면에만 메시지를 보여 준다 */
   message(text: any): void;
   /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */

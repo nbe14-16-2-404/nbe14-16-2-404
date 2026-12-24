@@ -51,6 +51,9 @@ export type PurchaseOffer = {
   price: number;
 };
 
+/** 스크립트가 player.ask로 띄운 질문 */
+export type Question = { id: number; text: string; choices: string[] };
+
 export type ServerMessage =
   | InitMessage
   | {
@@ -70,6 +73,8 @@ export type ServerMessage =
   | { t: "movement"; walkSpeed: number; jumpPower: number }
   /** 화면 위쪽에 계속 떠 있는 글자. 빈 문자열이면 지운다 */
   | { t: "screenText"; text: string }
+  /** 화면에 띄울 질문. null이면 닫는다 */
+  | { t: "question"; question: Question | null }
   | { t: "msg"; text: string }
   /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
   | ({ t: "purchase" } & PurchaseOffer)
@@ -85,4 +90,6 @@ export type ClientMessage =
   | { t: "click"; id: string }
   /** 스크립트가 받는 키를 눌렀다 */
   | { t: "key"; key: string }
+  /** 질문의 버튼을 눌렀다. choice는 0부터 센 순서 */
+  | { t: "answer"; id: number; choice: number }
   | { t: "purchaseClosed" };

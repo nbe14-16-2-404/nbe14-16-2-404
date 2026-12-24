@@ -72,6 +72,10 @@ public class Room implements HostApi.Target {
     static final double TOUCH_MARGIN = 0.15;
     static final int MAX_PARTS = 3000;
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
+    static final int MAX_QUESTION_CHARS = 100;
+    static final int MAX_CHOICE_CHARS = 30;
+    /** runtime.js 의 MAX_ASK_CHOICES 와 같아야 한다 */
+    static final int MAX_CHOICES = 6;
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_SCREEN_TEXT_CHARS = 100;
     static final int MAX_SCREEN_TEXT_LINES = 5;
@@ -410,6 +414,7 @@ public class Room implements HostApi.Target {
             case "chat" -> onChat(p, m.path("text").asString(""));
             case "click" -> onClick(p, m.path("id").asString(""));
             case "key" -> onKey(p, m.path("key").asString(""));
+            case "answer" -> onAnswer(p, m.path("id").asInt(0), m.path("choice").asInt(-1));
             case "purchaseClosed" -> onPurchaseClosed(p);
             default -> {
             }
@@ -507,6 +512,26 @@ public class Room implements HostApi.Target {
         inputRest.add(start, end);
     }
 
+    /** 플레이어가 질문의 버튼을 눌렀다. 클릭과 달리 한 번만 오므로 버리지 않고, 다음 틱에 스크립트를 부른다 */
+    private void onAnswer(PlayerState p, int askId, int choice) {
+        if (p.question == null || p.question.id != askId || choice < 0 || choice >= p.question.choiceCount) return;
+        if (p.answer == null) p.answer = choice;
+    }
+
+    /** 받아 둔 답을 스크립트에 알린다. 클릭·키처럼 스크립트가 돈 시간만큼 쉬고, 쉬는 동안의 답은 다음 틱으로 미룬다 */
+    private void deliverAnswers() {
+        for (PlayerState p : players.values()) {
+            if (p.answer == null) continue;
+            long start = now();
+            if (inputRest.isResting(start)) return;
+            ObjectNode e = mapper.createObjectNode().put("playerId", p.id).put("id", p.question.id).put("choice", p.answer);
+            p.question = null;
+            p.answer = null;
+            dispatch("answer", e);
+            inputRest.add(start, now());
+        }
+    }
+
     /** 점에서 블록 표면까지의 거리. 블록 안이면 0 */
     private static double distance(double[] pos, Part part) {
         double sum = 0;
@@ -534,6 +559,7 @@ public class Room implements HostApi.Target {
     private void tick() {
         if (players.isEmpty()) return;
         advanceMoves(); // 타이머와 닿음 판정이 이번 틱의 자리를 보게 먼저 옮긴다
+        deliverAnswers(); // 제한 시간이 끝나는 틱에 누른 답도 받게 타이머보다 먼저
         runDueTimers();
 
         for (PlayerState p : new ArrayList<>(players.values())) {
@@ -584,6 +610,10 @@ public class Room implements HostApi.Target {
             if (p.newMovement != null) {
                 send(p, p.newMovement);
                 p.newMovement = null;
+            }
+            if (p.newQuestion != null) {
+                send(p, p.newQuestion);
+                p.newQuestion = null;
             }
             if (!p.screenText.equals(p.sentScreenText)) {
                 send(p, mapper.createObjectNode().put("t", "screenText").put("text", p.screenText));
@@ -808,6 +838,32 @@ public class Room implements HostApi.Target {
         if (p == null) return;
         p.respawnPosition = positionJson == null ? null : vec(mapper.readTree(positionJson), null);
         if (p.respawnPosition != null && "2d".equals(dimension)) p.respawnPosition[2] = 0;
+    }
+
+    /** 한 번에 여러 번 물어도 메시지는 하나만 가게, 다음 틱에 마지막 질문만 보낸다 */
+    @Override
+    public void ask(String playerId, int askId, String question, String choicesJson) {
+        PlayerState p = players.get(playerId);
+        if (p == null) return;
+        ObjectNode shown = mapper.createObjectNode().put("id", askId).put("text", clip(question, MAX_QUESTION_CHARS));
+        ArrayNode choices = shown.putArray("choices");
+        for (JsonNode choice : mapper.readTree(choicesJson)) {
+            if (choices.size() < MAX_CHOICES) choices.add(clip(choice.asString(""), MAX_CHOICE_CHARS));
+        }
+        p.question = new Question(askId, choices.size());
+        p.answer = null;
+        p.newQuestion = mapper.createObjectNode().put("t", "question");
+        p.newQuestion.set("question", shown);
+    }
+
+    @Override
+    public void closeQuestion(String playerId) {
+        PlayerState p = players.get(playerId);
+        if (p == null || p.question == null) return;
+        p.question = null;
+        p.answer = null;
+        p.newQuestion = mapper.createObjectNode().put("t", "question");
+        p.newQuestion.putNull("question");
     }
 
     /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
@@ -1138,6 +1194,9 @@ public class Room implements HostApi.Target {
         loop.shutdown();
     }
 
+    /** 답을 기다리는 질문 */
+    private record Question(int id, int choiceCount) {}
+
     /** 타고 있는 발판과, 발판의 중심에서 본 캐릭터의 자리 */
     private record Riding(String partId, double[] offset) {}
 
@@ -1195,6 +1254,12 @@ public class Room implements HostApi.Target {
         long ridingUntil;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
+        /** 답을 기다리는 질문. 없으면 null */
+        Question question;
+        /** 질문에 고른 답. 아직 스크립트에 알리지 않은 것만 있다. 없으면 null */
+        Integer answer;
+        /** 아직 화면에 보내지 않은 질문 메시지. 없으면 null */
+        ObjectNode newQuestion;
         /** 화면 위쪽에 떠 있는 글자와, 그중 마지막으로 화면에 보낸 값 */
         String screenText = "";
         String sentScreenText = "";

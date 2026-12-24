@@ -65,6 +65,7 @@ export type PlaySession = {
   sendChat: (text: string) => void;
   /** 구매 확인 창을 닫았다고 알린다. 알리지 않으면 서버가 창을 다시 띄워 주지 않는다 */
   sendPurchaseClosed: () => void;
+  sendAnswer: (questionId: number, choice: number) => void;
   stop: () => void;
 };
 
@@ -435,6 +436,7 @@ export function startPlaySession(
   return {
     sendChat: (text) => send({ t: "chat", text }),
     sendPurchaseClosed: () => send({ t: "purchaseClosed" }),
+    sendAnswer: (id, choice) => send({ t: "answer", id, choice }),
     stop,
   };
 }
