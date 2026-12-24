@@ -117,6 +117,9 @@ class ApiV1GameAppControllerTest {
         for (String title : List.of("Zq점프 100%", "zQ점프 1000", "다른 게임"))
             gameAppService.publish(user1, gameAppService.create(user1, title, "Zq점프", Place.template("3d")).getId());
         gameAppService.create(user1, "Zq점프 발행 전", "", Place.template("3d"));
+        long hiddenId = gameAppService.create(user1, "Zq점프 비공개", "", Place.template("3d")).getId();
+        gameAppService.publish(user1, hiddenId);
+        gameAppService.hide(hiddenId);
 
         mvc.perform(get(URL).param("kw", " zq점프 "))
                 .andExpect(status().isOk())
@@ -128,6 +131,7 @@ class ApiV1GameAppControllerTest {
         mvc.perform(get(URL).param("kw", "점프 100%"))
                 .andExpect(jsonPath("$.data.content[*].title", contains("Zq점프 100%")));
         mvc.perform(get(URL).param("kw", "zq_프")).andExpect(jsonPath("$.data.content").isEmpty());
+        mvc.perform(get(URL).param("kw", "zq\0점프")).andExpect(jsonPath("$.data.pageable.totalElements").value(2));
         // 공백뿐이면 전체 목록
         mvc.perform(get(URL).param("kw", "  ")).andExpect(jsonPath("$.data.content[*].title", hasItem("다른 게임")));
         mvc.perform(get(URL).param("kw", "가".repeat(41)))
