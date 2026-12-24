@@ -1126,7 +1126,7 @@ class PlaySocketTest {
         wall.id = "wall";
         wall.position = new double[]{5, 1, 5};
         place.parts.add(wall);
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place, null);
 
         Client after = join(gameId, true, owner, "하준");
         JsonNode init = after.next("init");
@@ -1243,7 +1243,7 @@ class PlaySocketTest {
     void publicScriptErrors() throws Exception {
         Place place = Place.template("3d");
         place.script = "print('시작');\nplayers.onChat((p, text) => { nope(); });";
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place);
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), place, null);
         gameAppService.publish(owner, gameId);
 
         Client draft = join(gameId, true, owner, "하준");
@@ -1494,7 +1494,7 @@ class PlaySocketTest {
         privateRoomGrace(1500);
         RoomManager.PrivateRoom oldRoom = roomManager.createPrivateRoom(gameId, owner.getId());
 
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"), null);
         gameAppService.publish(owner, gameId);
         RoomManager.PrivateRoom newRoom = roomManager.createPrivateRoom(gameId, owner.getId());
 
@@ -1514,11 +1514,40 @@ class PlaySocketTest {
         Client a = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "선생님", gameId, false, room.roomId(), true));
         a.next("init");
 
-        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"));
+        gameAppService.saveDraft(owner, gameId, "방 테스트", "", List.of(), Place.template("3d"), null);
         gameAppService.publish(owner, gameId);
 
         assertThat(roomManager.createPrivateRoom(gameId, owner.getId())).isEqualTo(room);
         assertThat(roomManager.roomCount(gameId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("신호 없이 끊긴 사람은 방에서 내보내고 onLeave 도 실행한다. 아무것도 보내지 않아도 연결이 살아 있는 사람은 남는다")
+    void t57() throws Exception {
+        long before = roomManager.pingIntervalMs;
+        roomManager.pingIntervalMs = 400; // 더 줄이면 CI 가 잠깐 느려질 때 살아 있는 사람까지 내보낸다
+        restoreAfterTest.add(() -> roomManager.pingIntervalMs = before);
+        long id = publishScript("players.onLeave((p) => datastore.set('나감:' + p.name, 1));");
+        Client idle = join(id, "가만히"); // 탭을 숨긴 사람처럼 위치를 보내지 않는다. ping 의 답은 라이브러리가 보낸다
+        idle.next("init");
+        String url = "ws://localhost:" + port + "/ws/play?ticket=" + playTicketService.issue(owner.getId(), "끊긴사람", id, false);
+        WebSocket dead = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(URI.create(url), new WebSocket.Listener() {
+            @Override
+            public void onOpen(WebSocket webSocket) {
+                // request 를 부르지 않으면 아무것도 읽지 않아서 ping 에도 답하지 않는다
+            }
+        }).get(5, TimeUnit.SECONDS);
+        try {
+            String deadId = idle.next("join").path("player").path("id").asString();
+
+            assertThat(idle.next("leave").path("id").asString()).isEqualTo(deadId);
+            waitUntil(() -> savedKeys(id).contains("나감:끊긴사람"));
+            // 먼저 들어온 사람은 ping 을 더 많이 받았다. 답을 세지 않으면 이때 함께 나가 있다
+            assertThat(idle.closeStatus).isNotDone();
+            assertThat(roomManager.seatsByRoom(id)).containsExactly(1);
+        } finally {
+            dead.abort();
+        }
     }
 
     /** 비공개 방이 빈 채로 버티는 시간을 바꾼다. 테스트가 끝나면 원래대로 돌린다 */

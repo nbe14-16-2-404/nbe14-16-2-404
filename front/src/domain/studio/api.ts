@@ -3,6 +3,8 @@
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
+import { toLocationParams } from "../../../public/studio/error-location.js";
+
 type Schemas = components["schemas"];
 
 // 생성된 타입은 모든 필드를 필수로 만들어서, 발행 전에는 publishedAt이 null이라는 것을 모른다. 그래서 여기서 고친다.
@@ -78,5 +80,14 @@ export function deleteGame(id: number) {
 }
 
 // 에디터는 Next.js 화면이 아니라 정적 파일이다. <Link>·router가 아니라 일반 이동(<a>, location)으로 연다.
-export const editorUrl = (gameId: number) =>
-  `/studio/editor.html?game=${gameId}`;
+// at을 주면 그 파일의 그 줄을 연다. 에디터가 error-location.js의 readLocationParams로 읽는다.
+export const editorUrl = (
+  gameId: number,
+  at?: { name: string; line: number | null },
+) => {
+  const params = new URLSearchParams({
+    game: String(gameId),
+    ...(at && toLocationParams(at)),
+  });
+  return `/studio/editor.html?${params}`;
+};
