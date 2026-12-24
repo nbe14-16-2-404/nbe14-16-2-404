@@ -7,7 +7,7 @@ import { toLocationParams } from "../../../public/studio/error-location.js";
 
 type Schemas = components["schemas"];
 
-// 생성된 타입은 모든 필드를 필수로 만들어서, 발행 전에는 publishedAt이 null이라는 것을 모른다. 그래서 여기서 고친다.
+// 생성된 타입은 모든 필드를 필수로 만들어서, 발행 전이거나 공개를 내렸으면 publishedAt이 null이라는 것을 모른다. 그래서 여기서 고친다.
 export type GameAppDto = Omit<Schemas["GameAppDto"], "publishedAt"> & {
   publishedAt: string | null;
 };
@@ -83,6 +83,24 @@ export function createGame(title: string, startFrom: StartFrom) {
 export function duplicateGame(id: number) {
   return call<GameAppDto>(() =>
     client.POST("/api/v1/game-apps/{id}/duplicate", {
+      params: { path: { id } },
+    }),
+  );
+}
+
+// POST /api/v1/game-apps/{id}/unpublish. 열린 방도 바로 닫힌다. 운영자가 비공개로 바꾼 게임은 403-4.
+export function unpublishGame(id: number) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps/{id}/unpublish", {
+      params: { path: { id } },
+    }),
+  );
+}
+
+// POST /api/v1/game-apps/{id}/republish. 마지막 공개 버전이 그대로 돌아온다. 운영자가 비공개로 바꾼 게임은 403-4.
+export function republishGame(id: number) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps/{id}/republish", {
       params: { path: { id } },
     }),
   );

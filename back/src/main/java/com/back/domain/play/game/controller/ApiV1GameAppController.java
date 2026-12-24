@@ -195,6 +195,22 @@ public class ApiV1GameAppController {
         return new RsData<>("200-1", "버전 %d을(를) 발행했습니다.".formatted(gameApp.getPublishedVersion()), new GameAppDto(gameApp));
     }
 
+    @PostMapping("/{id}/unpublish")
+    @Transactional
+    @Operation(summary = "공개 내리기", description = "목록·상세에서 빠지고 열려 있는 방도 닫힌다. 상품도 팔지 않는다. 기록·저장값·버전은 남는다. "
+            + "이미 내렸으면 그대로 200. 발행한 적이 없으면 400-1, 주인이 아니면 403-3, 비공개 처리된 게임 403-4")
+    public RsData<GameAppDto> unpublish(@PathVariable long id) {
+        return new RsData<>("200-1", "게임의 공개를 내렸습니다.", new GameAppDto(gameAppService.unpublish(rq.getActor(), id)));
+    }
+
+    @PostMapping("/{id}/republish")
+    @Transactional
+    @Operation(summary = "다시 공개", description = "마지막으로 발행한 버전이 그대로 다시 공개된다. "
+            + "이미 공개 중이면 그대로 200. 발행한 적이 없으면 400-1, 주인이 아니면 403-3, 비공개 처리된 게임 403-4")
+    public RsData<GameAppDto> republish(@PathVariable long id) {
+        return new RsData<>("200-1", "게임을 다시 공개했습니다.", new GameAppDto(gameAppService.republish(rq.getActor(), id)));
+    }
+
     @DeleteMapping("/{id}")
     @Operation(summary = "발행 전 게임 삭제", description = "초안·비밀키·저장값을 함께 지운다. 되돌릴 수 없다. "
             + "주인이 아니면 403-3, 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8")

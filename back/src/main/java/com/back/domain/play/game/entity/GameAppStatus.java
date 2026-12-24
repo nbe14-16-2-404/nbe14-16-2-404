@@ -1,7 +1,7 @@
 package com.back.domain.play.game.entity;
 
 public enum GameAppStatus {
-    /** 아직 한 번도 발행하지 않음. 주인만 볼 수 있다 */
+    /** 아직 발행하지 않았거나, 제작자가 공개를 내림({@link GameApp#isUnpublished}). 주인만 볼 수 있다 */
     DRAFT,
     /** 공개 목록에 보인다 */
     PUBLISHED,

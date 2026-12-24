@@ -251,6 +251,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{id}/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 공개 내리기
+         * @description 목록·상세에서 빠지고 열려 있는 방도 닫힌다. 상품도 팔지 않는다. 기록·저장값·버전은 남는다. 이미 내렸으면 그대로 200. 발행한 적이 없으면 400-1, 주인이 아니면 403-3, 비공개 처리된 게임 403-4
+         */
+        post: operations["unpublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/game-apps/{id}/republish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 다시 공개
+         * @description 마지막으로 발행한 버전이 그대로 다시 공개된다. 이미 공개 중이면 그대로 200. 발행한 적이 없으면 400-1, 주인이 아니면 403-3, 비공개 처리된 게임 403-4
+         */
+        post: operations["republish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/{id}/publish": {
         parameters: {
             query?: never;
@@ -470,7 +510,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 비공개 해제
-         * @description 마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다.
+         * @description 마지막으로 발행한 버전이 다시 공개된다. 제작자가 공개를 내려 둔 게임이면 공개되지 않고 내린 상태로 돌아간다.
          */
         post: operations["unhide"];
         delete?: never;
@@ -2288,6 +2328,68 @@ export interface operations {
                 "application/json": components["schemas"]["GameCreateReqBody"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    unpublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    republish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

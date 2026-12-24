@@ -685,6 +685,23 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("제작자가 공개를 내려도 열린 방이 닫히고 나갈 때 저장한 값이 남는다. 미리 받은 입장권으로도 못 들어오고, 다시 공개하면 들어온다")
+    void unpublishClosesRooms() throws Exception {
+        long id = publishScript("players.onLeave((p) => datastore.set('나감:' + p.name, 1));");
+        Client a = join(id, "하준");
+        a.next("init");
+
+        gameAppService.unpublish(owner, id);
+
+        assertThat(a.closed()).isEqualTo(RoomManager.GAME_HIDDEN);
+        waitUntil(() -> savedKeys(id).equals(Set.of("나감:하준")));
+        assertThat(join(id, "하준").closed()).isEqualTo(PlaySocketHandler.GAME_NOT_FOUND);
+
+        gameAppService.republish(owner, id);
+        join(id, "하준").next("init");
+    }
+
+    @Test
     @DisplayName("스크립트가 방을 붙잡고 있어도 비공개로 바꾸면 바로 모두 나가고 방이 정리된다")
     void t19() throws Exception {
         long id = publishScript("players.onChat(() => { /^(a+)+\\1b$/.test('a'.repeat(40)); });");

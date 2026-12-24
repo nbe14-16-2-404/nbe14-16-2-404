@@ -205,6 +205,25 @@ public class GameAppService {
         return gameApp;
     }
 
+    /** 제작자가 공개를 내린다. 커밋되면 열린 방도 닫힌다(RoomManager). 기록·저장값·버전은 그대로 둔다. */
+    @Transactional
+    public GameApp unpublish(Member actor, long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.checkOwner(actor);
+        gameApp.unpublish();
+        eventPublisher.publishEvent(new GameHiddenEvent(id));
+        return gameApp;
+    }
+
+    /** 제작자가 내린 게임을 마지막 공개 버전 그대로 다시 공개한다. */
+    @Transactional
+    public GameApp republish(Member actor, long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.checkOwner(actor);
+        gameApp.republish(findVersion(id, gameApp.getPublishedVersion()).getSavedAt());
+        return gameApp;
+    }
+
     /** 게임이 지워지지 않았는지 확인한다. 지우는 중이면 끝날 때까지 기다린다. 없으면 NoSuchElementException */
     @Transactional
     public void checkExists(long id) {
