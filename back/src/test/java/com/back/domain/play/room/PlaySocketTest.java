@@ -1018,6 +1018,86 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("질문: 물은 사람에게만 보이고, 보낸 질문의 선택지만 한 번 받고, 시간이 지나면 닫는다")
+    void ask() throws Exception {
+        long id = publishScript("""
+                players.onChat(async (player, text) => {
+                  if (text === '빨리') { player.message('답 ' + await player.ask('빨리!', ['O'], 0.3)); return; }
+                  player.ask('바뀔 질문', ['X']);
+                  const pick = await player.ask('가'.repeat(101), ['쉬움', '나'.repeat(31)]);
+                  player.message('답 ' + pick.length);
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        a.next("init");
+        b.next("init");
+
+        a.send(Map.of("t", "answer", "id", 1, "choice", 0)); // 묻지 않았는데 보낸 답
+        a.chat("시작");
+        JsonNode question = a.next("question").path("question");
+        assertThat(question.path("text").asString()).isEqualTo("가".repeat(100));
+        assertThat(question.path("choices")).extracting(JsonNode::asString).containsExactly("쉬움", "나".repeat(30));
+
+        int askId = question.path("id").asInt();
+        a.send(Map.of("t", "answer", "id", askId - 1, "choice", 0));
+        a.send(Map.of("t", "answer", "id", askId, "choice", 2));
+        a.send(Map.of("t", "answer", "id", askId, "choice", -1));
+        b.send(Map.of("t", "answer", "id", askId, "choice", 0));
+        a.send(Map.of("t", "answer", "id", askId, "choice", 1));
+        a.send(Map.of("t", "answer", "id", askId, "choice", 0));
+        assertThat(a.nextText()).isEqualTo("답 31"); // 스크립트에는 자르지 않은 선택지를 준다
+
+        a.chat("빨리");
+        assertThat(a.next("question").path("question").path("text").asString()).isEqualTo("빨리!");
+        assertThat(a.nextText()).isEqualTo("답 null"); // 스크립트의 메시지는 바로, 질문을 닫는 것은 틱 끝에 보낸다
+        assertThat(a.next("question").path("question").isNull()).isTrue();
+        assertThat(b.messages).noneMatch(m -> m.path("t").asString().equals("question"));
+    }
+    @Test
+    @DisplayName("질문: 누른 답을 알리기 전에 새 질문으로 바뀌어도, 앞의 ask 는 그 답을 받는다")
+    void askAnsweredThenReplaced() throws Exception {
+        long id = publishScript("""
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                players.onKey('K', (player) => {
+                  player.ask('첫째', ['O']).then((pick) => player.message('첫째 ' + pick));
+                  const end = Date.now() + 600;
+                  while (Date.now() < end) long.indexOf('b');
+                });
+                players.onChat((player) => { player.ask('둘째', ['X']).then((pick) => player.message('둘째 ' + pick)); });
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        a.send(Map.of("t", "key", "key", "K"));
+        a.send(Map.of("t", "answer", "id", a.next("question").path("question").path("id").asInt(), "choice", 0));
+        a.chat("새 질문"); // 방이 아직 쉬고 있어 앞의 답은 스크립트에 알리지 않았다
+        assertThat(a.nextText()).isEqualTo("첫째 O");
+        a.send(Map.of("t", "answer", "id", a.next("question").path("question").path("id").asInt(), "choice", 0));
+        assertThat(a.nextText()).isEqualTo("둘째 X");
+    }
+
+    @Test
+    @DisplayName("질문: 느린 스크립트 때문에 방이 쉬는 동안 시간이 끝나도, 그 전에 누른 답을 준다")
+    void askAnsweredWhileResting() throws Exception {
+        long id = publishScript("""
+                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
+                players.onKey('K', async (player) => {
+                  const pick = player.ask('빨리!', ['O'], 0.9);
+                  const end = Date.now() + 600;
+                  while (Date.now() < end) long.indexOf('b');
+                  player.message('답 ' + await pick);
+                });
+                """);
+        Client a = join(id, "하준");
+        a.next("init");
+        a.send(Map.of("t", "key", "key", "K"));
+        int askId = a.next("question").path("question").path("id").asInt();
+        a.send(Map.of("t", "answer", "id", askId, "choice", 0));
+        assertThat(a.nextText()).isEqualTo("답 O");
+    }
+
+
+    @Test
     @DisplayName("화면 글자: 그 플레이어에게만 마지막 값을 한 번 보내고, 값이 그대로면 보내지 않으며, 긴 글자는 자른다")
     void screenText() throws Exception {
         long id = publishScript("""

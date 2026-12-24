@@ -2,6 +2,7 @@
 import type {
   KeyLabel,
   PurchaseOffer,
+  Question,
   ServerMessage,
   StatRow,
 } from "./messages";
@@ -25,6 +26,8 @@ export type HudState = {
   rows: StatRow[];
   /** 스크립트가 player.screenText로 정한 글자. 없으면 빈 문자열 */
   screenText: string;
+  /** 답을 기다리는 질문(player.ask). 없으면 null */
+  question: Question | null;
   /** 스크립트가 설명을 적은 키 (players.onKey, players.setKeyLabel) */
   keyLabels: KeyLabel[];
   chat: { key: number; name: string; text: string }[];
@@ -45,6 +48,8 @@ export type HudAction =
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
   | { t: "closePurchase" }
+  /** 질문에 답했다. 그사이 새 질문이 왔으면 새 질문은 남긴다 */
+  | { t: "closeQuestion"; id: number }
   | ServerMessage;
 
 export const initialHud: HudState = {
@@ -57,6 +62,7 @@ export const initialHud: HudState = {
   myId: "",
   rows: [],
   screenText: "",
+  question: null,
   keyLabels: [],
   chat: [],
   toasts: [],
@@ -112,6 +118,10 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       };
     case "closePurchase":
       return { ...state, purchase: null };
+    case "closeQuestion":
+      return state.question?.id === action.id
+        ? { ...state, question: null }
+        : state;
     case "init":
       return {
         ...state,
@@ -130,6 +140,8 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
     case "screenText":
       // 빈칸만 있으면 빈 상자가 보이므로 없는 것으로 본다
       return { ...state, screenText: action.text.trim() ? action.text : "" };
+    case "question":
+      return { ...state, question: action.question };
     case "msg":
       return {
         ...state,

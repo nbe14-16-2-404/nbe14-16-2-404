@@ -17,6 +17,20 @@ test("화면 글자가 빈칸이나 줄바꿈뿐이면 빈 상자가 뜨지 않�
   assert.equal(show(" 1라운드\n"), " 1라운드\n"); // 보여 줄 글자의 빈칸은 그대로 둔다
 });
 
+test("질문은 새 질문으로 바뀌고, null이 오거나 다시 연결하면 사라진다", () => {
+  const ask = (state, question) =>
+    hudReducer(state, { t: "question", question });
+  const first = ask(initialHud, { id: 1, text: "?", choices: ["O"] });
+  const second = ask(first, { id: 2, text: "!", choices: ["X"] });
+
+  assert.equal(second.question.id, 2);
+  assert.equal(ask(second, null).question, null);
+  const close = (id) => hudReducer(second, { t: "closeQuestion", id });
+  assert.equal(close(2).question, null);
+  assert.equal(close(1).question.id, 2); // 앞 질문에 답하는 사이 온 새 질문은 남는다
+  assert.equal(hudReducer(second, { t: "reconnect" }).question, null);
+});
+
 test("키 설명은 바뀐 tick에서 통째로 바꾸고, 다시 연결하면 새 방의 것만 보인다", () => {
   const open = [{ key: "E", label: "문 열기" }];
   const close = [{ key: "E", label: "문 닫기" }];

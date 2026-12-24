@@ -18,6 +18,7 @@
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
+//  - await player.ask('문제', ['O', 'X']) ≈ PlayerGui 안 TextButton 들과 RemoteFunction:InvokeClient (답은 서버가 보낸 선택지 중 하나만 받는다)
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - players.onKey('E', fn)        ≈ UserInputService.InputBegan (로블록스는 LocalScript 에서 받아 RemoteEvent 로 보내지만, 여기서는 서버 스크립트가 바로 받는다)
 //  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
@@ -280,6 +281,34 @@
     host.setMovement(id, move.walkSpeed, move.jumpPower);
   };
   const playerTexts = new Map(); // id -> 화면 위쪽에 떠 있는 글자
+  const asks = new Map(); // 플레이어 id -> 답을 기다리는 질문 { id, choices, resolve, cancelTimer }
+  let nextAsk = 1;
+  const MAX_ASK_CHOICES = 6; // Room.MAX_CHOICES 와 같아야 한다
+  const MAX_ASK_SECONDS = 600;
+  const REPLACED_ASK_SECONDS = 1;
+  let replacedAsks = null; // 새 질문으로 바뀌어 null 을 받을 질문의 resolve 들. 줄 때를 기다리는 타이머가 없으면 null
+  /**
+   * 새 질문으로 바뀐 질문에 줄 null 을 예약한다. 바로 주지 않고 잠시 뒤에 준다.
+   * 바로 주면 되묻는 스크립트 둘이 서로를 끝없이 끊어 방이 멈추고, 너무 빨리 주면 질문이 계속 바뀌어 누를 수 없다
+   */
+  const scheduleReplacedAsks = () => {
+    if (replacedAsks) return;
+    schedule(REPLACED_ASK_SECONDS, () => {
+      const resolves = replacedAsks;
+      replacedAsks = null;
+      for (const resolve of resolves) resolve(null);
+    }, false);
+    replacedAsks = [];
+  };
+  const isLabel = (v) => (typeof v === 'string' && v.trim() !== '') || (typeof v === 'number' && isFinite(v));
+  /** 기다리던 답을 정하고 질문을 끝낸다 */
+  const endAsk = (playerId, answer) => {
+    const ask = asks.get(playerId);
+    if (!ask) return;
+    asks.delete(playerId);
+    if (ask.cancelTimer) ask.cancelTimer();
+    ask.resolve(answer);
+  };
   const keyHandlers = new Map(); // 키(대문자나 숫자) -> [fn]
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
@@ -317,6 +346,34 @@
       if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('screenText 는 문자열이나 숫자여야 합니다');
       if (!playerTexts.has(this.id)) return; // 이미 나간 플레이어
       playerTexts.set(this.id, host.setScreenText(this.id, String(text)));
+    }
+    /**
+     * 이 플레이어 화면에 질문과 버튼을 띄우고, 누른 선택지를 돌려준다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10)
+     * 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다.
+     */
+    ask(question, choices, seconds) {
+      if (!isLabel(question)) throw new TypeError('ask 의 질문은 빈칸이 아닌 문자열이나 숫자여야 합니다');
+      if (!Array.isArray(choices) || !choices.length || choices.length > MAX_ASK_CHOICES || !choices.every(isLabel))
+        throw new TypeError("ask 의 선택지는 1~" + MAX_ASK_CHOICES + "개의 문자열이나 숫자 배열이어야 합니다. 예: ['O', 'X']");
+      if (seconds !== undefined && (typeof seconds !== 'number' || !(seconds > 0 && seconds <= MAX_ASK_SECONDS)))
+        throw new TypeError('ask 의 시간(초)은 0보다 크고 ' + MAX_ASK_SECONDS + ' 이하인 숫자여야 합니다');
+      // null 로 답하면 while (true) 로 되묻는 스크립트가 끝없이 돈다
+      if (!playerObjs.has(this.id)) throw new Error('이미 나간 플레이어에게는 물을 수 없습니다: ' + this.name);
+      // 타이머가 꽉 차면 schedule 이 오류를 낸다. 그때 떠 있던 질문이 그대로 남도록 예약부터 한다
+      const replaced = asks.get(this.id);
+      if (replaced) scheduleReplacedAsks();
+      const cancelTimer = seconds && schedule(seconds, () => {
+        const answer = host.closeQuestion(this.id);
+        endAsk(this.id, answer < 0 ? null : asks.get(this.id).choices[answer]);
+      }, false);
+      const id = nextAsk++;
+      const replacedAnswer = host.ask(this.id, id, String(question), toJson(choices.map(String)));
+      if (replaced) {
+        if (replaced.cancelTimer) replaced.cancelTimer();
+        if (replacedAnswer < 0) replacedAsks.push(replaced.resolve);
+        else replaced.resolve(replaced.choices[replacedAnswer]); // 바뀌기 직전에 누른 답
+      }
+      return new Promise((resolve) => asks.set(this.id, { id, choices: choices.slice(), resolve, cancelTimer }));
     }
     /** 이 플레이어 화면에만 메시지 */
     message(text) { host.message(this.id, String(text)); }
@@ -582,6 +639,7 @@
         playerTexts.delete(e.id);
         playerOwned.delete(e.id);
         respawnPositions.delete(e.id);
+        endAsk(e.id, null);
         break;
       }
       case 'touch':
@@ -614,6 +672,11 @@
         const fns = keyHandlers.get(e.key);
         if (!p || !fns) break;
         for (const fn of fns.slice()) safeCall(fn, p);
+        break;
+      }
+      case 'answer': {
+        const ask = asks.get(e.playerId);
+        if (ask && ask.id === e.id) endAsk(e.playerId, ask.choices[e.choice]);
         break;
       }
       case 'fetch': {

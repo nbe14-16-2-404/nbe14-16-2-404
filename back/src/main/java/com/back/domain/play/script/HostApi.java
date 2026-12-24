@@ -52,6 +52,12 @@ public final class HostApi {
         /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. @return 길이와 줄 수를 넘는 부분을 자른 값 */
         String setScreenText(String playerId, String text);
 
+        /** 화면에 질문과 버튼을 띄운다. 앞의 질문은 바뀐다. 누르면 "answer" 이벤트({playerId, id, choice})를 보낸다. choice 는 0부터 센 순서다. @return 앞의 질문에 이미 눌렀지만 아직 알리지 않은 답. 없으면 -1 */
+        int ask(String playerId, int askId, String question, String choicesJson);
+
+        /** 시간이 끝나 질문을 닫는다. @return 이미 눌렀지만 아직 "answer" 로 알리지 않은 답. 없으면 -1 */
+        int closeQuestion(String playerId);
+
         void message(String playerId, String text);
 
         void broadcast(String text);
@@ -174,6 +180,16 @@ public final class HostApi {
     @HostAccess.Export
     public String setScreenText(String playerId, String text) {
         return target.setScreenText(playerId, text);
+    }
+
+    @HostAccess.Export
+    public int ask(String playerId, int askId, String question, String choicesJson) {
+        return target.ask(playerId, askId, question, choicesJson);
+    }
+
+    @HostAccess.Export
+    public int closeQuestion(String playerId) {
+        return target.closeQuestion(playerId);
     }
 
     @HostAccess.Export
