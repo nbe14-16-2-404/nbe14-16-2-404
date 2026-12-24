@@ -3,7 +3,7 @@ package com.back.domain.play.room;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.util.ArrayDeque;
@@ -23,7 +23,7 @@ final class Outbox {
     static final int MAX_PENDING_BYTES = 512 * 1024;
 
     private final WebSocketSession session;
-    private final Queue<TextMessage> queue = new ArrayDeque<>();
+    private final Queue<WebSocketMessage<?>> queue = new ArrayDeque<>();
     /** queue 에 있는 메시지의 바이트 수. 한도보다 큰 메시지는 빼고 센다 */
     private int pendingBytes;
     /**
@@ -39,7 +39,7 @@ final class Outbox {
     }
 
     /** 기다리지 않고 바로 돌아온다. */
-    void send(TextMessage message) {
+    void send(WebSocketMessage<?> message) {
         synchronized (this) {
             if (closed) return;
             if (!sending) {
@@ -61,8 +61,17 @@ final class Outbox {
         Thread.startVirtualThread(this::disconnect);
     }
 
-    private void drain(TextMessage first) {
-        TextMessage message = first;
+    /** 남은 메시지를 버리고 연결을 끊는다. 상대가 응답하지 않으면 끊는 데도 오래 걸려서 기다리지 않는다. */
+    void close() {
+        synchronized (this) {
+            if (closed) return;
+            discard();
+        }
+        Thread.startVirtualThread(this::disconnect);
+    }
+
+    private void drain(WebSocketMessage<?> first) {
+        WebSocketMessage<?> message = first;
         while (message != null) {
             try {
                 session.sendMessage(message);

@@ -4,12 +4,15 @@ import com.back.domain.member.member.entity.Member;
 import com.back.domain.play.game.dto.GameAppDto;
 import com.back.domain.play.game.dto.GameDraftDto;
 import com.back.domain.play.game.dto.GameTemplateDto;
+import com.back.domain.play.game.dto.MyGameAppDto;
 import com.back.domain.play.game.dto.GameVersionDto;
 import com.back.domain.play.game.entity.GameApp;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.playcount.PlayCount;
+import com.back.domain.play.playcount.PlayCountService;
 import com.back.global.exception.ServiceException;
 import com.back.global.rq.Rq;
 import com.back.global.rsData.RsData;
@@ -21,12 +24,14 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 // v1 끝말잇기 대전이 /api/v1/games를 쓰고 있어, 회원이 만든 게임은 /api/v1/game-apps로 나눴다.
 @RestController
@@ -39,6 +44,7 @@ public class ApiV1GameAppController {
     private final GameAppService gameAppService;
     private final GameAppDeleteService gameAppDeleteService;
     private final GameSampleService gameSampleService;
+    private final PlayCountService playCountService;
     private final Rq rq;
 
 
@@ -58,15 +64,18 @@ public class ApiV1GameAppController {
 
     @GetMapping("/mine")
     @Transactional(readOnly = true)
-    @Operation(summary = "내가 만든 게임 목록", description = "발행 전 게임도 포함. 최근에 만든 순")
-    public RsData<PageDto<GameAppDto>> getMyItems(
+    @Operation(summary = "내가 만든 게임 목록", description = "발행 전 게임도 포함. 최근에 만든 순. plays와 players는 주인을 뺀 플레이 횟수와 회원 수")
+    public RsData<PageDto<MyGameAppDto>> getMyItems(
             @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
     ) {
+        Page<GameApp> games = gameAppService.findMyPage(rq.getActor(), page, pageSize);
+        Map<Long, PlayCount> counts = playCountService.count(games.map(GameApp::getId).getContent());
+
         return new RsData<>(
                 "200-1",
                 "내가 만든 게임 목록입니다.",
-                new PageDto<>(gameAppService.findMyPage(rq.getActor(), page, pageSize).map(GameAppDto::new))
+                new PageDto<>(games.map(game -> new MyGameAppDto(game, counts.get(game.getId()))))
         );
     }
 

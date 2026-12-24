@@ -12,11 +12,13 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import * as api from "./api.js";
 import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
+import { DraftSaver } from "./draft-saver.js";
 import { SceneView } from "./engine.js";
 import { MapHistory } from "./history.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
   getScripts,
+  openFromAddress,
   openScripts,
   renderScriptError,
   replaceScripts,
@@ -74,6 +76,7 @@ if (game.publishedVersion > 0) showPublished(game.publishedVersion);
   view.render();
   requestAnimationFrame(loop);
 })();
+openFromAddress();
 
 /** 맵과 스크립트가 아닌 것: 이름, 설명, 허용 도메인 */
 function showInfo({ game, allowedHosts }) {
@@ -570,7 +573,7 @@ function readContent() {
 function backUp() {
   clearTimeout(backupTimer);
   backupTimer = null;
-  if (dirty) backup.write(readContent(), savedAt);
+  if (dirty) backup.write(readContent(), saver.savedAt);
 }
 addEventListener("pagehide", backUp); // 마지막 1초 안에 고친 것까지
 
@@ -583,7 +586,7 @@ async function askLostDraft() {
     dateStyle: "short",
     timeStyle: "short",
   });
-  $("lost-draft-conflict").hidden = lost.baseSavedAt === savedAt;
+  $("lost-draft-conflict").hidden = lost.baseSavedAt === saver.savedAt;
   // Esc 로 닫으면 되살릴지 버릴지 알 수 없다. 둘 중 하나를 고르게 한다
   dialog.oncancel = (e) => e.preventDefault();
   dialog.onclose = () => dialog.showModal();
@@ -595,7 +598,7 @@ async function askLostDraft() {
     close();
     replaceContent({ ...lost.content, game: lost.content });
     // 그때 고치기 시작한 초안을 그대로 이어받는다. 그 뒤에 다른 곳에서 저장했으면 저장할 때 서버가 알려 준다
-    savedAt = lost.baseSavedAt;
+    saver.savedAt = lost.baseSavedAt;
     backUp(); // 이 탭의 이름으로 보관한 다음에 지운다
     backup.remove(lost.key);
     setStatus("되살림 (저장 안 됨)");
@@ -620,31 +623,16 @@ function showScriptError(message) {
   element.prepend("문법 오류: ");
 }
 
-let savedAt = loaded.data.savedAt; // 이 에디터가 마지막으로 불러오거나 저장한 초안의 저장 시각
-let isSaveUnknown = false; // 앞의 저장이 됐는지 알 수 없는지 (응답을 받지 못했다)
-let running = null; // 진행 중인 저장 { edits, result }
-let next = null; // 그 저장이 끝나면 시작할 저장
+const saver = new DraftSaver({
+  savedAt: loaded.data.savedAt,
+  api,
+  confirm: (message) => confirm(message),
+  getEdits: () => edits,
+  saveNow,
+});
 
-/**
- * 저장은 한 번에 하나만 보낸다. 겹쳐 보내면 뒤의 요청이 옛 savedAt을 들고 가 자기 저장과 부딪친다.
- * 저장하는 동안 고친 것이 없으면 새로 저장하지 않고 그 결과를 함께 쓴다.
- * @returns 저장한 초안. 실패하면 null
- */
-function save() {
-  if (!running) {
-    const result = saveNow().finally(() => (running = null));
-    running = { edits, result };
-    return result;
-  }
-  if (running.edits === edits) return running.result;
-  next ??= running.result
-    .catch(() => {}) // 앞의 저장이 실패해도 다음 저장은 되게
-    .then(() => {
-      next = null;
-      return save();
-    });
-  return next;
-}
+/** @returns 저장한 초안. 실패하면 null */
+const save = () => saver.save();
 
 async function saveNow() {
   if (!$("title").value.trim()) {
@@ -656,28 +644,15 @@ async function saveNow() {
   const savedLoads = loads;
   const body = readContent();
   setStatus("저장 중...");
-  let r = await api.saveDraft({ ...body, baseSavedAt: savedAt });
-  if (r.error?.resultCode === "409-11") {
-    const shouldOverwrite = confirm(
-      (isSaveUnknown
-        ? "조금 전 저장의 결과를 받지 못했습니다. 그때 저장됐거나, 다른 탭이나 다른 컴퓨터에서 먼저 저장된 내용이 있습니다.\n"
-        : "이 게임이 다른 탭이나 다른 컴퓨터에서 먼저 저장됐습니다.\n") +
-        "지금 화면의 내용으로 덮어쓸까요? 저장돼 있던 내용은 사라집니다.\n\n" +
-        "취소하면 저장하지 않습니다. 저장돼 있던 내용은 이 게임을 새 탭에서 열면 볼 수 있습니다.",
-    );
-    if (!shouldOverwrite) {
-      setStatus("저장 안 됨: 다른 곳에서 먼저 저장했습니다", "error");
-      return null;
-    }
-    r = await api.saveDraft(body);
+  const r = await saver.send(body);
+  if (r.cancelled) {
+    setStatus("저장 안 됨: 다른 곳에서 먼저 저장했습니다", "error");
+    return null;
   }
-  // 서버가 답한 오류가 아니면(api.js) 저장됐는지 알 수 없다
-  isSaveUnknown = ["500-0", "503-0"].includes(r.error?.resultCode);
   if (r.error) {
     setStatus("저장 실패: " + r.error.msg, "error");
     return null;
   }
-  savedAt = r.data.savedAt;
   const { scriptError } = r.data;
   // 저장하는 동안 예전 버전을 불러왔으면, 화면에 있는 그 버전의 오류를 저장한 초안의 것으로 덮지 않는다
   if (loads === savedLoads) showScriptError(scriptError);
