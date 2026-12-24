@@ -2060,7 +2060,7 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("player.setKeyLabel: 한꺼번에 서로 다르게 바꿔도 각자 자기 것만 받고, 다시 들어오면 모두의 설명으로 돌아간다")
+    @DisplayName("player.setKeyLabel: 한꺼번에 서로 다르게 바꿔도 각자 자기 것만 받고, 나갔다 들어오면 모두의 설명으로 돌아간다")
     void playerKeyLabelsAtOnce() throws Exception {
         long id = publishScript("""
                 players.onKey('E', () => {}, '문 열기');
@@ -2075,7 +2075,37 @@ class PlaySocketTest {
         assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 하준");
         assertThat(keyLabels(b.nextKeyLabels())).containsExactly("E 서연");
 
-        assertThat(keyLabels(join(id, "하준").next("init"))).containsExactly("E 문 열기");
+        b.session.close();
+        a.next("leave");
+        assertThat(keyLabels(join(id, "서연").next("init"))).containsExactly("E 문 열기");
+    }
+
+    @Test
+    @DisplayName("player.setKeyLabel: 문에 닿은 채 나가도 onTouchEnded 에서 오류 없이 지나가고, 남은 사람의 설명은 그대로다")
+    void playerKeyLabelOnLeave() throws Exception {
+        long id = publishScript("""
+                players.onKey('E', () => {});
+                let door;
+                players.onJoin((player) => {
+                  if (door) return;
+                  door = workspace.create({ position: player.position, size: [1, 1, 1], canCollide: false });
+                  door.onTouched((p) => p.setKeyLabel('E', '문 열기'));
+                  door.onTouchEnded((p) => {
+                    p.setKeyLabel('E', '');
+                    broadcast('숨김 ' + p.name);
+                  });
+                });
+                """);
+        Client a = join(id, "하준");
+        assertThat(keyLabels(a.next("init"))).isEmpty();
+        assertThat(keyLabels(a.nextKeyLabels())).containsExactly("E 문 열기");
+        Client b = join(id, "서연");
+        assertThat(keyLabels(b.nextKeyLabels())).containsExactly("E 문 열기");
+
+        b.session.close();
+        assertThat(a.nextText()).isEqualTo("숨김 서연");
+        a.next("tick");
+        assertThat(a.received).filteredOn(m -> m.contains("\"keyLabels\"")).hasSize(2); // init 과 문에 닿았을 때
     }
 
     @Test
