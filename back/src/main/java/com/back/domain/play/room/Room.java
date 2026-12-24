@@ -362,7 +362,8 @@ public class Room implements HostApi.Target {
 
         statsDirty = true;
         p.owned.addAll(owned);
-        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name).put("color", p.color);
+        // 회원 번호는 스크립트에만 준다. 다른 사람 화면으로 가는 playerJson 에는 넣지 않는다
+        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("memberId", memberId).put("name", p.name).put("color", p.color);
         owned.forEach(e.putArray("owned")::add);
         dispatch("join", e);
     }

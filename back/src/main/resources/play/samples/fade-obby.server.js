@@ -62,16 +62,17 @@ for (const lava of workspace.findAll('Lava')) lava.onTouched(sendBack);
 
 // 4) 'Goal': 클리어 횟수를 DataStore 에 저장 (서버를 껐다 켜도 남는다)
 workspace.find('Goal').onTouched((player) => {
-  const key = 'clears:' + player.name;
+  const key = 'clears:' + player.memberId; // 이름은 다른 사람과 같을 수 있어 회원 번호로 저장한다
   const clears = (datastore.get(key) || 0) + 1;
-  datastore.set(key, clears);
   player.setStat('클리어', clears);
   broadcast('🎉 ' + player.name + ' 님 골인! (누적 ' + clears + '회)');
   reached.delete(player.id); // 새 판은 처음부터
   player.respawn();
+  // 저장은 맨 뒤에 한다. 키 개수 한도(1,000개) 등으로 실패하면 여기서 멈추고 오류 목록에 남지만, 위의 일은 이미 끝나 게임은 이어진다
+  datastore.set(key, clears);
 });
 
 players.onJoin((player) => {
-  player.setStat('클리어', datastore.get('clears:' + player.name) || 0);
+  player.setStat('클리어', datastore.get('clears:' + player.memberId) || 0);
   player.message('노란 발판은 밟으면 사라져요. 초록 골까지 가 보세요!');
 });
