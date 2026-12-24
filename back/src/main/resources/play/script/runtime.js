@@ -8,7 +8,7 @@
 //
 // 로블록스와 비교
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
-//  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
+//  - part.onTouched(fn)            ≈ part.Touched:Connect(fn) (fn 의 셋째 값 side 는 닿은 면. 로블록스에는 없어 위치를 견줘 구한다)
 //  - part.onTouchEnded(fn)         ≈ part.TouchEnded:Connect(fn)
 //  - part.touchingPlayers()        ≈ part:GetTouchingParts() 에서 캐릭터만 골라 Player 로 바꾼 것
 //  - part.onClicked(fn)            ≈ ClickDetector 를 넣고 MouseClick:Connect(fn)
@@ -161,6 +161,7 @@
     constructor(id) { this.id = id; Object.freeze(this); }
     get alive() { return partData.has(this.id); }
     get kind() { return data(this).kind; }
+    /** 플레이어가 이 블록에 닿으면 (player, part, side). side 는 처음 닿은 이 블록의 면 */
     onTouched(fn) {
       if (typeof fn !== 'function') throw new TypeError('onTouched 에는 함수를 넘겨야 합니다');
       data(this);
@@ -734,7 +735,8 @@
         const part = wrapPart(e.partId);
         for (const fn of fns.slice()) {
           if (!partData.has(e.partId)) break; // 앞 핸들러가 블록을 지웠으면 멈춤
-          safeCall(fn, p, part);
+          if (type === 'touch') safeCall(fn, p, part, e.side);
+          else safeCall(fn, p, part);
         }
         break;
       }

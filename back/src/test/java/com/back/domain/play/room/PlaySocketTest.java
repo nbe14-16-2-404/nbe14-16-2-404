@@ -1463,6 +1463,48 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("닿은 면: 캐릭터가 움직인 쪽이나 블록이 다가온 쪽의 면을 셋째 값으로 준다. 블록이 멀리서 순간이동해 오면 가장 얕게 겹친 면이고, 끝에는 없다")
+    void touchedSide() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  const add = (name, position, size) => {
+                    const part = workspace.create({ name, position, size, canCollide: false });
+                    part.onTouched((p, part, side) => p.message(name + ' ' + side));
+                    part.onTouchEnded((...args) => player.message(name + ' 끝 ' + args.length));
+                    return part;
+                  };
+                  add('상자', [x + 20, y, z], [2, 2, 2]);
+                  const enemy = add('적', [x - 7, y + 1, z], [6, 1, 6]);
+                  const commands = {
+                    구르기: () => enemy.moveTo([x - 0.5, y + 1, z], 0.05),
+                    옮기기: () => { enemy.position = [x + 0.5, y + 1, z]; },
+                    치우기: () => { enemy.position = [x - 30, y + 1, z]; },
+                  };
+                  players.onChat((p, text) => commands[text]());
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+
+        a.chat("구르기"); // 왼쪽에서 와서 캐릭터는 블록의 오른쪽 면에 닿는다. 깊이 겹쳐서 위아래가 더 얕다
+        assertThat(a.nextText()).isEqualTo("적 right");
+        a.chat("치우기");
+        assertThat(a.nextText()).isEqualTo("적 끝 2");
+        a.chat("옮기기");
+        assertThat(a.nextText()).isEqualTo("적 bottom");
+        a.chat("치우기");
+        assertThat(a.nextText()).isEqualTo("적 끝 2");
+
+        Thread.sleep(1000); // 한꺼번에 움직일 수 있는 거리가 쌓이게 기다린다
+        sendPosition(a, init.path("n").asInt(), start, new double[] {20, 8});
+        sendPosition(a, init.path("n").asInt(), start, new double[] {20, 0}); // 위에서 떨어져 깊이 들어간다
+        assertThat(a.nextText()).isEqualTo("상자 top");
+    }
+
+    @Test
     @DisplayName("닿음 끝: 지나가거나 순간이동하거나 블록이 옮겨져 떨어지면 알린다. 제자리 순간이동과 블록 삭제는 알리지 않는다")
     void touchEnded() throws Exception {
         long id = publishScript("""

@@ -35,8 +35,17 @@ interface Part extends Required<PartProps> {
   readonly kind: "Part" | "Spawn";
   /** 아직 삭제되지 않았으면 true */
   readonly alive: boolean;
-  /** 플레이어가 이 블록에 닿으면 실행 */
-  onTouched(fn: (player: Player, part: Part) => any): void;
+  /**
+   * 플레이어가 이 블록에 닿으면 실행. side는 처음 닿은 이 블록의 면이다. 예: part.onTouched((player, part, side) => { if (side === 'top') part.destroy(); })
+   * "top" 밟음, "bottom" 머리로 받음, "left" x가 작은 쪽, "right" x가 큰 쪽, "front" z가 큰 쪽, "back" z가 작은 쪽. 2D 게임에는 "front"와 "back"이 없다
+   */
+  onTouched(
+    fn: (
+      player: Player,
+      part: Part,
+      side: "top" | "bottom" | "left" | "right" | "front" | "back",
+    ) => any,
+  ): void;
   /** 닿아 있던 플레이어가 이 블록에서 벗어나면 실행. 순간이동하거나 게임을 나가도 실행된다. 블록을 없애면 실행되지 않는다 */
   onTouchEnded(fn: (player: Player, part: Part) => any): void;
   /** 지금 이 블록에 닿아 있는 플레이어들. 게임에 들어온 순서다. onTouched를 쓰지 않은 블록에서도 되고, 없앤 블록이면 빈 배열. 예: every(1, () => { if (plate.touchingPlayers().length >= 2) print('두 명이 모였어요'); }) */
