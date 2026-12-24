@@ -312,13 +312,16 @@ function onGizmoChange() {
   } else {
     const delta = dragDelta(drag.position, object.position.toArray(), step);
     if (dimension === "2d") delta[2] = 0;
-    moveAll(
+    // 맵의 범위에 닿으면 끈 만큼 다 가지 못한다
+    const moved = moveAll(
       parts,
       delta.map((v, axis) => v - drag.moved[axis]),
     );
-    drag.moved = delta;
-    // 손잡이도 간격에 맞는 자리에 둔다
-    object.position.set(...drag.position.map((v, axis) => v + delta[axis]));
+    drag.moved = drag.moved.map((v, axis) => v + moved[axis]);
+    // 손잡이도 블록이 있는 자리에 둔다
+    object.position.set(
+      ...drag.position.map((v, axis) => v + drag.moved[axis]),
+    );
   }
   for (const part of parts) upsert(part);
   if (parts.length === 1) fillPlacement(parts[0]);
