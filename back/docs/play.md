@@ -137,7 +137,7 @@ players.onJoin((player) => shop.open(player));
 | 1 | `editor.html` | 화면 틀. Three.js는 `lib/`에서 받는다(아래 설명) |
 | 2 | `api.js` | 백엔드 호출. 응답(`RsData`)을 벗겨 `data` 또는 `error`로 돌려준다 |
 | 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
-| 4 | `draft-saver.js` | 저장 순서와, 다른 곳에서 먼저 저장했을 때의 처리 |
+| 4 | `draft-saver.js` | 저장과 발행 순서와, 다른 곳에서 먼저 저장했을 때의 처리 |
 | 5 | `engine.js` | 블록을 그리고 충돌을 계산하는 부분. 플레이 화면도 이 파일을 쓴다 |
 | 6 | `history.js` | 맵 편집 되돌리기·다시 실행의 기록 |
 | 7 | `script-files.js` | `server.js`와 모듈 목록. 추가·이름 바꾸기·삭제·파일 바꾸기 |

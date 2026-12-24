@@ -1,4 +1,4 @@
-// 초안을 서버에 저장하는 순서와, 다른 곳에서 먼저 저장했을 때의 처리. 화면(DOM)을 모르게 editor.js 에서 떼어 놓았다.
+// 초안을 서버에 저장하고 발행하는 순서와, 다른 곳에서 먼저 저장했을 때의 처리. 화면(DOM)을 모르게 editor.js 에서 떼어 놓았다.
 
 export class DraftSaver {
   running = null; // 진행 중인 저장 { edits, result }
@@ -7,10 +7,10 @@ export class DraftSaver {
 
   /**
    * @param savedAt 이 에디터가 불러온 초안의 저장 시각. 저장하면 새 시각으로 바뀐다
-   * @param api saveDraft, getDraft
+   * @param api saveDraft, getDraft, publish
    * @param confirm 덮어쓸지 묻는 함수
    * @param getEdits 지금까지 고친 횟수를 주는 함수
-   * @param saveNow 지금 화면의 내용을 send 로 한 번 저장하는 함수
+   * @param saveNow 지금 화면의 내용을 send 로 한 번 저장하고 저장한 초안을 주는 함수. 실패하면 null
    */
   constructor({ savedAt, api, confirm, getEdits, saveNow }) {
     Object.assign(this, { savedAt, api, confirm, getEdits, saveNow });
@@ -35,6 +35,17 @@ export class DraftSaver {
         return this.save();
       });
     return this.next;
+  }
+
+  /**
+   * 저장하고, 방금 저장한 그 초안만 발행한다. 그사이 다른 곳에서 저장했으면 보지 못한 내용이 공개되기 때문이다.
+   * @returns 발행 api 의 결과. 저장하지 못했으면 null, 스크립트 문법 오류로 발행하지 않았으면 { scriptError }
+   */
+  async saveAndPublish() {
+    const draft = await this.save();
+    if (!draft) return null;
+    if (draft.scriptError) return { scriptError: draft.scriptError };
+    return this.api.publish(draft.savedAt);
   }
 
   /**

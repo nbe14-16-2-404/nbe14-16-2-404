@@ -629,16 +629,12 @@ $("publish").onclick = async () => {
 };
 
 async function saveAndPublish() {
-  const draft = await save();
-  if (!draft) return;
-  if (draft.scriptError) {
-    alert(
-      "스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + draft.scriptError,
-    );
+  const r = await saver.saveAndPublish();
+  if (!r) return; // 저장하지 못했다. 이유는 saveNow 가 알렸다
+  if (r.scriptError) {
+    alert("스크립트 문법 오류가 있어 발행할 수 없습니다.\n" + r.scriptError);
     return;
   }
-  // 방금 저장한 그 초안만 발행한다. 그사이 다른 곳에서 저장했으면 보지 못한 내용이 공개되기 때문이다
-  const r = await api.publish(draft.savedAt);
   if (r.error?.resultCode === "409-11") {
     // 다시 누르면 저장부터 하므로, 덮어쓸지는 거기서 묻는다
     setStatus(
