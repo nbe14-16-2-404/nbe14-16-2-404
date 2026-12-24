@@ -38,6 +38,7 @@ class ServerScriptTest {
         public void setClickable(String id) { calls.add("clickable " + id); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
+        public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
@@ -88,6 +89,43 @@ class ServerScriptTest {
                 "respawn u1",
                 "setPart a color \"#00ff00\"");
         assertThat(r.store).containsEntry("hits", "2");
+    }
+
+    @Test
+    void 속도와_점프를_바꿀_수_있고_범위를_벗어나면_오류가_난다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                let first;
+                const attempt = (fn) => { try { fn(); } catch (e) { print(e.message); } };
+                players.onJoin((player) => {
+                  first ??= player;
+                  print(player.walkSpeed, player.jumpPower);
+                  player.walkSpeed = 0;
+                  player.jumpPower = 60;
+                  attempt(() => { player.walkSpeed = 50.1; });
+                  attempt(() => { player.walkSpeed = NaN; });
+                  attempt(() => { player.jumpPower = '30'; });
+                  print(player.walkSpeed, player.jumpPower);
+                });
+                players.onChat(() => { first.walkSpeed = 30; print('나간 뒤 ' + first.walkSpeed); });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            assertThat(r.calls).containsExactly(
+                    "log info 16 22",
+                    "movement u1 0.0 22.0",
+                    "movement u1 0.0 60.0",
+                    "log info walkSpeed 는 0~50 숫자여야 합니다",
+                    "log info walkSpeed 는 0~50 숫자여야 합니다",
+                    "log info jumpPower 는 0~60 숫자여야 합니다",
+                    "log info 0 60");
+
+            // 나간 플레이어를 들고 있다가 바꿔도 오류가 나지 않는다
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            r.calls.clear();
+            s.dispatch("chat", "{\"playerId\":\"u2\",\"text\":\"안녕\"}");
+            assertThat(r.calls).containsExactly("log info 나간 뒤 16");
+        }
     }
 
     @Test

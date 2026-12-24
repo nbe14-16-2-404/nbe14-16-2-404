@@ -14,6 +14,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     boolean existsByGameAppIdAndCode(long gameAppId, String code);
 
+    List<Product> findByGameAppIdOrderById(long gameAppId);
+
     Optional<Product> findByGameAppIdAndCode(long gameAppId, String code);
 
     List<Product> findByGameAppId(long gameAppId);

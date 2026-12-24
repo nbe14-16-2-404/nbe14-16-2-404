@@ -13,8 +13,16 @@ import * as api from "./api.js";
 import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
-import { SceneView } from "./engine.js";
+import { SceneView, UNIT_EDGES } from "./engine.js";
 import { MapHistory } from "./history.js";
+import {
+  centerOf,
+  copyDistance,
+  moveAll,
+  setField,
+  sharedValue,
+} from "./multi-edit.js";
+import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
   getScripts,
@@ -29,15 +37,24 @@ const $ = (id) => document.getElementById(id);
 
 let view, orbit, gizmo, grid;
 let dimension = "3d";
-let selected = null;
+let selected = new Set(); // 고른 블록의 id
+const pivot = new THREE.Object3D(); // 여러 개를 골랐을 때 이동 손잡이를 붙이는, 보이지 않는 점
+let movedTo = [0, 0, 0]; // 고른 블록들을 pivot 의 어느 자리까지 옮겼는지
 let gizmoMode = "translate";
 let dirty = false;
 let backupTimer = null; // 편집을 보관할 예약
 let edits = 0; // 고친 횟수. 저장하는 동안 또 고쳤는지 알아내는 데 쓴다
 
 const round = (v) => Math.round(v * 100) / 100;
-const newId = () =>
-  "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function newId() {
+  // 많은 블록을 한꺼번에 복제하면 같은 번호가 나올 수 있다
+  for (;;) {
+    const id =
+      "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    if (!view.parts.has(id)) return id;
+  }
+}
+const selectedParts = () => [...selected].map((id) => view.parts.get(id));
 
 // ---------------------------------------------------------------- 불러오기
 const loaded = api.hasGameId
@@ -69,6 +86,7 @@ setStatus(
     : "아직 발행 안 됨",
 );
 showScriptError(loaded.data.scriptError);
+mountProducts();
 if (game.publishedVersion > 0) showPublished(game.publishedVersion);
 
 (function loop() {
@@ -114,7 +132,7 @@ function replaceContent(data) {
   loads++;
   showInfo(data);
   replaceScripts(data.place);
-  select(null);
+  select([]);
   view.clearParts();
   for (const part of data.place.parts) upsert(part);
   if (data.place.dimension !== dimension) {
@@ -174,7 +192,6 @@ function setupControls() {
   gizmo = new TransformControls(view.camera, dom);
   gizmo.setTranslationSnap(0.5);
   gizmo.setScaleSnap(0.5);
-  gizmo.setMode(gizmoMode);
   gizmo.showZ = !is2d;
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
@@ -187,14 +204,31 @@ function setupControls() {
   if (is2d) grid.rotation.x = Math.PI / 2;
   view.scene.add(grid);
 
-  if (selected && view.meshes.has(selected))
-    gizmo.attach(view.meshes.get(selected));
+  view.scene.add(pivot);
+  attachGizmo();
+}
+
+/** 하나면 블록에 직접, 여러 개면 한가운데에 손잡이를 붙인다. 여러 개의 크기는 함께 바꾸지 않아 이동만 된다 */
+function attachGizmo() {
+  const isMany = selected.size > 1;
+  const mode = isMany ? "translate" : gizmoMode;
+  gizmo.setMode(mode);
+  $("mode-move").classList.toggle("on", mode === "translate");
+  $("mode-scale").classList.toggle("on", mode === "scale");
+  $("mode-scale").disabled = isMany;
+  if (isMany) {
+    movedTo = centerOf(selectedParts());
+    pivot.position.set(...movedTo);
+    gizmo.attach(pivot);
+  } else if (selected.size) gizmo.attach(view.meshes.get([...selected][0]));
+  else gizmo.detach();
 }
 
 /** 기즈모로 끌 때: 메시의 위치·크기(scale)를 블록 데이터에 반영 */
 function onGizmoChange() {
-  const part = view.parts.get(selected);
-  const mesh = view.meshes.get(selected);
+  if (gizmo.object === pivot) return moveSelected();
+  const [part] = selectedParts();
+  const mesh = gizmo.object;
   if (!part || !mesh) return;
   part.position = mesh.position.toArray().map(round);
   part.size = mesh.scale
@@ -202,7 +236,20 @@ function onGizmoChange() {
     .map((v) => Math.max(0.5, round(Math.abs(v))));
   if (dimension === "2d") part.position[2] = 0;
   upsert(part);
-  fillProps(part);
+  fillPlacement(part);
+  markDirty();
+}
+
+function moveSelected() {
+  const parts = selectedParts();
+  if (dimension === "2d") pivot.position.z = 0;
+  const from = movedTo;
+  movedTo = pivot.position.toArray();
+  moveAll(
+    parts,
+    movedTo.map((v, axis) => v - from[axis]),
+  );
+  for (const part of parts) upsert(part);
   markDirty();
 }
 
@@ -223,19 +270,46 @@ view.renderer.domElement.addEventListener("pointerup", (e) => {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, view.camera);
   const hit = ray.intersectObjects([...view.meshes.values()], false)[0];
-  select(hit ? hit.object.userData.partId : null);
+  if (hit) pick(hit.object.userData.partId, e);
+  else if (!e.shiftKey) select([]);
 });
 
 // ---------------------------------------------------------------- 선택 / 탐색기 / 속성
-function select(id) {
-  selected = id;
-  if (id && view.meshes.has(id)) gizmo.attach(view.meshes.get(id));
-  else gizmo.detach();
-  const part = id && view.parts.get(id);
-  $("props").hidden = !part;
-  $("props-empty").hidden = !!part;
-  if (part) fillProps(part);
+function select(ids) {
+  selected = new Set(ids);
+  attachGizmo();
+  renderOutlines();
+  showProps();
   renderTree();
+}
+
+/** 그냥 클릭하면 그 블록만, Shift 를 누르고 클릭하면 고른 것에 더하거나 뺀다 */
+function pick(id, { shiftKey }) {
+  if (!shiftKey) return select([id]);
+  const next = new Set(selected);
+  if (!next.delete(id)) next.add(id);
+  select(next);
+}
+
+const outlineMaterial = new THREE.LineBasicMaterial({
+  color: "#ff9500",
+  depthTest: false, // 다른 블록에 가려도 보이게
+  transparent: true, // 불투명한 블록을 다 그린 뒤에 그려지게
+});
+let outlines = [];
+
+/** 여러 개를 골랐을 때는 손잡이가 하나뿐이라, 고른 블록마다 테두리를 그려 보여 준다 */
+function renderOutlines() {
+  for (const outline of outlines) outline.removeFromParent();
+  outlines = [];
+  if (selected.size < 2) return;
+  for (const id of selected) {
+    const mesh = view.meshes.get(id);
+    const outline = new THREE.LineSegments(UNIT_EDGES, outlineMaterial);
+    outline.renderOrder = 1;
+    mesh.add(outline); // 블록에 붙여 두면 옮길 때 따라간다
+    outlines.push(outline);
+  }
 }
 
 function renderTree() {
@@ -243,49 +317,67 @@ function renderTree() {
   ul.replaceChildren();
   for (const part of view.parts.values()) {
     const li = document.createElement("li");
-    li.className = "tree-item" + (part.id === selected ? " selected" : "");
+    li.className = "tree-item" + (selected.has(part.id) ? " selected" : "");
     li.textContent = (part.kind === "Spawn" ? "🚩 " : "🟫 ") + part.name;
-    li.onclick = () => select(part.id);
+    li.onclick = (e) => pick(part.id, e);
     ul.appendChild(li);
   }
 }
 
 const form = $("props");
-function fillProps(p) {
-  form.name.value = p.name;
-  form.kind.value = p.kind || "Part";
+const MIXED = "여러 값";
+// 색 칸은 비워 둘 수 없다. 고를 일이 없는 색으로 두어야, 고른 블록 중 하나의 색으로 모두 맞출 때도 바뀐 것으로 알아챈다
+const MIXED_COLOR = "#fefeff";
+const TEXT_PLACEHOLDER = form.text.placeholder;
+let shownParts = []; // 속성 칸에 마지막으로 보여 준 때의 블록들
+
+function showProps() {
+  const parts = selectedParts();
+  $("props").hidden = !parts.length;
+  $("props-empty").hidden = !!parts.length;
+  shownParts = structuredClone(parts);
+  if (!parts.length) return;
+
+  const isMany = parts.length > 1;
+  $("props-many").hidden = !isMany;
+  $("props-count").textContent = parts.length;
+  form.px.closest("fieldset").hidden = isMany;
+  form.sx.closest("fieldset").hidden = isMany;
+  if (!isMany) fillPlacement(parts[0]);
+
+  const name = sharedValue(parts, (p) => p.name);
+  form.name.value = name ?? "";
+  form.name.placeholder = name === null ? MIXED : "";
+  form.kind.value = sharedValue(parts, (p) => p.kind || "Part") ?? ""; // 없는 값을 넣으면 빈칸이 된다
+  const color = sharedValue(parts, (p) => p.color);
+  form.color.value = color ?? MIXED_COLOR;
+  $("props-color-mixed").hidden = color !== null;
+  const transparency = sharedValue(parts, (p) => p.transparency || 0);
+  form.transparency.value = transparency ?? "";
+  form.transparency.placeholder = transparency === null ? MIXED : "";
+  const canCollide = sharedValue(parts, (p) => p.canCollide !== false);
+  form.canCollide.checked = canCollide === true;
+  form.canCollide.indeterminate = canCollide === null;
+  const text = sharedValue(parts, (p) => p.text || "");
+  form.text.value = text ?? "";
+  form.text.placeholder = text === null ? MIXED : TEXT_PLACEHOLDER;
+}
+
+function fillPlacement(p) {
   ["px", "py", "pz"].forEach((k, i) => {
     form[k].value = p.position[i];
   });
   ["sx", "sy", "sz"].forEach((k, i) => {
     form[k].value = p.size[i];
   });
-  form.color.value = p.color;
-  form.transparency.value = p.transparency || 0;
-  form.canCollide.checked = p.canCollide !== false;
-  form.text.value = p.text || "";
   form.pz.disabled = dimension === "2d";
 }
 
-form.addEventListener("input", () => {
-  const p = view.parts.get(selected);
-  if (!p) return;
-  const num = (v, fallback) =>
-    Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
-  p.name = form.name.value || "Part";
-  p.kind = form.kind.value;
-  p.position = ["px", "py", "pz"].map((k, i) =>
-    num(form[k].value, p.position[i]),
-  );
-  p.size = ["sx", "sy", "sz"].map((k, i) =>
-    Math.max(0.1, num(form[k].value, p.size[i])),
-  );
-  p.color = form.color.value;
-  p.transparency = Math.min(1, Math.max(0, num(form.transparency.value, 0)));
-  p.canCollide = form.canCollide.checked;
-  p.text = form.text.value;
-  if (dimension === "2d") p.position[2] = 0;
-  upsert(p);
+form.addEventListener("input", (e) => {
+  const { name, type, value, checked } = e.target;
+  const parts = selectedParts();
+  setField(parts, name, type === "checkbox" ? checked : value, shownParts);
+  for (const part of parts) upsert(part);
   renderTree();
   markDirty();
   $("undo").disabled = false; // 아직 기록 전이지만 바로 되돌리기를 누를 수 있게
@@ -294,8 +386,9 @@ form.addEventListener("input", () => {
 form.addEventListener("change", (e) => {
   // 숫자 칸은 화살표 키 한 번마다 change 가 온다. 이어서 바꾸면 한 단계로 묶는다
   recordEdit(
-    e.target.type === "number" ? `${selected}.${e.target.name}` : null,
+    e.target.type === "number" ? `${[...selected]}.${e.target.name}` : null,
   );
+  showProps(); // 고친 칸은 이제 모든 블록이 같은 값이다. "여러 값" 표시를 지운다
 });
 form.addEventListener("submit", (e) => e.preventDefault());
 
@@ -316,27 +409,32 @@ function addPart(kind) {
     canCollide: true,
   };
   upsert(part);
-  select(part.id);
+  select([part.id]);
   markDirty();
   recordEdit();
 }
 
 function duplicate() {
-  const src = view.parts.get(selected);
-  if (!src) return;
-  const copy = structuredClone(src);
-  copy.id = newId();
-  copy.position[0] += src.size[0] + 1;
-  upsert(copy);
-  select(copy.id);
+  if (!selected.size || gizmo.dragging) return;
+  // 고른 순서가 아니라 탐색기에 보이는 순서로 복제한다
+  const sources = [...view.parts.values()].filter((p) => selected.has(p.id));
+  const distance = copyDistance(sources);
+  const copies = sources.map((source) => {
+    const copy = structuredClone(source);
+    copy.id = newId();
+    copy.position[0] += distance;
+    upsert(copy);
+    return copy.id;
+  });
+  select(copies);
   markDirty();
   recordEdit();
 }
 
 function remove() {
-  if (!selected) return;
-  view.removePart(selected);
-  select(null);
+  if (!selected.size) return;
+  for (const id of selected) view.removePart(id);
+  select([]);
   markDirty();
   recordEdit();
 }
@@ -377,23 +475,26 @@ function restore(step) {
   const parts = step.ids.map((id) => view.parts.get(id));
   view.parts.clear();
   for (const part of parts) view.parts.set(part.id, part);
-  if (step.dimension !== dimension) {
+  selected = new Set([...selected].filter((id) => view.parts.has(id)));
+  const isDimensionChanged = step.dimension !== dimension;
+  if (isDimensionChanged) {
     dimension = $("dimension").value = step.dimension;
     view.setDimension(dimension);
     setupControls();
   }
-  // 무엇이 바뀌었는지 보이게 그 블록을 선택한다
-  if (step.changed.length === 1) select(step.changed[0].id);
-  else select(view.parts.has(selected) ? selected : null);
+  // 무엇이 바뀌었는지 보이게 그 블록들을 고른다. 이미 고른 블록 안에서 바뀌었으면 고른 것을 그대로 둔다.
+  // 2D/3D 를 바꾼 것이면 거의 모든 블록이 바뀌므로 이때도 그대로 둔다
+  const changed = step.changed.map((part) => part.id);
+  const isSeen = changed.every((id) => selected.has(id));
+  select(isSeen || isDimensionChanged ? selected : changed);
   markDirty();
   updateHistoryButtons();
 }
 
 function setMode(mode) {
+  if (selected.size > 1) return;
   gizmoMode = mode;
-  gizmo.setMode(mode);
-  $("mode-move").classList.toggle("on", mode === "translate");
-  $("mode-scale").classList.toggle("on", mode === "scale");
+  attachGizmo();
 }
 
 $("add-part").onclick = () => addPart("Part");
@@ -426,7 +527,7 @@ $("dimension").onchange = (e) => {
     }
   view.setDimension(dimension);
   setupControls();
-  if (selected) fillProps(view.parts.get(selected));
+  showProps();
   markDirty();
   recordEdit();
 };
@@ -490,14 +591,15 @@ $("script").addEventListener("keydown", (e) => {
 
 /**
  * 글자를 치는 칸인지. 여기서는 브라우저나 코드 편집기의 글자 되돌리기를 그대로 둔다.
- * 숫자 칸은 뺀다. 화살표 키로 바꾼 값은 브라우저가 되돌려 주지 않아서 맵 되돌리기를 쓴다
+ * 숫자 칸은 뺀다. 화살표 키로 바꾼 값은 브라우저가 되돌려 주지 않아서 맵 되돌리기를 쓴다.
+ * 상품 가격은 맵과 상관없는 숫자 칸이라 넣는다. 빼면 가격을 되돌리려다 맵이 되돌아간다
  */
 function isTextField(el) {
   return (
     el.tagName === "TEXTAREA" ||
     (el.tagName === "INPUT" &&
       !["checkbox", "color", "number"].includes(el.type)) ||
-    !!el.closest(".script-body")
+    !!el.closest(".script-body, .product-form input")
   );
 }
 
@@ -509,6 +611,13 @@ function historyShortcut(e) {
     : { KeyZ: "z", KeyY: "y" }[e.code];
   if (key === "z") return e.shiftKey ? redo : undo;
   return key === "y" && e.ctrlKey ? redo : null;
+}
+
+function isSelectAll(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return false;
+  return /^[a-z]$/i.test(e.key)
+    ? e.key.toLowerCase() === "a"
+    : e.code === "KeyA";
 }
 
 addEventListener("keydown", (e) => {
@@ -532,6 +641,12 @@ addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "d") {
     e.preventDefault();
     duplicate();
+  } else if (isSelectAll(e)) {
+    e.preventDefault();
+    // 코드를 크게 보는 동안에는 맵이 가려져, 고른 줄 모르고 모두 지울 수 있다
+    // 손잡이를 끄는 동안에 바꾸면 손잡이 자리가 바뀌어 블록이 튄다
+    if (!document.body.classList.contains("max-script") && !gizmo.dragging)
+      select(view.parts.keys());
   } else if (e.key === "Delete" || e.key === "Backspace") {
     // 버튼·링크에 포커스가 있을 때 잘못 눌러 지우지 않게 한다. 맵이나 탐색기를 클릭하면 포커스는 body 로 간다
     if (document.activeElement === document.body) remove();

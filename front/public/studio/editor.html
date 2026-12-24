@@ -81,8 +81,16 @@
 
     <aside class="props">
       <div class="panel-title">속성</div>
-      <div id="props-empty" class="muted">블록을 클릭해서 선택하세요.</div>
+      <div id="props-empty" class="muted">
+        블록을 클릭해서 선택하세요. Shift를 누르고 클릭하면 여러 개를 고를 수
+        있습니다.
+      </div>
       <form id="props" hidden>
+        <p id="props-many" class="muted small" hidden>
+          블록 <b id="props-count"></b>개를 골랐습니다. 여기서 바꾼 값은 모두에
+          들어갑니다. 위치는 맵에서 끌어서 옮기고, 크기는 하나만 골라서
+          바꿉니다.
+        </p>
         <label>Name <input name="name" maxlength="50" /></label>
         <label
           >종류
@@ -108,7 +116,10 @@
             min="0.1"
           /><input name="sz" type="number" step="0.5" min="0.1" />
         </fieldset>
-        <label>Color <input name="color" type="color" /></label>
+        <label
+          >Color <span id="props-color-mixed" hidden>(여러 값)</span>
+          <input name="color" type="color"
+        /></label>
         <label
           >Transparency
           <input name="transparency" type="number" step="0.1" min="0" max="1"
@@ -181,6 +192,48 @@
             required
           />
           <button class="btn small">저장</button>
+        </form>
+      </div>
+      <div class="panel-title">상품</div>
+      <div class="settings small">
+        <span class="muted"
+          >스크립트에서 <code>market.prompt(player, '코드')</code>로 팝니다. 새
+          상품은 다음에 열리는 방부터 보입니다. 공개 게임은 다시 발행하면,
+          테스트 플레이는 나갔다가 다시 열면 바로 보입니다.</span
+        >
+        <ul id="product-list" class="product-list"></ul>
+        <form id="product-form" class="product-form">
+          <input
+            name="productCode"
+            aria-label="상품 코드"
+            placeholder="코드 (CHECKPOINT)"
+            title="대문자로 시작하고 대문자·숫자·_ 만 쓸 수 있습니다"
+            pattern="[A-Z][A-Z0-9_]{0,39}"
+            maxlength="40"
+            autocomplete="off"
+            required
+          />
+          <input
+            name="productName"
+            aria-label="상품 이름"
+            placeholder="이름 (체크포인트 이용권)"
+            title="구매하는 사람에게 보이는 이름"
+            pattern=".*\S.*"
+            maxlength="50"
+            autocomplete="off"
+            required
+          />
+          <input
+            name="productPrice"
+            type="number"
+            aria-label="가격 (코인)"
+            placeholder="가격 (코인)"
+            min="1"
+            max="1000000"
+            step="1"
+            required
+          />
+          <button class="btn small">등록</button>
         </form>
       </div>
       <section id="script-errors" hidden>
@@ -293,6 +346,8 @@ player.respawn()
 player.message('텍스트')
 player.setStat('코인', 3) / player.getStat('코인')
 player.teleport([x, y, z])
+player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
+player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
 players.onChat((player, text) => { })
 part.text = '전광판\n두 번째 줄'
 

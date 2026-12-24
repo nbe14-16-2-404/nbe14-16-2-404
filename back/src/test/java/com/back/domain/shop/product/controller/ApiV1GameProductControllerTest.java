@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -74,6 +75,44 @@ class ApiV1GameProductControllerTest {
         assertThat(product.getName()).isEqualTo("체크포인트 이용권");
         assertThat(product.getPrice()).isEqualTo(50);
         assertThat(product.isPlatformProduct()).isFalse();
+    }
+
+    @Test
+    @DisplayName("주인은 자기 게임에 등록한 상품만 등록한 순서로 보고, 남의 게임 상품 목록은 볼 수 없다 (403-3)")
+    @WithUserDetails("user1")
+    void list() throws Exception {
+        long otherGameId = createGame("user1", "다른 게임");
+        register(gameId, body("SECOND_LIFE", "부활권", "30"));
+        register(gameId, body("CHECKPOINT", "체크포인트 이용권", "50"));
+        register(otherGameId, body("OTHER", "다른 게임 상품", "10"));
+
+        mvc.perform(get("/api/v1/game-apps/" + gameId + "/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].code").value("SECOND_LIFE"))
+                .andExpect(jsonPath("$.data[1].code").value("CHECKPOINT"))
+                .andExpect(jsonPath("$.data[1].name").value("체크포인트 이용권"))
+                .andExpect(jsonPath("$.data[1].price").value(50));
+
+        mvc.perform(get("/api/v1/game-apps/" + createGame("user2", "남의 게임") + "/products"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.resultCode").value("403-3"));
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 상품 목록을 볼 수 없다 (401)")
+    void listWithoutLogin() throws Exception {
+        mvc.perform(get("/api/v1/game-apps/" + gameId + "/products"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("없는 게임의 상품 목록은 404-1")
+    @WithUserDetails("user1")
+    void listOfMissingGame() throws Exception {
+        mvc.perform(get("/api/v1/game-apps/999999999/products"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.resultCode").value("404-1"));
     }
 
     @Test
