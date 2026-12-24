@@ -10,7 +10,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 import * as api from "./api.js";
-import { MAX_PARTS, PARTS_TYPE, placeParts, readParts } from "./clipboard.js";
+import {
+  MAX_PARTS,
+  PARTS_TYPE,
+  hasOverlap,
+  placeParts,
+  readParts,
+} from "./clipboard.js";
 import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
@@ -477,8 +483,16 @@ addEventListener(
       );
       return;
     }
-    placeParts(parts, view.parts.values(), dimension);
+    if (!placeParts(parts, view.parts.values(), dimension)) {
+      setStatus(
+        "붙여넣지 못함: 옆으로 옮긴 자리가 맵의 범위를 넘습니다",
+        "error",
+      );
+      return;
+    }
     addCopies(parts);
+    if (dimension === "2d" && hasOverlap(parts))
+      setStatus("저장 안 됨 · 2D라 z를 0으로 맞추면서 겹친 블록이 있습니다");
   },
   { capture: true },
 );

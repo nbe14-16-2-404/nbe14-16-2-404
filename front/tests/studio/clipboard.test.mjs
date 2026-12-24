@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { placeParts, readParts } from "../../public/studio/clipboard.js";
+import {
+  hasOverlap,
+  placeParts,
+  readParts,
+} from "../../public/studio/clipboard.js";
 
 const wall = {
   name: "벽",
@@ -86,4 +90,19 @@ test("2D 맵에는 z=0 으로 놓고, 그 자리가 비었는지 본다", () => 
   const parts = [at(0, 0, 7)];
   placeParts(parts, [at(0, 0, 0)], "2d");
   assert.deepEqual(positions(parts), [[5, 0, 0]]);
+});
+
+test("옆으로 옮기다 맵의 범위를 넘으면 놓을 수 없다고 알린다", () => {
+  const floor = { position: [4000, 0, 0], size: [900, 1, 10] };
+  const paste = (map) => placeParts([structuredClone(floor)], map, "3d");
+  assert.equal(paste([]), true);
+  assert.equal(paste([floor]), true); // 4901
+  assert.equal(paste([floor, at(4901, 0, 0)]), false);
+});
+
+test("z만 다르던 블록은 2D 맵에서 겹친다고 알린다", () => {
+  const pillars = [at(0, 0, 0), at(0, 0, 8)];
+  assert.equal(hasOverlap(pillars), false);
+  placeParts(pillars, [], "2d");
+  assert.equal(hasOverlap(pillars), true);
 });
