@@ -10,6 +10,7 @@ let modules = []; // { id, name, code, isModule }. id 는 이 화면에서만 �
 let current = server;
 let nextId = 1;
 let onChange = () => {};
+let onFilesChange = () => {};
 
 const NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
 
@@ -43,7 +44,11 @@ export function renderScriptError(element, message) {
   element.prepend(button, " ");
 }
 
-function openAt(name, line) {
+/**
+ * 그 파일의 그 줄을 연다. 오류나 검색 결과가 나온 뒤에 코드가 바뀌어 없으면 알려 준다.
+ * @param {{ index: number, length: number }} [match] 그 줄에서 선택할 글자들
+ */
+export function openAt(name, line, match) {
   // 모듈 이름은 server 일 수 없어 겹치지 않는다
   const file = files().find((f) => f.name === name);
   if (!file) {
@@ -53,11 +58,11 @@ function openAt(name, line) {
     return;
   }
   open(file);
-  const found = !line || goToLine(line);
+  const found = !line || goToLine(line, match);
   focusCode();
   if (!found)
     alert(
-      `${name}.js 에 ${line}번째 줄이 없습니다. 오류가 난 뒤에 코드가 바뀌었습니다.`,
+      `${name}.js 에 ${line}번째 줄이 없습니다. 그 사이에 코드가 바뀌었습니다.`,
     );
 }
 
@@ -107,6 +112,7 @@ export function replaceScripts(place) {
 function readFiles(place) {
   server = { ...server, id: "server" + nextId++, code: place.script || "" };
   modules = (place.modules || []).map((m) => newModule(m.name, m.code));
+  onFilesChange();
 }
 
 export function getScripts() {
@@ -114,6 +120,11 @@ export function getScripts() {
     script: server.code,
     modules: modules.map(({ name, code }) => ({ name, code })),
   };
+}
+
+/** @param listener 파일이 생기거나 없어지거나 이름이 바뀔 때, 모든 파일을 새로 읽었을 때 부를 함수 */
+export function watchFiles(listener) {
+  onFilesChange = listener;
 }
 
 const files = () => [server, ...modules];
@@ -182,6 +193,7 @@ function add() {
   modules.push(added);
   open(added);
   onChange();
+  onFilesChange();
   focusCode();
 }
 
@@ -195,6 +207,7 @@ function rename() {
   current.name = name;
   render();
   onChange();
+  onFilesChange();
 }
 
 function remove() {
@@ -210,5 +223,6 @@ function remove() {
   open(server);
   closeFile(removed);
   onChange();
+  onFilesChange();
   focusCode();
 }
