@@ -31,6 +31,9 @@ public final class HostApi {
 
         void respawn(String playerId);
 
+        /** 되살아날 자리. positionJson 이 null 이면 시작 지점 */
+        void setRespawnPosition(String playerId, String positionJson);
+
         /** 이 플레이어의 걷는 속도와 뛰어오르는 힘. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
         void setMovement(String playerId, double walkSpeed, double jumpPower);
 
@@ -118,6 +121,11 @@ public final class HostApi {
     @HostAccess.Export
     public void respawn(String playerId) {
         target.respawn(playerId);
+    }
+
+    @HostAccess.Export
+    public void setRespawnPosition(String playerId, String positionJson) {
+        target.setRespawnPosition(playerId, positionJson);
     }
 
     @HostAccess.Export

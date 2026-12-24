@@ -1021,6 +1021,56 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("되살아나기: 떨어지거나 respawn 을 부르면 정한 자리로 가고 onRespawn 을 한 번 실행한다. null 이면 시작 지점으로 간다")
+    void respawnPosition() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                players.onRespawn((player) => player.message('되살아남 ' + ++count + ' ' + player.position));
+                const actions = {
+                  정하기: (player) => { player.respawnPosition = [30, 40, 5]; },
+                  낭떠러지: (player) => player.teleport([0, -90, 0]),
+                  두번: (player) => { player.respawn(); player.respawn(); },
+                  지우기: (player) => { player.respawnPosition = null; player.respawn(); },
+                  확인: (player) => player.message('확인 ' + count),
+                };
+                players.onChat((player, text) => actions[text](player));
+                """);
+        Client a = join(id, "하준");
+        JsonNode start = a.next("init").path("players").get(0).path("p");
+
+        a.chat("정하기");
+        a.chat("낭떠러지");
+        assertThat(a.nextText()).isEqualTo("되살아남 1 30,40,5");
+        a.chat("두번");
+        assertThat(a.nextText()).isEqualTo("되살아남 2 30,40,5");
+        a.chat("지우기");
+        assertThat(a.nextText()).startsWith("되살아남 3 " + start.get(0).asInt() + ",").doesNotContain("30,40,5");
+        a.chat("확인");
+        assertThat(a.nextText()).isEqualTo("확인 3");
+    }
+
+    @Test
+    @DisplayName("되살아나기: onRespawn 이 다시 respawn 을 불러도 방이 멈추지 않고 다른 사람의 채팅을 처리한다")
+    void respawnInsideOnRespawn() throws Exception {
+        long id = publishScript("""
+                players.onRespawn((player) => player.respawn());
+                players.onChat((player, text) => {
+                  if (text === '시작') player.respawn();
+                  else player.message('답 ' + text);
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        a.next("init");
+        b.next("init");
+
+        a.chat("시작");
+        for (int i = 0; i < 3; i++) a.next("teleport");
+        b.chat("안녕");
+        assertThat(b.nextText()).isEqualTo("답 안녕");
+    }
+
+    @Test
     @DisplayName("닿음: 밟은 블록 위로 순간이동시켜도 계속 닿아 있는 것이라 한 번만 알린다")
     void touchTeleportsOntoSamePart() throws Exception {
         long id = publishScript("""

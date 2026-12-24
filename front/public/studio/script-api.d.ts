@@ -52,6 +52,8 @@ interface Player {
   readonly position: Vec3;
   /** 스폰 지점으로 되돌린다 */
   respawn(): void;
+  /** 맵 밖으로 떨어지거나 respawn()을 부르면 되살아날 자리 [x, y, z](캐릭터 중심). null이면 시작 지점. 다시 들어오면 null이다 */
+  respawnPosition: Vec3 | null;
   /** 원하는 위치로 순간이동 */
   teleport(position: Vec3): void;
   /** 걷는 속도. 0~50, 처음 값은 16. 0이면 걷지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
@@ -105,6 +107,8 @@ declare const players: {
   onJoin(fn: (player: Player) => any): void;
   onLeave(fn: (player: Player) => any): void;
   onChat(fn: (player: Player, text: string) => any): void;
+  /** 맵 밖으로 떨어지거나 respawn()으로 되살아나면 실행한다. 처음 들어올 때는 실행하지 않는다 */
+  onRespawn(fn: (player: Player) => any): void;
   /** 플레이어가 상품을 샀을 때 */
   onPurchase(fn: (player: Player, code: string) => any): void;
   /** 지금 게임에 있는 모든 플레이어 */
