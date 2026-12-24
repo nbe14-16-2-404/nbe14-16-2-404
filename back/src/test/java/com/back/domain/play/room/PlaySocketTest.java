@@ -1021,13 +1021,14 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("되살아나기: 떨어지거나 respawn 을 부르면 정한 자리로 가고 onRespawn 을 한 번 실행한다. null 이면 시작 지점으로 간다")
+    @DisplayName("되살아나기: 떨어지거나 respawn 을 부르면 정한 자리로 가고 onRespawn 을 한 번 실행한다. null 이면 시작 지점으로 간다. 순간이동에는 실행하지 않는다")
     void respawnPosition() throws Exception {
         long id = publishScript("""
                 let count = 0;
                 players.onRespawn((player) => player.message('되살아남 ' + ++count + ' ' + player.position));
                 const actions = {
                   정하기: (player) => { player.respawnPosition = [30, 40, 5]; },
+                  순간이동: (player) => player.teleport([0, 50, 0]),
                   낭떠러지: (player) => player.teleport([0, -90, 0]),
                   두번: (player) => { player.respawn(); player.respawn(); },
                   지우기: (player) => { player.respawnPosition = null; player.respawn(); },
@@ -1039,6 +1040,9 @@ class PlaySocketTest {
         JsonNode start = a.next("init").path("players").get(0).path("p");
 
         a.chat("정하기");
+        a.chat("순간이동");
+        a.chat("확인");
+        assertThat(a.nextText()).isEqualTo("확인 0");
         a.chat("낭떠러지");
         assertThat(a.nextText()).isEqualTo("되살아남 1 30,40,5");
         a.chat("두번");
@@ -1047,6 +1051,18 @@ class PlaySocketTest {
         assertThat(a.nextText()).startsWith("되살아남 3 " + start.get(0).asInt() + ",").doesNotContain("30,40,5");
         a.chat("확인");
         assertThat(a.nextText()).isEqualTo("확인 3");
+    }
+
+    @Test
+    @DisplayName("되살아나기: 2D 게임에서는 정한 자리의 z 를 0 으로 맞춘다")
+    void respawnPositionIn2d() throws Exception {
+        long id = publishScript("""
+                players.onChat((player) => { player.respawnPosition = [1, 5, 9]; player.respawn(); });
+                """, "2d");
+        Client a = join(id, "하준");
+
+        a.chat("되살아나기");
+        assertThat(a.next("teleport").path("p").toString()).isEqualTo("[1.0,5.0,0.0]");
     }
 
     @Test
@@ -1310,7 +1326,11 @@ class PlaySocketTest {
     }
 
     long publishScript(String script) {
-        Place place = Place.template("3d");
+        return publishScript(script, "3d");
+    }
+
+    long publishScript(String script, String dimension) {
+        Place place = Place.template(dimension);
         place.script = script;
         long id = gameAppService.create(owner, "비공개 방", "", place).getId();
         createdGameIds.add(id);

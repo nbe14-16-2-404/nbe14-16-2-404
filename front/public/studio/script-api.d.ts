@@ -50,7 +50,7 @@ interface Player {
   readonly online: boolean;
   /** 현재 위치 [x, y, z] */
   readonly position: Vec3;
-  /** 스폰 지점으로 되돌린다 */
+  /** 되살아날 자리로 되돌린다. respawnPosition을 정하지 않았으면 시작 지점 */
   respawn(): void;
   /** 맵 밖으로 떨어지거나 respawn()을 부르면 되살아날 자리 [x, y, z](캐릭터 중심). null이면 시작 지점. 다시 들어오면 null이다 */
   respawnPosition: Vec3 | null;
