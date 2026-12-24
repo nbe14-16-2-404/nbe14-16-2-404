@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,7 +52,7 @@ import tools.jackson.databind.node.ObjectNode;
  *   <li><b>서버 권위</b>: 블록 상태와 게임 규칙(스크립트)은 서버에만 있다. 클라이언트는 받은 상태를 그릴 뿐이다.</li>
  *   <li><b>캐릭터는 클라이언트 소유</b>: 로블록스처럼 자기 캐릭터의 이동·충돌은 각자 브라우저가 계산하고 위치만 보낸다.
  *       서버는 "너무 빨리 움직였는지"만 검사한다. 그래야 내 캐릭터가 입력 지연 없이 바로 움직인다.</li>
- *   <li><b>틱</b>: 초당 20번(50ms) 타이머 실행 → 닿음 판정 → 바뀐 것만 모든 플레이어에게 전송.</li>
+ *   <li><b>틱</b>: 초당 20번(50ms) 블록 이동(moveTo) → 타이머 실행 → 닿음 판정 → 바뀐 것만 모든 플레이어에게 전송.</li>
  * </ul>
  */
 public class Room implements HostApi.Target {
@@ -141,6 +142,8 @@ public class Room implements HostApi.Target {
     private final Map<String, PlayerState> players = new LinkedHashMap<>();
     private final Map<String, String> playerBySession = new HashMap<>();
     private final Map<Integer, Timer> timers = new HashMap<>();
+    /** moveTo 로 움직이고 있는 블록 id → 그 이동 */
+    private final Map<String, Move> moves = new LinkedHashMap<>();
     private final Set<String> dirtyParts = new LinkedHashSet<>();
     private final Set<String> removedParts = new LinkedHashSet<>();
     /** 스크립트가 클릭을 받는 블록. 화면이 커서를 바꾸고 클릭을 보낼 수 있게 알려 준다 */
@@ -530,6 +533,7 @@ public class Room implements HostApi.Target {
 
     private void tick() {
         if (players.isEmpty()) return;
+        advanceMoves(); // 타이머와 닿음 판정이 이번 틱의 자리를 보게 먼저 옮긴다
         runDueTimers();
 
         for (PlayerState p : new ArrayList<>(players.values())) {
@@ -599,6 +603,32 @@ public class Room implements HostApi.Target {
             }
             broadcast(stats);
         }
+    }
+
+    /**
+     * moveTo 로 움직이는 블록을 지금 있어야 할 자리로 옮긴다. 틱마다 조금씩 더하지 않고 흐른 시간으로 계산하므로, 틱이 밀려도 늦게 도착하지 않는다.
+     * 방이 비어 틱이 쉬는 동안에도 타이머처럼 시간은 흐른 것으로 본다.
+     */
+    private void advanceMoves() {
+        if (moves.isEmpty()) return;
+        long t = now();
+        ObjectNode e = mapper.createObjectNode();
+        ArrayNode arrived = e.putArray("ids");
+        for (Iterator<Map.Entry<String, Move>> it = moves.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, Move> entry = it.next();
+            Part part = parts.get(entry.getKey());
+            double[] at = entry.getValue().positionAt(t);
+            if (!Arrays.equals(part.position, at)) {
+                part.position = at;
+                dirtyParts.add(part.id);
+            }
+            if (entry.getValue().isDone(t)) {
+                it.remove();
+                arrived.add(part.id);
+            }
+        }
+        // 한 번에 알린다. 하나씩 알리면 먼저 도착한 블록의 다음 코드가, 같이 도착한 다른 블록의 이동을 끊은 것으로 만들 수 있다
+        if (!arrived.isEmpty()) dispatch("moved", e);
     }
 
     private void runDueTimers() {
@@ -680,7 +710,10 @@ public class Room implements HostApi.Target {
         switch (key) {
             case "name" -> p.name = v.asString(p.name);
             case "shape" -> p.shape = v.asString(p.shape);
-            case "position" -> p.position = vec(v, p.position);
+            case "position" -> {
+                p.position = vec(v, p.position);
+                moves.remove(id);
+            }
             case "size" -> p.size = vec(v, p.size);
             case "color" -> p.color = v.asString(p.color);
             case "transparency" -> p.transparency = v.asDouble(p.transparency);
@@ -711,11 +744,32 @@ public class Room implements HostApi.Target {
     @Override
     public void destroyPart(String id) {
         if (parts.remove(id) == null) return;
+        moves.remove(id);
         dirtyParts.remove(id);
         removedParts.add(id);
         clickableParts.remove(id);
         newClickableParts.remove(id);
         for (PlayerState p : players.values()) p.touching.remove(id);
+    }
+
+    /**
+     * 움직이는 블록 수는 따로 막지 않는다. every 로 모든 블록을 직접 옮길 때와 보내는 메시지가 같고, 틱마다 스크립트를 부르지 않아 서버는 덜 바쁘다.
+     */
+    @Override
+    public void movePart(String id, String positionJson, double seconds) {
+        Part p = parts.get(id);
+        if (p == null) return;
+        Part goal = p.copy();
+        goal.position = vec(mapper.readTree(positionJson), p.position);
+        goal.normalize();
+        if ("2d".equals(dimension)) goal.position[2] = 0;
+        moves.put(id, new Move(p.position, goal.position, now(), seconds * 1000));
+    }
+
+    @Override
+    public String partPosition(String id) {
+        Part p = parts.get(id);
+        return p == null ? "null" : mapper.writeValueAsString(p.position);
     }
 
     @Override
@@ -1086,6 +1140,21 @@ public class Room implements HostApi.Target {
 
     /** 타고 있는 발판과, 발판의 중심에서 본 캐릭터의 자리 */
     private record Riding(String partId, double[] offset) {}
+
+    /** moveTo 한 번. 같은 빠르기로 곧게 간다 */
+    private record Move(double[] from, double[] to, long startedAt, double durationMs) {
+        boolean isDone(long t) {
+            return t - startedAt >= durationMs;
+        }
+
+        double[] positionAt(long t) {
+            if (isDone(t)) return to.clone(); // 계산 오차 없이 정확히 그 자리에 놓는다
+            double ratio = (t - startedAt) / durationMs;
+            double[] at = new double[3];
+            for (int i = 0; i < 3; i++) at[i] = from[i] + (to[i] - from[i]) * ratio;
+            return at;
+        }
+    }
 
     private static double[] vec(JsonNode v, double[] fallback) {
         if (!v.isArray() || v.size() != 3) return fallback;

@@ -11,6 +11,7 @@
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
 //  - part.onTouchEnded(fn)         ≈ part.TouchEnded:Connect(fn)
 //  - part.onClicked(fn)            ≈ ClickDetector 를 넣고 MouseClick:Connect(fn)
+//  - await part.moveTo([x, y, z], sec) ≈ TweenService:Create(part, TweenInfo.new(sec, Linear), { Position = … }):Play() 뒤에 Completed:Wait()
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
@@ -129,6 +130,14 @@
   const touchHandlers = new Map(); // id -> [fn]
   const touchEndedHandlers = new Map(); // id -> [fn]
   const clickHandlers = new Map(); // id -> [fn]
+  const moving = new Map(); // moveTo 로 움직이는 블록 id -> resolve
+  const MAX_MOVE_SECONDS = 600;
+  const endMove = (id, arrived) => {
+    const resolve = moving.get(id);
+    if (!resolve) return;
+    moving.delete(id);
+    resolve(arrived);
+  };
 
   const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && isFinite(x));
   const SETTERS = {
@@ -169,6 +178,19 @@
       }
       clickHandlers.get(this.id).push(fn);
     }
+    /**
+     * 지금 자리에서 position 까지 seconds 초 동안 같은 빠르기로 옮긴다. await 하면 도착했을 때 true, 중간에 끊기면 false 를 받는다.
+     * 다시 moveTo 를 부르거나 position 을 바꾸거나 블록을 지우면 끊긴다. 예외로 알리지 않는 이유는 saveToVocabulary 와 같다.
+     */
+    moveTo(position, seconds) {
+      data(this);
+      const to = SETTERS.position(position);
+      if (typeof seconds !== 'number' || !(seconds > 0 && seconds <= MAX_MOVE_SECONDS))
+        throw new TypeError('moveTo 의 시간(초)은 0보다 크고 ' + MAX_MOVE_SECONDS + ' 이하인 숫자여야 합니다');
+      endMove(this.id, false);
+      host.movePart(this.id, toJson(to), seconds);
+      return new Promise((resolve) => moving.set(this.id, resolve));
+    }
     destroy() {
       if (!partData.has(this.id)) return;
       partData.delete(this.id);
@@ -177,6 +199,7 @@
       touchEndedHandlers.delete(this.id);
       clickHandlers.delete(this.id);
       host.destroyPart(this.id);
+      endMove(this.id, false);
     }
     toString() { return 'Part(' + (partData.get(this.id) || {}).name + ')'; }
   }
@@ -187,12 +210,19 @@
   };
   for (const key of Object.keys(SETTERS)) {
     Object.defineProperty(Part.prototype, key, {
-      get() { const v = data(this)[key]; return Array.isArray(v) ? v.slice() : v; },
+      get() {
+        const d = data(this);
+        // 움직이는 동안에는 서버만 지금 자리를 안다
+        if (key === 'position' && moving.has(this.id)) return parse(host.partPosition(this.id));
+        const v = d[key];
+        return Array.isArray(v) ? v.slice() : v;
+      },
       set(v) {
         const d = data(this);
         const clean = SETTERS[key](v);
         d[key] = clean;
         host.setPart(this.id, key, toJson(clean));
+        if (key === 'position') endMove(this.id, false);
       },
     });
   }
@@ -609,6 +639,13 @@
         if (!resolve) break;
         pendingSaves.delete(e.id);
         resolve(Object.freeze(e.error ? { ok: false, reason: e.error } : { ok: true }));
+        break;
+      }
+      case 'moved': {
+        for (const id of e.ids) {
+          partData.get(id).position = parse(host.partPosition(id));
+          endMove(id, true);
+        }
         break;
       }
       case 'timer': {

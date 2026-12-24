@@ -24,6 +24,12 @@ public final class HostApi {
 
         void destroyPart(String id);
 
+        /** 블록을 지금 자리에서 그 자리까지 천천히 옮기기 시작한다. 도착하면 "moved" 이벤트({ids: [블록 id]})로 알린다. 이미 움직이고 있으면 앞의 이동은 알리지 않고 버린다 */
+        void movePart(String id, String positionJson, double seconds);
+
+        /** 블록의 지금 자리. 움직이는 동안에는 스크립트 쪽 사본이 낡아서 물어본다 */
+        String partPosition(String id);
+
         /** 스크립트가 이 블록의 클릭을 받기 시작했다. 클릭하면 "click" 이벤트({playerId, partId})를 보낸다 */
         void setClickable(String id);
 
@@ -115,6 +121,16 @@ public final class HostApi {
     @HostAccess.Export
     public void destroyPart(String id) {
         target.destroyPart(id);
+    }
+
+    @HostAccess.Export
+    public void movePart(String id, String positionJson, double seconds) {
+        target.movePart(id, positionJson, seconds);
+    }
+
+    @HostAccess.Export
+    public String partPosition(String id) {
+        return target.partPosition(id);
     }
 
     @HostAccess.Export

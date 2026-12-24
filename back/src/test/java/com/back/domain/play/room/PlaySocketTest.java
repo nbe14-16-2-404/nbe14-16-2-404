@@ -1330,6 +1330,130 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("천천히 옮기기: 움직이는 동안 중간 자리를 보내고, 정한 시간이 지나면 정확히 도착해 await 다음이 실행된다. 색을 바꿔도 끊기지 않는다")
+    void moveTo() throws Exception {
+        long id = publishScript("""
+                players.onJoin(async (player) => {
+                  const part = workspace.create({ position: [20, 5, 0] });
+                  let between = false;
+                  every(0.05, () => {
+                    const [x] = part.position;
+                    if (x > 20 && x < 30) between = true;
+                  });
+                  after(0.2, () => { part.color = '#000000'; });
+                  player.message(part.id);
+                  const arrived = await part.moveTo([30, 7.3, 0], 2);
+                  player.message([arrived, between, ...part.position].join(' '));
+                });
+                """);
+        long start = System.nanoTime();
+        Client a = join(id, "하준");
+        String partId = a.nextText();
+
+        List<Double> xs = new ArrayList<>();
+        String result = null;
+        JsonNode last = null;
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < deadline && (last == null || last.path("position").get(0).asDouble() < 30)) {
+            JsonNode m = a.messages.poll(100, TimeUnit.MILLISECONDS);
+            if (m == null) continue;
+            if (m.path("t").asString().equals("msg")) {
+                result = m.path("text").asString();
+                assertThat(System.nanoTime() - start).isGreaterThan(TimeUnit.SECONDS.toNanos(2));
+            }
+            for (JsonNode part : m.path("parts")) {
+                if (!part.path("id").asString().equals(partId)) continue;
+                last = part;
+                xs.add(part.path("position").get(0).asDouble());
+            }
+        }
+
+        assertThat(result).isEqualTo("true true 30 7.3 0");
+        assertThat(last.path("position").valueStream().map(JsonNode::asDouble)).containsExactly(30.0, 7.3, 0.0);
+        assertThat(last.path("color").asString()).isEqualTo("#000000");
+        assertThat(xs).isSorted();
+        assertThat(xs.stream().filter(x -> x > 20 && x < 30).distinct().count()).isGreaterThanOrEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("천천히 옮기기: 다시 부르거나 position 을 바꾸거나 블록을 지우면 앞의 이동은 false 로 끝난다")
+    void moveToInterrupted() throws Exception {
+        long id = publishScript("""
+                const wait = (sec) => new Promise((resolve) => after(sec, resolve));
+                players.onJoin(async (player) => {
+                  const part = workspace.create({ position: [0, 5, 0] });
+                  const first = part.moveTo([600, 5, 0], 600);
+                  await wait(0.3);
+                  const [x] = part.position;
+                  const second = part.moveTo([-600, 5, 0], 600);
+                  player.message(await first + ' ' + (x > 0) + ' ' + (part.position[0] === x));
+                  await wait(0.3);
+                  const [back] = part.position;
+                  part.position = [1, 2, 3];
+                  player.message(await second + ' ' + (back < x));
+                  await wait(0.3);
+                  const third = part.moveTo([0, 50, 0], 600);
+                  player.message(part.position.join(' ')); // 움직이는 동안에는 서버가 아는 자리가 나온다
+                  part.destroy();
+                  player.message(await third + ' ' + part.alive);
+                });
+                """);
+        Client a = join(id, "하준");
+        assertThat(a.nextText()).isEqualTo("false true true");
+        assertThat(a.nextText()).isEqualTo("false true");
+        assertThat(a.nextText()).isEqualTo("1 2 3");
+        assertThat(a.nextText()).isEqualTo("false false");
+    }
+
+    @Test
+    @DisplayName("천천히 옮기기: 비공개 방이 비어 있는 동안에도 시간이 흘러, 도착할 시간이 지나 다시 들어오면 바로 도착한다")
+    void moveToWhileRoomIsEmpty() throws Exception {
+        long id = publishScript("""
+                let part;
+                players.onJoin(async (player) => {
+                  if (part) return;
+                  part = workspace.create({ name: '문', position: [0, 5, 0] });
+                  const moving = part.moveTo([10, 5, 0], 1.5);
+                  player.message('출발');
+                  const arrived = await moving;
+                  for (const p of players.all()) p.message([arrived, ...part.position].join(' '));
+                });
+                """);
+        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
+        Client before = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
+        assertThat(before.nextText()).isEqualTo("출발");
+        before.session.close();
+        Thread.sleep(1700);
+
+        Client after = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
+        JsonNode init = after.next("init");
+        long joinedAt = System.nanoTime();
+        JsonNode door = init.path("parts").valueStream()
+                .filter(part -> part.path("name").asString().equals("문")).findFirst().orElseThrow();
+        assertThat(door.path("position").get(0).asDouble()).isLessThan(10); // 비어 있는 동안 틱은 쉬었다
+        assertThat(after.nextText()).isEqualTo("true 10 5 0");
+        // 비어 있는 동안 시간이 멈췄다면 남은 1.5초쯤을 마저 움직인 뒤에 온다
+        assertThat(System.nanoTime() - joinedAt).isLessThan(TimeUnit.SECONDS.toNanos(1));
+    }
+
+    @Test
+    @DisplayName("천천히 옮기기: 2D 게임에서는 z를 정해도 0에 머물고, 움직여 온 블록에 닿으면 알린다")
+    void moveToIn2d() throws Exception {
+        long id = publishScript("""
+                players.onJoin(async (player) => {
+                  const [x, y] = player.position;
+                  const part = workspace.create({ position: [x + 20, y, 0], size: [1, 1, 1], canCollide: false });
+                  part.onTouched((p) => p.message('닿음'));
+                  await part.moveTo([x, y, 7], 0.3);
+                  player.message('z ' + part.position[2]);
+                });
+                """, "2d");
+        Client a = join(id, "하준");
+        assertThat(List.of(a.nextText(), a.nextText())).containsExactlyInAnyOrder("닿음", "z 0");
+    }
+
+    @Test
     @DisplayName("발판: 타고 있는 발판과 그 위의 자리를 다른 사람에게 전하고, 위치가 더 오지 않거나 틀린 값이면 전하지 않는다")
     void riding() throws Exception {
         long id = publishScript("workspace.create({ name: '발판', position: [0, 1, 0], size: [8, 1, 8] });");

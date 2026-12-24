@@ -36,6 +36,8 @@ class ServerScriptTest {
         public void setPart(String id, String key, String v) { calls.add("setPart " + id + " " + key + " " + v); }
         public String createPart(String json) { calls.add("create " + json); return json.replace("{", "{\"id\":\"s1\","); }
         public void destroyPart(String id) { calls.add("destroy " + id); }
+        public void movePart(String id, String to, double seconds) { calls.add("move " + id + " " + to + " " + seconds); }
+        public String partPosition(String id) { return "[1,2,3]"; }
         public void setClickable(String id) { calls.add("clickable " + id); }
         public void listenKey(String key) { calls.add("listenKey " + key); }
         public String playerPosition(String id) { return "[1,2,3]"; }
@@ -135,6 +137,38 @@ class ServerScriptTest {
             s.dispatch("chat", "{\"playerId\":\"u2\",\"text\":\"안녕\"}");
             assertThat(r.calls).containsExactly("log info 나간 뒤 16");
         }
+    }
+
+    @Test
+    void 천천히_옮기기는_값을_검사하고_잘못된_값은_하던_이동을_끊지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const lava = workspace.find('Lava');
+                lava.moveTo([0, 10, 0], 600).then((arrived) => print('도착 ' + arrived));
+                for (const [to, sec] of [[[0, 1], 3], [[0, NaN, 0], 3], [[0, 1, 0], 0], [[0, 1, 0], 600.1], [[0, 1, 0], NaN], [[0, 1, 0], '3'], [[0, 1, 0]]])
+                  try { lava.moveTo(to, sec); } catch (e) { print(e.message); }
+                """, List.of(), PARTS, r)) {
+            String badPosition = "log info position 은 [x, y, z] 숫자 배열이어야 합니다";
+            String badSeconds = "log info moveTo 의 시간(초)은 0보다 크고 600 이하인 숫자여야 합니다";
+            assertThat(r.calls).containsExactly("move a [0,10,0] 600.0",
+                    badPosition, badPosition, badSeconds, badSeconds, badSeconds, badSeconds, badSeconds);
+            r.calls.clear();
+            s.dispatch("moved", "{\"ids\":[\"a\"]}");
+        }
+        assertThat(r.calls).containsExactly("log info 도착 true");
+    }
+
+    @Test
+    void 함께_도착한_블록은_먼저_이어진_코드가_다시_옮겨도_도착한_것으로_알린다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const a = workspace.find('Lava'), b = workspace.create({ name: 'B' });
+                a.moveTo([0, 1, 0], 1).then(() => b.moveTo([0, 2, 0], 1));
+                b.moveTo([0, 1, 0], 1).then((arrived) => print('도착 ' + arrived));
+                """, List.of(), PARTS, r)) {
+            s.dispatch("moved", "{\"ids\":[\"a\",\"s1\"]}");
+        }
+        assertThat(r.calls).endsWith("move s1 [0,2,0] 1.0", "log info 도착 true");
     }
 
     @Test
