@@ -956,6 +956,9 @@ class PlaySocketTest {
         a.send(Map.of("t", "click", "id", later));
         // 앞의 클릭이 하나라도 더 받아들여졌으면 그 글자가 먼저 온다
         assertThat(a.nextText()).isEqualTo("나중 " + later);
+
+        // 다시 연결한 화면은 목록을 처음부터 새로 받는다. 플레이하는 중에 늘어난 블록도 들어 있어야 한다
+        assertThat(join(id, "하준").next("init").path("clickable")).extracting(JsonNode::asString).containsExactly(near, far, later);
     }
 
     @Test
