@@ -5,9 +5,11 @@ import com.back.domain.play.datastore.DataStoreEntry;
 import com.back.domain.play.datastore.DataStoreEntryRepository;
 import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.game.entity.GameApp;
+import com.back.domain.play.game.entity.GameVersion;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.place.ScriptModule;
 import com.back.domain.play.game.repository.GameAppRepository;
+import com.back.domain.play.game.repository.GameVersionRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
 import com.back.domain.play.game.service.GameAppService;
@@ -28,6 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithUserDetails;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +66,8 @@ class ApiV1GameAppControllerTest {
     MemberService memberService;
     @Autowired
     GameAppRepository gameAppRepository;
+    @Autowired
+    GameVersionRepository gameVersionRepository;
     @Autowired
     GameSecretRepository gameSecretRepository;
     @Autowired
@@ -340,6 +345,34 @@ class ApiV1GameAppControllerTest {
 
         // baseSavedAt을 보내지 않으면 덮어쓴다
         save("print(4)").andExpect(status().isOk()).andExpect(jsonPath("$.data.place.script").value("print(4)"));
+    }
+
+    ResultActions saveSky(String skyJson) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "용암 탈출", "description": "", "allowedHosts": [],
+                 "place": {"dimension": "3d", %s "script": "", "parts": [{"id": "p1", "name": "바닥"}]}}
+                """.formatted(skyJson))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("배경색: 초안과 발행한 버전에 남는다. 색이 없거나 색이 아닌 값이거나 배경색이 생기기 전에 저장한 게임이면 하늘색이다")
+    @WithUserDetails("user1")
+    void skyColor() throws Exception {
+        saveSky("\"skyColor\": \"#101030\",").andExpect(jsonPath("$.data.place.skyColor").value("#101030"));
+        gameAppService.publish(memberService.findByUsername("user1").get(), gameId);
+
+        for (String skyJson : List.of("", "\"skyColor\": null,", "\"skyColor\": \"red\",", "\"skyColor\": \"#10103\",", "\"skyColor\": 5,")) {
+            saveSky(skyJson).andExpect(jsonPath("$.data.place.skyColor").value("#bfe3ff"));
+        }
+
+        ReflectionTestUtils.setField(gameVersionRepository.findByGameAppIdAndVersion(gameId, GameVersion.DRAFT).get(),
+                "skyColor", null);
+        mvc.perform(get(URL + "/" + gameId + "/draft"))
+                .andExpect(jsonPath("$.data.place.skyColor").value("#bfe3ff"))
+                .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"));
+        mvc.perform(get(URL + "/" + gameId + "/versions/1"))
+                .andExpect(jsonPath("$.data.place.skyColor").value("#101030"))
+                .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"));
     }
 
     @Test
@@ -687,7 +720,7 @@ class ApiV1GameAppControllerTest {
         gameAppService.publish(memberService.findByUsername("user1").get(), originalId);
         mvc.perform(put(URL + "/" + originalId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                 {"title": "%s😀나머지", "description": "설명", "allowedHosts": ["api.example.com"],
-                 "place": {"dimension": "2d", "script": "print(1);", "parts": [{"id": "p1", "name": "바닥"}],
+                 "place": {"dimension": "2d", "skyColor": "#101030", "script": "print(1);", "parts": [{"id": "p1", "name": "바닥"}],
                            "modules": [{"name": "score", "code": "module.exports = 1;"}]}}
                 """.formatted("가".repeat(35)))).andExpect(status().isOk());
         gameSecretRepository.save(new GameSecret(gameAppRepository.findById(originalId).get(), "KEY", "암호문"));
@@ -706,6 +739,7 @@ class ApiV1GameAppControllerTest {
         mvc.perform(get(URL + "/" + gameId + "/draft"))
                 .andExpect(jsonPath("$.data.game.description").value("설명"))
                 .andExpect(jsonPath("$.data.place.dimension").value("2d"))
+                .andExpect(jsonPath("$.data.place.skyColor").value("#101030"))
                 .andExpect(jsonPath("$.data.place.script").value("print(1);"))
                 .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"))
                 .andExpect(jsonPath("$.data.place.modules[0].code").value("module.exports = 1;"))

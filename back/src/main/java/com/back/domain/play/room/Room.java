@@ -117,6 +117,7 @@ public class Room implements HostApi.Target {
     /** 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다 */
     private final long emptyGraceMs;
     private final String dimension;
+    private final String skyColor;
     private final Object managerLock;
     private final Runnable onClosed;
     private final ObjectMapper mapper;
@@ -204,6 +205,7 @@ public class Room implements HostApi.Target {
         this.privateRoom = privateRoom;
         this.emptyGraceMs = emptyGraceMs;
         this.dimension = place.dimension;
+        this.skyColor = place.skyColor;
         this.managerLock = managerLock;
         this.onClosed = onClosed;
         this.mapper = mapper;
@@ -341,6 +343,7 @@ public class Room implements HostApi.Target {
         init.put("title", title);
         init.put("draft", draft);
         init.put("dimension", dimension);
+        init.put("skyColor", skyColor);
         ArrayNode partList = init.putArray("parts");
         for (Part part : parts.values()) partList.add(partJson(part));
         clickableParts.forEach(init.putArray("clickable")::add);
@@ -359,7 +362,8 @@ public class Room implements HostApi.Target {
 
         statsDirty = true;
         p.owned.addAll(owned);
-        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name).put("color", p.color);
+        // 회원 번호는 스크립트에만 준다. 다른 사람 화면으로 가는 playerJson 에는 넣지 않는다
+        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("memberId", memberId).put("name", p.name).put("color", p.color);
         owned.forEach(e.putArray("owned")::add);
         dispatch("join", e);
     }

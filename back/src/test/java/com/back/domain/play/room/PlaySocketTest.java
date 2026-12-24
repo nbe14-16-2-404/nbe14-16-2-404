@@ -246,6 +246,19 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("맵의 배경색을 들어올 때 알려 준다. 고르지 않은 맵은 하늘색이다")
+    void skyColor() throws Exception {
+        assertThat(join(gameId, "하준").next("init").path("skyColor").asString()).isEqualTo("#bfe3ff");
+
+        Place place = Place.template("3d");
+        place.skyColor = "#101030";
+        long id = gameAppService.create(owner, "밤", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        assertThat(join(id, "하준").next("init").path("skyColor").asString()).isEqualTo("#101030");
+    }
+
+    @Test
     @DisplayName("발행 전 게임이나 없는 게임에 접속하면 연결이 닫힌다")
     void t5() throws Exception {
         long draftOnly = createGame(false);
@@ -1430,6 +1443,37 @@ class PlaySocketTest {
         a.chat("지우기");
         a.chat("확인");
         assertThat(a.nextText()).isEqualTo("확인");
+    }
+
+    @Test
+    @DisplayName("회원 번호: 다시 들어와도 같고 닉네임이 같은 다른 회원과는 다르다. 스크립트만 알고, 화면으로 가는 메시지에는 없다")
+    void memberId() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  const key = 'visits:' + player.memberId;
+                  datastore.set(key, (datastore.get(key) || 0) + 1);
+                  player.message(player.nickname + ' ' + datastore.get(key));
+                  player.color = '#ff0000';
+                });
+                players.onLeave((player) => datastore.set('left:' + player.memberId, player.nickname));
+                """);
+        Member other = memberService.findByUsername("user2").get();
+        Client a = join(id, "하준");
+        assertThat(a.nextText()).isEqualTo("하준 1");
+
+        Client b = join(id, false, other, "하준");
+        assertThat(b.nextText()).isEqualTo("하준 1"); // 닉네임이 같아도 기록이 섞이지 않는다
+        a.next("join");
+        a.nextTickWith("colors");
+        b.session.close();
+        a.next("leave");
+
+        Client again = join(id, false, other, "하준");
+        assertThat(again.nextText()).isEqualTo("하준 2");
+        waitUntil(() -> savedKeys(id).containsAll(
+                Set.of("visits:" + owner.getId(), "visits:" + other.getId(), "left:" + other.getId())));
+        for (Client client : List.of(a, b, again))
+            assertThat(client.received.toArray(String[]::new)).isNotEmpty().noneMatch(text -> text.contains("memberId"));
     }
 
     @Test
@@ -2754,10 +2798,13 @@ class PlaySocketTest {
     class Client extends TextWebSocketHandler {
         WebSocketSession session;
         final BlockingQueue<JsonNode> messages = new LinkedBlockingQueue<>();
+        /** 꺼내 간 것까지 지금까지 받은 메시지 전부 */
+        final List<String> received = Collections.synchronizedList(new ArrayList<>());
         final CompletableFuture<CloseStatus> closeStatus = new CompletableFuture<>();
 
         @Override
         protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+            received.add(message.getPayload());
             messages.add(mapper.readTree(message.getPayload()));
         }
 

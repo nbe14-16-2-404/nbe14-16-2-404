@@ -311,6 +311,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 게임 신고
+         * @description 이미 신고한 게임이면 이유와 내용을 고친다. 공개 중이 아닌 게임(발행 전, 제작자가 내림, 비공개)은 404-1, 자기 게임은 403-8, reason이 OTHER인데 detail이 비었으면 400-1
+         */
+        post: operations["report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/{id}/publish": {
         parameters: {
             query?: never;
@@ -539,6 +559,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/adm/game-apps/{id}/reports/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 게임의 신고를 처리됨으로 넘기기
+         * @description 게임은 그대로 두고 seenUntil까지의 신고만 처리한다. 게임을 비공개로 바꾸면 신고도 함께 처리되므로 부르지 않아도 된다.
+         */
+        post: operations["resolveReports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adm/game-apps/{id}/hide": {
         parameters: {
             query?: never;
@@ -550,7 +590,7 @@ export interface paths {
         put?: never;
         /**
          * 게임 비공개 처리
-         * @description 목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.
+         * @description 목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다. 처리되지 않은 신고는 처리됨으로 바뀐다.
          */
         post: operations["hide"];
         delete?: never;
@@ -1143,6 +1183,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/adm/game-apps/{id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 게임의 신고 목록
+         * @description 처리되지 않은 신고만. 최근에 신고한 순
+         */
+        get: operations["getReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adm/game-apps/unpublished": {
         parameters: {
             query?: never;
@@ -1155,6 +1215,26 @@ export interface paths {
          * @description 제작자가 언제든 다시 공개할 수 있다. 막으려면 비공개로 바꾼다.
          */
         get: operations["getUnpublishedItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/adm/game-apps/reported": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 신고된 게임 목록
+         * @description 처리되지 않은 신고가 있는 게임. 최근에 신고된 순. 제작자가 공개를 내린 게임도 나온다.
+         */
+        get: operations["getReportedItems"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1236,6 +1316,7 @@ export interface components {
         };
         Place: {
             dimension: string;
+            skyColor: string;
             parts: components["schemas"]["Part"][];
             script: string;
             modules: components["schemas"]["ScriptModule"][];
@@ -1460,6 +1541,12 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameAppDto"];
         };
+        GameReportReqBody: {
+            /** @enum {string} */
+            reason: "INAPPROPRIATE" | "HARASSMENT" | "PRIVACY" | "SPAM" | "BROKEN" | "OTHER";
+            /** @description 자세한 내용. reason이 OTHER면 있어야 한다 */
+            detail?: string | null;
+        };
         GamePublishReqBody: {
             /**
              * Format: date-time
@@ -1526,6 +1613,25 @@ export interface components {
             ownerId: number;
             /** Format: int64 */
             balance: number;
+        };
+        GameReportResolveReqBody: {
+            /**
+             * Format: date-time
+             * @description 본 신고 중 가장 나중 것의 reportedAt. 그 뒤에 들어온 신고는 처리하지 않고 남긴다
+             */
+            seenUntil: string;
+        };
+        GameReportResolveResBody: {
+            /**
+             * Format: int64
+             * @description 그사이 새로 들어와 남은 신고 수
+             */
+            remainingCount: number;
+        };
+        RsDataGameReportResolveResBody: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["GameReportResolveResBody"];
         };
         VocabularyModifyReqBody: {
             isMemorized: boolean;
@@ -1928,6 +2034,43 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoGameAppDto"];
+        };
+        GameReportDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            reportedAt: string;
+            /** Format: int64 */
+            reporterId: number;
+            reporterName: string;
+            /** @enum {string} */
+            reason: "INAPPROPRIATE" | "HARASSMENT" | "PRIVACY" | "SPAM" | "BROKEN" | "OTHER";
+            detail: string;
+        };
+        PageDtoGameReportDto: {
+            content: components["schemas"]["GameReportDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoGameReportDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoGameReportDto"];
+        };
+        PageDtoReportedGameDto: {
+            content: components["schemas"]["ReportedGameDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        ReportedGameDto: {
+            game: components["schemas"]["GameAppDto"];
+            /** Format: int64 */
+            reportCount: number;
+            /** Format: date-time */
+            lastReportedAt: string;
+        };
+        RsDataPageDtoReportedGameDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoReportedGameDto"];
         };
     };
     responses: never;
@@ -2566,6 +2709,41 @@ export interface operations {
             };
         };
     };
+    report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameReportReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     publish: {
         parameters: {
             query?: never;
@@ -2978,6 +3156,41 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    resolveReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameReportResolveReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataGameReportResolveResBody"];
                 };
             };
             /** @description Bad Request */
@@ -4048,6 +4261,40 @@ export interface operations {
             };
         };
     };
+    getReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     getUnpublishedItems: {
         parameters: {
             query?: {
@@ -4067,6 +4314,38 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoGameAppDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getReportedItems: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoReportedGameDto"];
                 };
             };
             /** @description Bad Request */

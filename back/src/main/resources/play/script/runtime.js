@@ -325,7 +325,9 @@
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
   class Player {
-    constructor(id, name) { this.id = id; this.name = name; Object.freeze(this); }
+    constructor(id, memberId, name) { this.id = id; this.memberId = memberId; this.name = name; Object.freeze(this); }
+    /** name 과 같은 값 */
+    get nickname() { return this.name; }
     get online() { return playerObjs.has(this.id); }
     /** 현재 위치 [x, y, z] (캐릭터 중심) */
     get position() { return parse(host.playerPosition(this.id)); }
@@ -675,7 +677,7 @@
     const e = parse(json);
     switch (type) {
       case 'join': {
-        const p = new Player(e.id, e.name);
+        const p = new Player(e.id, e.memberId, e.name);
         playerObjs.set(e.id, p);
         playerStats.set(e.id, {});
         playerMoves.set(e.id, { ...DEFAULT_MOVE });

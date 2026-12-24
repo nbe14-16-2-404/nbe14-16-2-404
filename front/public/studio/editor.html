@@ -115,12 +115,12 @@
         블록을 클릭해서 선택하세요. Shift를 누르고 클릭하면 여러 개를 고를 수
         있습니다. F를 누르면 고른 블록이 화면 가운데로 옵니다. 화살표 키로 고른
         블록을 조금씩 옮깁니다. 잠긴 블록(🔒)은 탐색기에서 고릅니다.
+        <label>맵 배경색 <input id="sky-color" type="color" /></label>
       </div>
       <form id="props" hidden>
         <p id="props-many" class="muted small" hidden>
           블록 <b id="props-count"></b>개를 골랐습니다. 여기서 바꾼 값은 모두에
-          들어갑니다. 위치는 맵에서 끌거나 아래 버튼으로 맞추고, 크기는 하나만
-          골라서 바꿉니다.
+          들어갑니다. 위치는 맵에서 끌거나 아래 버튼으로 맞춥니다.
         </p>
         <p id="props-locked" class="muted small" hidden>
           잠긴 블록이 있어 옮기거나 크기를 바꾸거나 지울 수 없습니다. 아래
@@ -573,7 +573,8 @@ part.destroy()
 players.onJoin((player) => { })
 players.onLeave((player) => { })
 players.onRespawn((player) => { })  // 떨어지거나 respawn()으로 되살아났을 때
-player.name / player.position
+player.name / player.position  // player.nickname은 name과 같음
+player.memberId            // 회원 번호. 다시 들어와도 같음
 player.respawn()
 player.color = '#ff0000'  // 캐릭터 색. 팀을 나눌 때
 player.transparency = 1  // 캐릭터 투명도 0~1, 처음 0. 1이면 남에게 안 보임
@@ -612,6 +613,7 @@ const shop = require('shop')       // 모듈 shop.js 가 return 한 값. 처음 
 broadcast('모두에게')
 after(초, fn)   every(초, fn)   // 취소 함수 반환
 datastore.get(key) / datastore.set(key, 값)
+datastore.set('coins:' + player.memberId, 3)  // 플레이어별로 저장. 이름은 겹칠 수 있음
 datastore.remove(key)  // 저장한 값 지우기
 print(...)  // 테스트 플레이 콘솔에 출력
 

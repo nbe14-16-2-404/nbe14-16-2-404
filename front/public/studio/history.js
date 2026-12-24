@@ -29,9 +29,9 @@ const serialize = (part) =>
     locked: part.locked || DEFAULTS.locked,
   });
 
-/** @returns {{ dimension: string, parts: Map<string, string> }} parts 는 블록 id → JSON. 순서는 탐색기에 보이는 순서 */
-function takeSnapshot(dimension, parts, previous) {
-  const snapshot = { dimension, parts: new Map() };
+/** @returns {{ dimension: string, skyColor: string, parts: Map<string, string> }} parts 는 블록 id → JSON. 순서는 탐색기에 보이는 순서 */
+function takeSnapshot(dimension, skyColor, parts, previous) {
+  const snapshot = { dimension, skyColor, parts: new Map() };
   for (const part of parts) {
     const json = serialize(part);
     const before = previous?.parts.get(part.id);
@@ -41,15 +41,15 @@ function takeSnapshot(dimension, parts, previous) {
 }
 
 function isSame(a, b) {
-  if (a.dimension !== b.dimension || a.parts.size !== b.parts.size)
-    return false;
+  if (a.dimension !== b.dimension || a.skyColor !== b.skyColor) return false;
+  if (a.parts.size !== b.parts.size) return false;
   for (const [id, json] of a.parts) if (b.parts.get(id) !== json) return false;
   return true;
 }
 
 export class MapHistory {
-  constructor(dimension, parts) {
-    this.steps = [takeSnapshot(dimension, parts)];
+  constructor(dimension, parts, skyColor) {
+    this.steps = [takeSnapshot(dimension, skyColor, parts)];
     this.index = 0;
     this.lastMerge = null; // 마지막 기록의 { key, time }
   }
@@ -66,9 +66,9 @@ export class MapHistory {
    * 지금 맵을 기록한다. 마지막 기록과 같으면 아무것도 하지 않는다. 새로 기록하면 다시 실행할 것은 사라진다.
    * @param {string|null} mergeKey 이어지는 편집을 묶을 이름. 화살표 키를 누르고 있을 때 단계가 가득 차 옛 기록이 밀려나지 않게 한다
    */
-  record(dimension, parts, mergeKey = null) {
+  record(dimension, parts, mergeKey = null, skyColor) {
     const current = this.steps[this.index];
-    const next = takeSnapshot(dimension, parts, current);
+    const next = takeSnapshot(dimension, skyColor, parts, current);
     if (isSame(current, next)) return;
     const time = Date.now();
     if (
@@ -105,6 +105,7 @@ export class MapHistory {
     this.lastMerge = null;
     return {
       dimension: to.dimension,
+      skyColor: to.skyColor,
       ids: [...to.parts.keys()],
       changed: [...to.parts]
         .filter(([id, json]) => from.parts.get(id) !== json)

@@ -15,6 +15,7 @@ import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.repository.GameVersionRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
+import com.back.domain.play.report.GameReportRepository;
 import com.back.domain.play.script.ServerScript;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +48,7 @@ public class GameAppService {
     private final GameAppRepository gameAppRepository;
     private final GameVersionRepository gameVersionRepository;
     private final GameSampleService gameSampleService;
+    private final GameReportRepository gameReportRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -95,7 +97,7 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
                 gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules)));
         return gameApp;
     }
@@ -172,7 +174,7 @@ public class GameAppService {
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
         checkNotSavedElsewhere(draft, baseSavedAt);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules));
         gameApp.draftSaved(draft);
 
@@ -230,11 +232,15 @@ public class GameAppService {
         gameAppRepository.findWithLockById(id).orElseThrow();
     }
 
-    /** 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
+    /**
+     * 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다.
+     * 신고에 할 수 있는 조치를 한 것이라, 처리되지 않은 신고도 함께 처리됨으로 넘긴다.
+     */
     @Transactional
     public GameApp hide(long id) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.hide();
+        gameReportRepository.resolveAll(id, LocalDateTime.now());
         eventPublisher.publishEvent(new GameHiddenEvent(id));
         return gameApp;
     }
@@ -308,6 +314,7 @@ public class GameAppService {
         place.dimension = version.getDimension();
         place.script = version.getScript();
         place.modules = readModules(version);
+        if (version.getSkyColor() != null) place.skyColor = version.getSkyColor();
         place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
         });
         return place;

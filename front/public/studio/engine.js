@@ -12,6 +12,8 @@ export const GRAVITY = 60;
 // 처음 속도와 뛰는 힘. 서버 runtime.js 의 DEFAULT_MOVE 와 같아야 한다. 스크립트가 플레이어마다 바꿀 수 있다
 export const WALK_SPEED = 16;
 export const JUMP_SPEED = 22;
+/** 배경색을 고르지 않은 맵의 하늘색. 서버 Place.DEFAULT_SKY_COLOR 와 같아야 한다 */
+export const DEFAULT_SKY_COLOR = "#bfe3ff";
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 export const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
@@ -23,7 +25,10 @@ const UNIT_SHAPES = new Map([
 const SHARED_GEOMETRIES = [UNIT_BOX, UNIT_EDGES, ...UNIT_SHAPES.values()];
 
 export class SceneView {
-  constructor(container, { dimension = "3d", background = "#bfe3ff" } = {}) {
+  constructor(
+    container,
+    { dimension = "3d", background = DEFAULT_SKY_COLOR } = {},
+  ) {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
