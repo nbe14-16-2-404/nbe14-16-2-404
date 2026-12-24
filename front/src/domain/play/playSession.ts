@@ -13,13 +13,15 @@ import * as THREE from "three";
 import {
   GRAVITY,
   JUMP_SPEED,
+  MAX_OWN_TRANSPARENCY,
   SceneView,
   WALK_SPEED,
+  addBubble,
   createAvatar,
-  createBubble,
   disposeAvatar,
   moveAndCollide,
   setAvatarColor,
+  setAvatarTransparency,
 } from "../../../public/studio/engine.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
@@ -176,6 +178,8 @@ export function startPlaySession(
           const avatar = avatarOf(id);
           if (avatar) setAvatarColor(avatar, color);
         }
+        for (const { id, transparency } of m.transparencies ?? [])
+          fadeAvatar(id, transparency);
         return;
       case "join":
         return addOther(m.player);
@@ -240,10 +244,18 @@ export function startPlaySession(
     avatar.position.set(...p.p);
     view.scene.add(avatar);
     others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0 });
+    fadeAvatar(p.id, p.transparency ?? 0);
   }
 
   function avatarOf(id: string) {
     return id === me?.id ? me.avatar : others.get(id)?.avatar;
+  }
+
+  function fadeAvatar(id: string, transparency: number) {
+    const avatar = avatarOf(id);
+    if (!avatar) return;
+    const max = id === me?.id ? MAX_OWN_TRANSPARENCY : 1;
+    setAvatarTransparency(avatar, Math.min(max, transparency));
   }
 
   /** 말한 캐릭터의 머리 위에 띄운다 */
@@ -251,8 +263,7 @@ export function startPlaySession(
     const avatar = avatarOf(id);
     if (!avatar) return;
     bubbles.show(id, performance.now(), () => {
-      const sprite = createBubble(text);
-      avatar.add(sprite);
+      const sprite = addBubble(avatar, text);
       return () => {
         sprite.removeFromParent();
         disposeAvatar(sprite);

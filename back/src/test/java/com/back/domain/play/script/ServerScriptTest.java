@@ -51,6 +51,7 @@ class ServerScriptTest {
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setPlayerColor(String id, String color) { calls.add("color " + id + " " + color); }
+        public void setPlayerTransparency(String id, double transparency) { calls.add("transparency " + id + " " + transparency); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
         public void setTimer(int id, double ms, boolean repeat) { calls.add("timer " + id + " " + (long) ms + " " + repeat); }
         public void clearTimer(int id) { calls.add("clearTimer " + id); }
@@ -330,6 +331,29 @@ class ServerScriptTest {
                 "log info #123456", "color u1 #FF0000",
                 "log info TypeError", "log info TypeError", "log info TypeError",
                 "log info #FF0000", "timer 1 1000 false", "log info true");
+    }
+
+    @Test
+    void 플레이어_투명도를_읽고_바꾸고_나간_뒤에는_바꾸지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  print(player.transparency);
+                  player.transparency = 0.25;
+                  for (const value of ['1', NaN, -0.1, 1.1, null]) try { player.transparency = value; } catch (e) { print(e.message); }
+                  print(player.transparency);
+                  after(1, () => { player.transparency = 1; print(player.transparency === null); });
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\",\"color\":\"#123456\"}");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("timer", "{\"id\":1}");
+        }
+        String error = "log info transparency 는 0~1 숫자여야 합니다";
+        assertThat(r.calls).containsExactly(
+                "log info 0", "transparency u1 0.25",
+                error, error, error, error, error,
+                "log info 0.25", "timer 1 1000 false", "log info true");
     }
 
     @Test
