@@ -302,7 +302,7 @@ export interface paths {
          * 내 게임의 상품 목록 (에디터)
          * @description 먼저 등록한 순서. 없는 게임이면 404-1, 주인이 아니면 403-3
          */
-        get: operations["getProducts"];
+        get: operations["getGameProducts"];
         put?: never;
         /**
          * 게임 상품 등록
@@ -2276,7 +2276,7 @@ export interface operations {
             };
         };
     };
-    getProducts: {
+    getGameProducts: {
         parameters: {
             query?: never;
             header?: never;
