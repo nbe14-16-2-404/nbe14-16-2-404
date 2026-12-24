@@ -1,10 +1,10 @@
 <!-- 보는 사람의 GitHub 테마가 어두우면 source, 아니면 img가 보인다 -->
-<p align="center">
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="mascot/brand/logo/logo-meaning-dark.png">
     <img src="mascot/brand/logo/logo-meaning.png" alt="어의없네 - 어의(語義): 말의 뜻" width="520">
   </picture>
-</p>
+</h1>
 
 <p align="center">
   <b>"어의없게 지지 마세요"</b><br>
@@ -12,7 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://nbe14-16-2-404.vercel.app"><img src="https://img.shields.io/badge/%EC%A7%80%EA%B8%88%20%ED%94%8C%EB%A0%88%EC%9D%B4%ED%95%98%EA%B8%B0-C02026?style=for-the-badge&logo=vercel&logoColor=white" alt="지금 플레이하기"></a>
+  <a href="https://nbe14-16-2-404.vercel.app"><img src="https://img.shields.io/badge/%EC%A7%80%EA%B8%88%20%ED%94%8C%EB%A0%88%EC%9D%B4%ED%95%98%EA%B8%B0-C02026?style=for-the-badge&logo=vercel&logoColor=white" alt="지금 플레이하기"></a><br>
+  <sub>쉬고 있던 서버가 깨어나느라 첫 접속은 1~2분 걸릴 수 있어요</sub>
 </p>
 
 <p align="center">
@@ -27,7 +28,6 @@
 <p align="center">
   <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-back.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-back.yml/badge.svg" alt="백엔드 CI"></a>
   <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-front.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-front.yml/badge.svg" alt="프론트엔드 CI"></a>
-  <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/deploy-back.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/deploy-back.yml/badge.svg" alt="백엔드 배포"></a>
 </p>
 
 <p align="center">
