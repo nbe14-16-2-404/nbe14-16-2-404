@@ -85,6 +85,42 @@ flowchart LR
 | 외부 API | 국립국어원 표준국어대사전 Open API |
 | Deploy | Render (BE), Vercel (FE), GitHub Actions (CI/CD) |
 
+## 시스템 구성도
+
+```mermaid
+flowchart TB
+    User["브라우저"]
+
+    subgraph Vercel
+        FE["Next.js<br/>화면·게임 에디터"]
+    end
+
+    subgraph Render["Render (Singapore)"]
+        API["Spring Boot<br/>REST API·로그인"]
+        RT["실시간 서버<br/>게임 방·온라인 표시·DM"]
+        JS["GraalJS 샌드박스<br/>회원 스크립트 실행"]
+    end
+
+    DB[("PostgreSQL<br/>Supabase")]
+    Dict["표준국어대사전<br/>Open API"]
+    Social["소셜 로그인<br/>카카오·구글·네이버"]
+    Ext["제작자가 허용한<br/>외부 API"]
+
+    User -- "HTTPS" --> FE
+    FE -- "API 요청 전달 (rewrites)" --> API
+    User -- "WebSocket·STOMP (일회용 입장권)" --> RT
+    RT <--> JS
+    API --> DB
+    RT --> DB
+    API --> Dict
+    API --> Social
+    JS --> Ext
+```
+
+- **API 요청은 프론트를 거칩니다.** 로그인 쿠키가 `SameSite=Strict`라서, 브라우저에 같은 사이트로 보이도록 Next.js가 백엔드로 넘깁니다.
+- **웹소켓은 백엔드에 바로 연결합니다.** 이때는 쿠키 대신 API로 미리 받은 일회용 입장권으로 회원을 확인합니다.
+- REST API, 실시간 서버, 샌드박스는 **하나의 Spring Boot 앱** 안에서 함께 실행됩니다.
+
 ## 프로젝트 구조
 
 ```
