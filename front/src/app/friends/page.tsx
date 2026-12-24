@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 
 import { useEffect, useState } from "react";
 
+import { dmUrl } from "@/domain/dm/messages";
 import {
   acceptRequest,
   deleteFriendship,
@@ -377,6 +378,11 @@ export default withLogin(function Page() {
                       같이 하기
                     </RowButton>
                   )}
+                {tab === "friends" && (
+                  <RowButton onClick={() => router.push(dmUrl(row.memberId))}>
+                    메시지
+                  </RowButton>
+                )}
                 {tab === "friends" && (
                   <RowButton disabled={disabled} onClick={() => remove(row)}>
                     삭제
