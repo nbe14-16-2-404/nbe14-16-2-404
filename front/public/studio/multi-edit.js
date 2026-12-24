@@ -77,3 +77,8 @@ export function sharedValue(parts, read) {
   const first = read(parts[0]);
   return parts.every((part) => read(part) === first) ? first : null;
 }
+
+/** @returns 글자를 쓸 수 있는 상자가 하나라도 있으면 true. shape 가 없는 예전 블록은 상자다 */
+export function hasBlock(parts) {
+  return parts.some((part) => (part.shape || "Block") === "Block");
+}

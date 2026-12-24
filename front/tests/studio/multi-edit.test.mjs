@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   centerOf,
   copyDistance,
+  hasBlock,
   moveAll,
   setField,
   sharedValue,
@@ -100,4 +101,10 @@ test("값이 같던 칸을 비우면 빈 값으로 바뀐다", () => {
     { name: "Part", text: "" },
     { name: "Part", text: "" },
   ]);
+});
+
+test("글자 칸은 고른 블록 중에 상자가 하나라도 있을 때만 쓸 수 있다", () => {
+  assert.equal(hasBlock([{ shape: "Ball" }, { shape: "Cylinder" }]), false);
+  assert.equal(hasBlock([{ shape: "Ball" }, { shape: "Block" }]), true);
+  assert.equal(hasBlock([{ shape: "Ball" }, {}]), true); // shape 가 없는 예전 블록
 });
