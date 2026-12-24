@@ -44,7 +44,8 @@ class ServerScriptTest {
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
         public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }
-        public void setMovement(String id, double walk, double jump) { calls.add("movement " + id + " " + walk + " " + jump); }
+        public void setMovement(String id, double walk, double jump, boolean variable) { calls.add("movement " + id + " " + walk + " " + jump + (variable ? " variable" : "")); }
+        public void launchPlayer(String id, double power) { calls.add("launch " + id + " " + power); }
         public String setScreenText(String id, String text) { calls.add("screenText " + id + " " + text); return text; }
         public int ask(String id, int askId, String question, String choices) { calls.add("ask " + id + " " + askId + " " + question + " " + choices); return -1; }
         public int closeQuestion(String id) { calls.add("closeQuestion " + id); return -1; }
@@ -197,6 +198,39 @@ class ServerScriptTest {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
         }
         assertThat(r.calls).hasSize(10).containsOnly("log info TypeError");
+    }
+
+    @Test
+    void 튕기기와_점프_높이_조절은_맞는_값만_받고_나간_플레이어는_무시한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  player.launch(60);
+                  for (const power of [0, 60.1, NaN, '30']) try { player.launch(power); } catch (e) { print(e.message); }
+                  print(player.variableJump);
+                  player.variableJump = true;
+                  try { player.variableJump = 1; } catch (e) { print(e.message); }
+                  player.jumpPower = 30;
+                  print(player.variableJump);
+                  after(1, () => { player.launch(30); player.variableJump = true; print('나간 뒤 ' + player.variableJump); });
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            String error = "log info launch 의 힘은 0보다 크고 60 이하인 숫자여야 합니다";
+            assertThat(r.calls).containsExactly(
+                    "launch u1 60.0", error, error, error, error,
+                    "log info false",
+                    "movement u1 16.0 22.0 variable",
+                    "log info variableJump 는 true 나 false 여야 합니다",
+                    "movement u1 16.0 30.0 variable",
+                    "log info true",
+                    "timer 1 1000 false");
+
+            r.calls.clear();
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("timer", "{\"id\":1}");
+            assertThat(r.calls).containsExactly("log info 나간 뒤 false");
+        }
     }
 
     @Test

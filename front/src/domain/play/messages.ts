@@ -94,7 +94,15 @@ export type ServerMessage =
   | { t: "leave"; id: string }
   | { t: "teleport"; p: Vec3; n: number }
   /** 스크립트가 내 걷는 속도나 뛰는 힘을 바꿨다 */
-  | { t: "movement"; walkSpeed: number; jumpPower: number }
+  | {
+      t: "movement";
+      walkSpeed: number;
+      jumpPower: number;
+      /** Space를 일찍 떼면 낮게 뛰는지. 옛 서버는 보내지 않는다 */
+      variableJump?: boolean;
+    }
+  /** 스크립트가 내 캐릭터를 위로 튕겼다. power는 jumpPower와 같은 단위 */
+  | { t: "launch"; power: number }
   /** 스크립트가 내 캐릭터의 크기를 정했다. 자리가 나면 그 크기로 바꾸고 pos의 s로 알린다 */
   | { t: "scale"; scale: number }
   /** 화면 위쪽에 계속 떠 있는 글자. 빈 문자열이면 지운다 */
