@@ -856,6 +856,12 @@ class ServerScriptTest {
             r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
             assertThat(r.calls).containsSubsequence("respawnPosition u1 null", "respawn u1").doesNotContain("respawn u2")
                     .noneMatch(c -> c.startsWith("log error"));
+            // 화면 글자: 시작 → 체크포인트 → 골인 → 새 판. 골인 글자가 새 판까지 남지 않는다
+            List<String> texts = r.calls.stream().filter(c -> c.startsWith("screenText u1 ")).toList();
+            assertThat(texts).hasSize(4);
+            assertThat(texts.get(1)).contains("체크포인트 통과");
+            assertThat(texts.get(2)).contains("골인!");
+            assertThat(texts.get(3)).contains("처음으로 돌아가기").isEqualTo(texts.get(0));
             r.calls.clear();
             pressR(s, "u1"); // 새 판에서는 R이 다시 듣는다
             assertThat(r.calls).containsExactly("respawn u1");
