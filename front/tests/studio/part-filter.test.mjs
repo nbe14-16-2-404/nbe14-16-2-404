@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { filterByName, filterNote } from "../../public/studio/part-filter.js";
+import {
+  filterByName,
+  filterNote,
+  selectAllTargets,
+} from "../../public/studio/part-filter.js";
 
 const parts = ["Door", "빨간 문", "door 2", "a.b"].map((name, i) => ({
   id: `p${i}`,
@@ -31,4 +35,13 @@ test("골랐지만 목록에 안 보이는 블록의 수를 알린다", () => {
 test("맞는 블록이 없으면 알린다", () => {
   assert.equal(filterNote([], new Set()), "맞는 블록이 없습니다.");
   assert.match(filterNote([], new Set(["p1"])), /없습니다.*1개/);
+});
+
+test("모두 고르기는 목록에 보이는 블록만 고르고, 탐색기가 없으면 거르는 중이어도 모두 고른다", () => {
+  const targets = (query, isTreeHidden) =>
+    selectAllTargets(parts, { query, isTreeHidden }).map((part) => part.id);
+
+  assert.deepEqual(targets("door", false), ["p0", "p2"]);
+  assert.deepEqual(targets("door", true), ["p0", "p1", "p2", "p3"]);
+  assert.deepEqual(targets("", false), ["p0", "p1", "p2", "p3"]);
 });
