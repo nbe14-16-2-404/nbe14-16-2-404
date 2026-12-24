@@ -21,26 +21,25 @@ import Pagination from "@/domain/vocabulary/components/Pagination";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
 const PAGE_SIZE = 10;
+// 최근 플레이한 게임을 이만큼만 기다리고, 넘으면 목록부터 보여 준다.
+const RECENT_GAMES_WAIT_MS = 1500;
 
 // 공개 게임 목록. 회원들이 만들어 발행한 게임을 둘러보고 이름으로 찾는다. 로그인 없이 볼 수 있다.
 export default function GameListPage() {
   const { kw, page } = readGameListParams(useSearchParams());
   const { isAuthChecked, isLogin, loginMember } = useAuthContext();
   const isFirstPage = !kw && page === 1;
-  const recentGames = useRecentGames(
-    isLogin && isFirstPage ? loginMember.id : null,
-  );
-  // 최근 플레이한 게임이 나중에 나타나거나 사라지면 목록이 움직여 다른 게임을 누르게 된다. 있는지 알 때까지 목록도 기다린다.
-  const isWaiting =
-    isFirstPage && (!isAuthChecked || (isLogin && !recentGames));
+  const { recentGames, isWaiting } = useRecentGames({
+    isFirstPage,
+    isAuthChecked,
+    memberId: isLogin ? loginMember.id : null,
+  });
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">게임 둘러보기</h1>
       <SearchForm kw={kw} />
-      {recentGames && recentGames.length > 0 && (
-        <RecentGames games={recentGames} />
-      )}
+      {recentGames.length > 0 && <RecentGames games={recentGames} />}
       {/* 검색어가 바뀌면 앞의 결과를 지우고 새로 불러온다. 쪽만 바뀌면 받을 때까지 앞의 쪽을 보여 준다. */}
       <GameList key={kw} kw={kw} page={page} isWaiting={isWaiting} />
     </div>
@@ -83,30 +82,54 @@ function SearchForm({ kw }: { kw: string }) {
   );
 }
 
-// 최근 플레이한 게임을 불러온다. 아직 모르면 null. 곁들이는 정보라, 불러오지 못하면 없는 것으로 본다.
-function useRecentGames(memberId: number | null) {
-  const [recent, setRecent] = useState<{
-    memberId: number;
-    games: PublicGameAppDto[];
-  } | null>(null);
+// 최근 플레이한 게임을 불러온다. 첫 쪽에만 보여 준다.
+// 이 줄이 나중에 나타나거나 카드 순서가 바뀌면 다른 게임을 누르게 된다. 무엇을 보여 줄지 정해질 때까지 isWaiting이 true이고, 그동안 목록도 기다린다.
+// 곁들이는 정보라, 불러오지 못하거나 늦으면 없는 것으로 보고 목록을 먼저 보여 준다.
+function useRecentGames({
+  isFirstPage,
+  isAuthChecked,
+  memberId,
+}: {
+  isFirstPage: boolean;
+  isAuthChecked: boolean;
+  memberId: number | null;
+}) {
+  // 아직 정해지지 않았으면 null. 한번 정해지면 이 화면을 떠날 때까지 바꾸지 않아, 늦게 온 응답은 버려진다.
+  const [games, setGames] = useState<PublicGameAppDto[] | null>(null);
 
   useEffect(() => {
-    if (memberId === null) return;
+    if (!isFirstPage) return;
+    // 로그인 확인이 늦어도 목록이 나오게, 확인을 기다리는 시간까지 함께 센다.
+    const timer = setTimeout(
+      () => setGames((prev) => prev ?? []),
+      RECENT_GAMES_WAIT_MS,
+    );
+
+    return () => {
+      clearTimeout(timer);
+      // 이 화면은 떠나도 상태가 남는다. 플레이하고 돌아오면 순서가 바뀌므로 비우고 다시 기다린다.
+      setGames(null);
+    };
+  }, [isFirstPage]);
+
+  useEffect(() => {
+    if (!isFirstPage || memberId === null) return;
     let ignore = false;
 
     getRecentGames().then((res) => {
-      if (!ignore) setRecent({ memberId, games: res.ok ? res.data : [] });
+      if (!ignore) setGames((prev) => prev ?? (res.ok ? res.data : []));
     });
 
     return () => {
       ignore = true;
-      // 이 화면은 떠나도 상태가 남는다. 기록이 없던 회원이 플레이하고 돌아오면 새로 생긴 줄이 목록을 밀어내므로 다시 기다리게 한다.
-      setRecent((prev) => (prev?.games.length ? prev : null));
     };
-  }, [memberId]);
+  }, [isFirstPage, memberId]);
 
-  // 다른 계정으로 로그인했으면 이전 계정의 기록은 보여 주지 않는다.
-  return recent?.memberId === memberId ? recent.games : null;
+  const isGuest = isAuthChecked && memberId === null;
+  return {
+    recentGames: isFirstPage && memberId !== null ? (games ?? []) : [],
+    isWaiting: isFirstPage && !isGuest && games === null,
+  };
 }
 
 function RecentGames({ games }: { games: PublicGameAppDto[] }) {
