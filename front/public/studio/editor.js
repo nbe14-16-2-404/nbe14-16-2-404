@@ -292,10 +292,12 @@ function moveSelected() {
   markDirty();
 }
 
-/** 화살표 키로 옮기기. 화면을 클릭한 뒤처럼 아무 칸에도 포커스가 없을 때만 한다 */
+/** 화살표 키로 옮기기. 입력 칸에 있을 때는 하지 않는다. "＋ 블록" 을 누르고 바로 옮길 수 있게 버튼은 괜찮다 */
 function nudge(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (document.activeElement !== document.body) return;
+  const focused = document.activeElement;
+  const isButton = focused.matches("button.btn");
+  if (focused !== document.body && !isButton) return;
   if (!selected.size || !canEditMap()) return;
   const right = new THREE.Vector3().setFromMatrixColumn(
     view.camera.matrixWorld,
