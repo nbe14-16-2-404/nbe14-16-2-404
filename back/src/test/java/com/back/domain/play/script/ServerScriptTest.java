@@ -521,9 +521,60 @@ class ServerScriptTest {
     }
 
     private static ServerScript fadeObby(Recorder r) {
+        return sample("fade-obby", r);
+    }
+
+    private static ServerScript sample(String name, Recorder r) {
         JsonMapper json = JsonMapper.builder().build();
-        GameSample sample = new GameSampleService(json).load("fade-obby");
+        GameSample sample = new GameSampleService(json).load(name);
         return new ServerScript(sample.place().script, sample.place().modules, json.writeValueAsString(sample.place().parts), r);
+    }
+
+    @Test
+    void 점프맵_샘플_용암에_닿으면_자기_체크포인트로_돌아가고_안내는_한_번만_나온다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("lava-jump", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            touch(s, "u1", "checkpoint");
+            r.calls.clear();
+            for (String id : List.of("u1", "u1", "u2")) touch(s, id, "lava");
+        }
+        assertThat(r.calls).containsExactly(
+                "teleport u1 [0,8.6,-66]",
+                "message u1 🔥 앗 뜨거워! 체크포인트에서 다시 시작해요",
+                "teleport u1 [0,8.6,-66]",
+                "respawn u2",
+                "message u2 🔥 앗 뜨거워! 처음부터 다시 시작해요");
+    }
+
+    @Test
+    void 점프맵_샘플_골인하면_기록을_남기고_처음부터_다시_한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("lava-jump", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            touch(s, "u1", "checkpoint");
+            touch(s, "u1", "goal");
+            touch(s, "u1", "goal"); // 골 위에서 또 닿아도 한 번만 센다
+            assertThat(r.calls).filteredOn(c -> c.startsWith("broadcast 🎉 철수 님 골인!")).hasSize(1);
+            assertThat(r.calls).anyMatch(c -> c.startsWith("stat u1 최고 기록(초) "))
+                    .anyMatch(c -> c.startsWith("setPart record text \"서버 최고 기록\\n철수 "));
+            assertThat(r.store.get("best")).contains("철수");
+
+            // 기다리는 동안 나간 사람은 건너뛰고, 남은 사람은 체크포인트 없이 처음부터
+            touch(s, "u2", "goal");
+            s.dispatch("leave", "{\"id\":\"u2\"}");
+            r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
+            assertThat(r.calls).contains("respawn u1").doesNotContain("respawn u2")
+                    .noneMatch(c -> c.startsWith("log error"));
+            r.calls.clear();
+            touch(s, "u1", "lava");
+            assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
+            touch(s, "u1", "goal"); // 새 판도 다시 골인할 수 있다
+            assertThat(r.calls).anyMatch(c -> c.startsWith("broadcast 🎉 철수"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
     }
 
     @Test

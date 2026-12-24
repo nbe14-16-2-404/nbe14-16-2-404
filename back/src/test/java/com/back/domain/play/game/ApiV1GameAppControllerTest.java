@@ -177,6 +177,24 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("템플릿으로 만들기: 3D 점프맵도 목록에 나오고, 만들면 스크립트 오류가 없다")
+    @WithUserDetails("user1")
+    void createFromLavaJump() throws Exception {
+        mvc.perform(get(URL + "/templates"))
+                .andExpect(jsonPath("$.data[?(@.name == 'lava-jump')].title").value("용암 점프맵"));
+
+        String created = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+                        {"title": "우리 반 점프맵", "template": "lava-jump"}"""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.dimension").value("3d"))
+                .andReturn().getResponse().getContentAsString();
+
+        mvc.perform(get(URL + "/" + JsonPath.<Integer>read(created, "$.data.id") + "/draft"))
+                .andExpect(jsonPath("$.data.place.parts.length()").value(gameSampleService.load("lava-jump").place().parts.size()))
+                .andExpect(jsonPath("$.data.scriptError").doesNotExist());
+    }
+
+    @Test
     @DisplayName("템플릿으로 만들기: 설명을 비우면 템플릿 설명을 쓰고, 적으면 적은 설명을 쓴다")
     @WithUserDetails("user1")
     void createFromTemplateDescription() throws Exception {
