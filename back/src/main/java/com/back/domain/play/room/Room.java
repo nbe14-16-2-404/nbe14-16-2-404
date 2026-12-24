@@ -75,6 +75,8 @@ public class Room implements HostApi.Target {
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_SCREEN_TEXT_CHARS = 100;
     static final int MAX_SCREEN_TEXT_LINES = 5;
+    static final int MAX_KEY_LABEL_CHARS = 20;
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_EARLY_LOGS = 50;
     /** print 가 위의 한도를 다 채워도 오류는 보이게, 오류만 더 쓸 수 있는 자리 */
@@ -154,6 +156,9 @@ public class Room implements HostApi.Target {
     private final Set<String> listenedKeys = new LinkedHashSet<>();
     /** 그중 아직 화면에 알리지 않은 것 */
     private final Set<String> newListenedKeys = new LinkedHashSet<>();
+    /** 받는 키마다 화면에 보여 줄 설명. 설명이 없는 키는 들어 있지 않다 */
+    private final Map<String, String> keyLabels = new HashMap<>();
+    private boolean keyLabelsDirty;
     private final InputRest inputRest = new InputRest();
     /** 색이 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
     private final Set<String> recoloredPlayers = new LinkedHashSet<>();
@@ -334,6 +339,7 @@ public class Room implements HostApi.Target {
         for (Part part : parts.values()) partList.add(partJson(part));
         clickableParts.forEach(init.putArray("clickable")::add);
         listenedKeys.forEach(init.putArray("keys")::add);
+        putKeyLabels(init);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
@@ -588,6 +594,10 @@ public class Room implements HostApi.Target {
             newListenedKeys.forEach(msg.putArray("keys")::add);
             newListenedKeys.clear();
         }
+        if (keyLabelsDirty) {
+            keyLabelsDirty = false;
+            putKeyLabels(msg);
+        }
         broadcast(msg);
 
         for (PlayerState p : players.values()) {
@@ -792,6 +802,25 @@ public class Room implements HostApi.Target {
         // 스크립트가 내장 함수를 바꿔 runtime.js 의 검사를 피해도, 화면에 보내는 목록이 끝없이 늘지 않게 한다
         if (!key.matches("[A-Z0-9]")) return;
         if (listenedKeys.add(key)) newListenedKeys.add(key);
+    }
+
+    @Override
+    public void setKeyLabel(String key, String label) {
+        if (!listenedKeys.contains(key)) return;
+        // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
+        String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
+        String shown = clip(line, MAX_KEY_LABEL_CHARS).strip();
+        String before = shown.isEmpty() ? keyLabels.remove(key) : keyLabels.put(key, shown);
+        if (!shown.equals(before == null ? "" : before)) keyLabelsDirty = true;
+    }
+
+    /** 키를 등록한 순서대로 모두 담는다. {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다 */
+    private void putKeyLabels(ObjectNode msg) {
+        ArrayNode list = msg.putArray("keyLabels");
+        for (String key : listenedKeys) {
+            String label = keyLabels.get(key);
+            if (label != null) list.addObject().put("key", key).put("label", label);
+        }
     }
 
     @Override
