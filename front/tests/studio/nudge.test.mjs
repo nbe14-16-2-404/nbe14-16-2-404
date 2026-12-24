@@ -6,6 +6,8 @@ import { moveAll } from "../../public/studio/multi-edit.js";
 import {
   dragDelta,
   dragSize,
+  dragSizeByAxis,
+  dragSizeEvenly,
   nudgeDelta,
   readStep,
 } from "../../public/studio/nudge.js";
@@ -94,6 +96,21 @@ test("크기는 처음 크기에서 간격만큼씩 바뀌고 0.1보다 작아�
   assert.deepEqual(dragSize([1, 4, 0.1], [1.2, 9, 0.1], 5), [1, 9, 0.1]);
   assert.deepEqual(dragSize([4, 1, 0.3], [-3, 0, 0.3], 0.5), [0.5, 0.5, 0.3]);
   assert.deepEqual(dragSize([0.3, 1, 4], [0, 0, 0], 0.1), [0.1, 0.1, 0.1]);
+});
+
+test("크기 손잡이의 가운데를 끌면 끈 거리만큼 같은 비율로 바뀌고 최소 크기에서 멈춘다", () => {
+  assert.deepEqual(dragSizeEvenly([4, 2, 4], 0, 0.5), [4, 2, 4]);
+  assert.deepEqual(dragSizeEvenly([4, 2, 4], 2, 0.5), [8, 4, 8]);
+  assert.deepEqual(dragSizeEvenly([4, 2, 4], -1, 0.5), [2, 1, 2]);
+  assert.deepEqual(dragSizeEvenly([4, 2, 4], -100, 0.5), [0.5, 0.5, 0.5]);
+});
+
+test("한 축이나 두 축의 크기 손잡이는 중심 가까이를 잡아도 끈 거리만큼만 바뀐다", () => {
+  const size = (axis, start, end) =>
+    dragSizeByAxis([4, 2, 4], axis, start, end, 0.5);
+  assert.deepEqual(size("X", [0.01, 0, 0], [1.01, 9, 9]), [6, 2, 4]);
+  assert.deepEqual(size("X", [-3, 0, 0], [-4, 0, 0]), [6, 2, 4]); // 왼쪽 손잡이는 왼쪽으로 끌면 커진다
+  assert.deepEqual(size("XY", [0.1, 0.1, 0], [-0.9, 1.1, 0]), [2, 4, 4]);
 });
 
 test("기억해 둔 간격이 고를 수 없는 값이면 0.5로 본다", () => {

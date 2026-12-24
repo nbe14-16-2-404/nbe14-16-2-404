@@ -16,7 +16,7 @@ export const readStep = (saved) =>
 export const dragDelta = (from, to, step) =>
   to.map((v, axis) => round(Math.round((v - from[axis]) / step) * step));
 
-/** 크기 손잡이를 끌었을 때의 크기. 처음 크기에서 간격만큼씩 바뀌고, 최소 크기보다 작아지기 전에 멈춘다 */
+/** 크기를 from 에서 to 로 바꿀 때의 크기. 처음 크기에서 간격만큼씩 바뀌고, 최소 크기보다 작아지기 전에 멈춘다 */
 export function dragSize(from, to, step) {
   return to.map((v, axis) => {
     // 나눈 값의 소수 오차 때문에 한 칸 먼저 멈추지 않게 조금 뺀다
@@ -24,6 +24,34 @@ export function dragSize(from, to, step) {
     const count = Math.max(min, Math.round((v - from[axis]) / step));
     return round(from[axis] + count * step);
   });
+}
+
+/**
+ * 크기 손잡이의 가운데를 끌었을 때의 크기. 가장 긴 변의 양 끝이 마우스를 따라오도록 모든 변을 같은 비율로 바꾼다.
+ * @param distance 마우스를 옮긴 거리. 줄이는 쪽이면 음수
+ */
+export function dragSizeEvenly(from, distance, step) {
+  const ratio = 1 + (2 * distance) / Math.max(...from);
+  return dragSize(
+    from,
+    from.map((v) => v * ratio),
+    step,
+  );
+}
+
+/**
+ * 한 축이나 두 축의 크기 손잡이를 끌었을 때의 크기. 잡은 쪽 면이 마우스를 따라온다.
+ * @param axis 잡은 손잡이의 축. "X", "XY" 등
+ * @param start 누른 곳. 블록 중심에서 잰 [x, y, z]
+ * @param end 지금 마우스가 있는 곳
+ */
+export function dragSizeByAxis(from, axis, start, end, step) {
+  const to = from.map((v, i) => {
+    if (!axis.includes("XYZ"[i])) return v;
+    const outward = start[i] < 0 ? -1 : 1; // 중심에서 멀어지는 쪽으로 끌면 커진다
+    return v + 2 * outward * (end[i] - start[i]);
+  });
+  return dragSize(from, to, step);
 }
 
 /**

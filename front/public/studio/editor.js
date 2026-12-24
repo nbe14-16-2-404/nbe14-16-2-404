@@ -32,7 +32,13 @@ import {
   setField,
   sharedValue,
 } from "./multi-edit.js";
-import { dragDelta, dragSize, nudgeDelta, readStep } from "./nudge.js";
+import {
+  dragDelta,
+  dragSizeByAxis,
+  dragSizeEvenly,
+  nudgeDelta,
+  readStep,
+} from "./nudge.js";
 import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
@@ -274,13 +280,35 @@ function attachGizmo() {
   else gizmo.detach();
 }
 
+/**
+ * 크기 손잡이를 끌었을 때의 크기.
+ * three.js 는 블록 중심에서 누른 곳까지의 거리로 나눈 비율을 준다. 중심 가까이를 누르면 조금만 끌어도 수십 배가 되어 끈 거리로 직접 구한다
+ */
+function draggedSize() {
+  const { axis, pointStart, pointEnd } = gizmo;
+  if (axis !== "XYZ")
+    return dragSizeByAxis(
+      drag.size,
+      axis,
+      pointStart.toArray(),
+      pointEnd.toArray(),
+      step,
+    );
+  // 가운데는 모든 변을 함께 바꾼다. 화면에서 오른쪽이나 위로 끌면 커지고, 왼쪽이나 아래로 끌면 작아진다
+  const moved = pointEnd.clone().sub(pointStart);
+  const [right, up] = [0, 1].map((column) =>
+    new THREE.Vector3().setFromMatrixColumn(view.camera.matrixWorld, column),
+  );
+  return dragSizeEvenly(drag.size, moved.dot(right) + moved.dot(up), step);
+}
+
 /** 기즈모로 끌 때: 끌기 시작한 때부터 간격만큼씩 블록 데이터를 옮기거나 키운다 */
 function onGizmoChange() {
   const parts = selectedParts();
   const { object } = gizmo;
   if (!parts.length || !object) return;
   if (gizmo.mode === "scale") {
-    parts[0].size = dragSize(drag.size, object.scale.toArray(), step);
+    parts[0].size = draggedSize();
   } else {
     const delta = dragDelta(drag.position, object.position.toArray(), step);
     if (dimension === "2d") delta[2] = 0;
@@ -677,7 +705,8 @@ function restore(step) {
 }
 
 function setMode(mode) {
-  if (selected.size > 1) return;
+  // 끄는 동안에 바꾸면 옮긴 거리를 크기로 잘못 읽어 블록이 갑자기 커진다
+  if (selected.size > 1 || gizmo.dragging) return;
   gizmoMode = mode;
   attachGizmo();
 }
