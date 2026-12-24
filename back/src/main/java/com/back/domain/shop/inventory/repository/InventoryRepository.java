@@ -5,7 +5,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 인벤토리 조회용 저장소. 구매(Purchase)를 읽기만 한다.
@@ -20,4 +22,8 @@ public interface InventoryRepository extends Repository<Purchase, Long> {
      */
     @Query("select p from Purchase p join fetch p.product where p.buyer.id = :buyerId order by p.id desc")
     List<Purchase> findByBuyerIdWithProduct(@Param("buyerId") long buyerId);
+
+    /** 넘긴 상품 중 회원이 이미 산 상품의 id. 상점 목록 한 쪽에 "보유 중"을 붙일 때 한 번에 물어본다. */
+    @Query("select p.product.id from Purchase p where p.buyer.id = :buyerId and p.product.id in :productIds")
+    Set<Long> findOwnedProductIds(long buyerId, Collection<Long> productIds);
 }

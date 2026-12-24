@@ -12,6 +12,7 @@ const MENUS = [
   { href: "/games", label: "끝말잇기", memberOnly: false },
   { href: "/studio", label: "내 게임", memberOnly: true },
   { href: "/friends", label: "친구", memberOnly: true },
+  { href: "/shop", label: "상점", memberOnly: true },
   { href: "/wallet", label: "지갑", memberOnly: true },
   { href: "/inventory", label: "인벤토리", memberOnly: true },
   { href: "/vocabularies", label: "단어장", memberOnly: true },
