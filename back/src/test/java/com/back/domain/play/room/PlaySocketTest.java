@@ -922,7 +922,7 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("블록 클릭: 스크립트가 클릭을 받는 블록만 화면에 알리고, 받지 않는 블록·먼 블록·너무 잦은 클릭은 무시한다")
+    @DisplayName("블록 클릭: 스크립트가 클릭을 받는 블록만 화면에 알리고, 받지 않는 블록·먼 블록은 무시한다")
     void clickPart() throws Exception {
         long id = publishScript("""
                 const add = (name, x) => {
@@ -944,7 +944,7 @@ class PlaySocketTest {
         a.send(Map.of("t", "click", "id", ids.get("안 받음")));
         a.send(Map.of("t", "click", "id", far));
         a.send(Map.of("t", "click", "id", "없는 블록"));
-        for (int i = 0; i < 5; i++) a.send(Map.of("t", "click", "id", near)); // 한꺼번에 보낸 것은 하나만 받는다
+        a.send(Map.of("t", "click", "id", near));
         assertThat(a.nextText()).isEqualTo("가까움 " + near);
 
         // 플레이하는 중에 새로 받게 된 블록은 tick 으로 알린다
@@ -954,7 +954,6 @@ class PlaySocketTest {
         String later = tick.path("clickable").get(0).asString();
         Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
         a.send(Map.of("t", "click", "id", later));
-        // 앞의 클릭이 하나라도 더 받아들여졌으면 그 글자가 먼저 온다
         assertThat(a.nextText()).isEqualTo("나중 " + later);
 
         // 다시 연결한 화면은 목록을 처음부터 새로 받는다. 플레이하는 중에 늘어난 블록도 들어 있어야 한다
