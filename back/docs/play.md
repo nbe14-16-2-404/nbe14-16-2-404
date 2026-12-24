@@ -145,6 +145,7 @@ players.onJoin((player) => shop.open(player));
 | 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
 | — | 스크립트의 `datastore.remove(key)` | 키가 게임마다 1,000개까지라, 다 찼을 때 쓰지 않는 키를 지울 수 있어야 한다 |
 | — | 스크립트의 `market.hasProduct(code)` | `market.prompt`는 등록되지 않은 상품이면 오류를 낸다. 상품을 등록하기 전에도 게임이 돌아가게 하려면 먼저 물어볼 수 있어야 한다 |
+| — | `GET /api/v1/game-apps/{id}/products` | 에디터에서 등록한 상품을 주인이 다시 볼 수 있어야 한다 |
 
 ## 에디터 화면
 
@@ -164,6 +165,7 @@ players.onJoin((player) => shop.open(player));
 | 9 | `script-errors.js` | 공개 게임에서 난 스크립트 오류 목록 |
 | 10 | `draft-backup.js` | 저장하지 않은 편집을 브라우저에 보관하고 찾기 |
 | 11 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
+| 12 | `products.js` | 게임에서 파는 상품 등록과 목록 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 

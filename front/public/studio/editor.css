@@ -454,6 +454,32 @@ textarea#script {
 .script-error-list .old code {
   color: #777;
 }
+.product-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.product-form {
+  display: grid !important;
+  grid-template-columns: 1fr auto;
+  gap: 4px !important;
+  padding: 0 !important;
+}
+.product-form input {
+  width: 100% !important;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+.product-form input[name="productCode"],
+.product-form input[name="productName"] {
+  grid-column: 1 / -1;
+}
 .secret-form {
   display: flex;
   gap: 4px;
