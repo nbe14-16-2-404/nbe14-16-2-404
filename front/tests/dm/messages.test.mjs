@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  EMPTY_CONVERSATION,
   applyLatestPage,
   belongsTo,
   canSend,
+  draftAfterSent,
   mergeMessages,
   parseMemberId,
 } from "../../src/domain/dm/messages.ts";
@@ -33,58 +35,134 @@ test("서버 응답은 최근 것부터 오지만 화면 목록은 오래된 것
   assert.deepEqual(ids(mergeMessages([], [msg(3), msg(2), msg(1)])), [1, 2, 3]);
 });
 
-test("처음 받은 쪽은 그대로 쓰고 nextCursor도 받는다", () => {
-  const result = applyLatestPage([], null, {
-    messages: [msg(40), msg(39)],
-    nextCursor: 39,
-  });
+const state = (messageIds, nextCursor, syncedId) => ({
+  messages: messageIds.map((id) => msg(id)),
+  nextCursor,
+  syncedId,
+});
+
+// id가 from부터 to까지인 최근 쪽 (서버처럼 최근 것부터)
+const page = (from, to, nextCursor) => {
+  const messages = [];
+  for (let id = to; id >= from; id--) messages.push(msg(id));
+
+  return { messages, nextCursor };
+};
+
+test("처음 받은 쪽은 그대로 쓰고 nextCursor와 받은 곳을 기억한다", () => {
+  const result = applyLatestPage(EMPTY_CONVERSATION, page(39, 40, 39));
 
   assert.deepEqual(ids(result.messages), [39, 40]);
   assert.equal(result.nextCursor, 39);
+  assert.equal(result.syncedId, 40);
 });
 
-test("다시 받은 쪽이 화면 목록과 이어지면 합치고, 오래된 쪽 위치는 그대로 둔다", () => {
-  // 화면에는 이전 메시지를 더 불러와 5~10이 있고, 더 오래된 쪽의 위치는 5다
-  const existing = [5, 6, 7, 8, 9, 10].map((id) => msg(id));
+test("첫 쪽을 받기 전에 메시지가 먼저 들어와 있어도 더 오래된 쪽의 위치를 받는다", () => {
+  // 첫 조회가 끝나기 전에 실시간으로 60이 왔다. 커서는 '더 없음'이 아니라 '아직 모름'이다.
+  const result = applyLatestPage(state([60], null, null), page(31, 60, 31));
 
-  const result = applyLatestPage(existing, 5, {
-    messages: [msg(12), msg(11), msg(10), msg(9)],
-    nextCursor: 9,
-  });
+  assert.equal(result.messages.length, 30);
+  assert.equal(result.nextCursor, 31);
+  assert.equal(result.syncedId, 60);
+});
+
+test("첫 쪽보다 새 메시지가 먼저 들어와 있으면 합친다", () => {
+  // 조회를 보낸 뒤 61을 내가 보냈고, 조회 결과에는 60까지만 있다
+  const result = applyLatestPage(state([61], null, null), page(31, 60, 31));
+
+  assert.equal(result.messages.length, 31);
+  assert.equal(result.messages.at(-1).id, 61);
+  assert.equal(result.nextCursor, 31);
+});
+
+test("다시 받은 쪽이 지난번에 받은 곳과 이어지면 합치고, 더 불러온 옛 메시지와 그 위치는 그대로 둔다", () => {
+  // 화면에는 이전 메시지를 더 불러와 5~10이 있고, 더 오래된 쪽의 위치는 5다
+  const result = applyLatestPage(
+    state([5, 6, 7, 8, 9, 10], 5, 10),
+    page(9, 12, 9),
+  );
 
   assert.deepEqual(ids(result.messages), [5, 6, 7, 8, 9, 10, 11, 12]);
   assert.equal(result.nextCursor, 5);
+  assert.equal(result.syncedId, 12);
 });
 
-test("다시 받은 쪽이 화면 목록과 이어지지 않으면 받은 쪽으로 바꾼다 (사이가 빠지지 않게)", () => {
-  const existing = [1, 2, 3].map((id) => msg(id));
-
+test("다시 받은 쪽이 이어지지 않으면 받은 쪽부터 다시 시작한다 (사이가 빠지지 않게)", () => {
   // 끊긴 동안 4~50이 왔고, 최근 쪽은 21~50이다. 4~20이 빠진 채로 이어 붙이면 안 된다.
-  const latest = [];
-  for (let id = 50; id >= 21; id--) latest.push(msg(id));
-  const result = applyLatestPage(existing, null, {
-    messages: latest,
-    nextCursor: 21,
-  });
+  const result = applyLatestPage(state([1, 2, 3], null, 3), page(21, 50, 21));
 
   assert.equal(result.messages.length, 30);
   assert.equal(result.messages[0].id, 21);
   assert.equal(result.nextCursor, 21);
+  assert.equal(result.syncedId, 50);
 });
 
-test("받은 쪽이 대화 전체면(nextCursor가 null) 겹치지 않아도 합친다", () => {
-  const result = applyLatestPage([msg(1)], null, {
-    messages: [msg(3), msg(2)],
+test("끊긴 동안 내가 보낸 메시지가 목록 끝에 있어도 빠진 구간을 알아챈다", () => {
+  // 1~3까지 받은 뒤 끊겼고, 끊긴 동안 내가 60을 보냈다(REST라 붙는다). 그사이 상대가 4~59를 보냈다.
+  // 목록의 가장 새 id(60)로 비교하면 이어진 것처럼 보이지만, 빠짐없이 받은 곳은 3이다.
+  const result = applyLatestPage(
+    state([1, 2, 3, 60], null, 3),
+    page(31, 60, 31),
+  );
+
+  assert.equal(result.messages[0].id, 31);
+  assert.equal(result.messages.length, 30);
+  // 4~30을 다시 받을 수 있어야 한다
+  assert.equal(result.nextCursor, 31);
+});
+
+test("받은 쪽부터 다시 시작할 때, 조회하는 사이 온 더 새 메시지는 남긴다", () => {
+  // 재연결 직후 구독으로 61이 먼저 붙었고, 조회 결과는 31~60이다
+  const result = applyLatestPage(
+    state([1, 2, 3, 61], null, 3),
+    page(31, 60, 31),
+  );
+
+  assert.deepEqual(
+    [result.messages[0].id, result.messages.at(-1).id],
+    [31, 61],
+  );
+  assert.equal(result.syncedId, 60);
+});
+
+test("받은 쪽이 대화 전체면(nextCursor가 null) 겹치지 않아도 합치고, 더 오래된 쪽은 없다", () => {
+  const result = applyLatestPage(state([1], null, 1), page(2, 3, null));
+
+  assert.deepEqual(ids(result.messages), [1, 2, 3]);
+  assert.equal(result.nextCursor, null);
+});
+
+test("대화가 비어 있으면 빈 목록이 되고, 한 쪽을 받은 것으로 기억한다", () => {
+  const result = applyLatestPage(EMPTY_CONVERSATION, {
+    messages: [],
     nextCursor: null,
   });
 
-  assert.deepEqual(ids(result.messages), [1, 2, 3]);
+  assert.deepEqual(result, { messages: [], nextCursor: null, syncedId: 0 });
 });
 
-test("대화가 비어 있으면 빈 목록이 된다", () => {
-  const result = applyLatestPage([], null, { messages: [], nextCursor: null });
+test("빈 대화에서 시작해 실시간으로만 쌓인 뒤 다시 받아도 빠진 것으로 보지 않는다", () => {
+  // 빈 대화를 받은 뒤(syncedId 0) 실시간으로 1, 2가 왔고, 다시 연결해 1~2를 받았다
+  const result = applyLatestPage(state([1, 2], null, 0), page(1, 2, null));
 
-  assert.deepEqual(result, { messages: [], nextCursor: null });
+  assert.deepEqual(ids(result.messages), [1, 2]);
+});
+
+test("다시 받았는데 비어 있으면 그대로 둔다", () => {
+  const before = state([1, 2], null, 2);
+
+  assert.equal(
+    applyLatestPage(before, { messages: [], nextCursor: null }),
+    before,
+  );
+});
+
+test("보낸 뒤 입력창: 그대로면 비우고, 이어 쓴 글은 남기고, 고친 글은 건드리지 않는다", () => {
+  assert.equal(draftAfterSent("안녕", "안녕"), "");
+  assert.equal(draftAfterSent("안녕\n잘 지내?", "안녕"), "잘 지내?");
+  assert.equal(draftAfterSent("안녕하세요", "안녕"), "하세요");
+  assert.equal(draftAfterSent("반가워", "안녕"), "반가워");
+  assert.equal(draftAfterSent("", "안녕"), "");
 });
 
 test("상대가 보낸 것과 내가 그 상대에게 보낸 것만 그 대화에 속한다", () => {

@@ -4,11 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { getMessages, sendMessage } from "@/domain/dm/api";
 import {
-  type DmMessage,
+  type ConversationState,
+  EMPTY_CONVERSATION,
   MAX_CONTENT_LENGTH,
   applyLatestPage,
   belongsTo,
   canSend,
+  draftAfterSent,
   mergeMessages,
 } from "@/domain/dm/messages";
 import {
@@ -40,11 +42,12 @@ export default function Conversation({
   friendNickname,
   online,
 }: Props) {
-  // 오래된 것부터. 위에서 아래로 그대로 그린다.
-  const [messages, setMessages] = useState<DmMessage[]>([]);
-  // 더 오래된 메시지가 있으면 그 위치. 없으면 null
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  // 메시지 목록(오래된 것부터), 더 오래된 쪽의 위치, 빠짐없이 받은 곳을 함께 둔다. 셋은 같이 바뀌어야 한다.
+  const [conversation, setConversation] =
+    useState<ConversationState>(EMPTY_CONVERSATION);
+  const { messages, nextCursor } = conversation;
+  // 최근 쪽을 한 번이라도 받았는지
+  const loaded = conversation.syncedId !== null;
   const [errorMsg, setErrorMsg] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState("");
@@ -58,13 +61,6 @@ export default function Conversation({
   const stickToBottomRef = useRef(true);
   // 이전 메시지를 위에 붙이기 직전의 목록 높이. 붙인 뒤 그만큼 내려서 보던 자리를 지킨다.
   const heightBeforeOlderRef = useRef<number | null>(null);
-  // 최근 쪽을 받는 동안 state가 바뀔 수 있어, 반영할 때는 가장 새 값을 읽는다.
-  const latestRef = useRef({ messages, nextCursor });
-
-  useEffect(() => {
-    latestRef.current = { messages, nextCursor };
-  });
-
   useEffect(() => {
     let ignore = false;
 
@@ -76,14 +72,8 @@ export default function Conversation({
         return;
       }
 
-      const applied = applyLatestPage(
-        latestRef.current.messages,
-        latestRef.current.nextCursor,
-        res.data,
-      );
-      setMessages(applied.messages);
-      setNextCursor(applied.nextCursor);
-      setLoaded(true);
+      // 받는 동안 실시간 메시지가 붙었을 수 있어, 반영하는 시점의 상태에 합친다.
+      setConversation((prev) => applyLatestPage(prev, res.data));
       setErrorMsg("");
     });
 
@@ -96,7 +86,10 @@ export default function Conversation({
   useDmEvents((message) => {
     if (!belongsTo(message, myId, friendId)) return;
 
-    setMessages((prev) => mergeMessages(prev, [message]));
+    setConversation((prev) => ({
+      ...prev,
+      messages: mergeMessages(prev.messages, [message]),
+    }));
   });
 
   // 끊긴 동안 온 메시지는 실시간으로 받지 못했으므로, 다시 연결되면 최근 쪽을 다시 받는다.
@@ -119,8 +112,10 @@ export default function Conversation({
   const loadOlder = async () => {
     if (nextCursor === null || loadingOlder) return;
 
+    const cursor = nextCursor;
+
     setLoadingOlder(true);
-    const res = await getMessages(friendId, nextCursor);
+    const res = await getMessages(friendId, cursor);
     setLoadingOlder(false);
 
     if (!res.ok) {
@@ -129,17 +124,29 @@ export default function Conversation({
     }
 
     heightBeforeOlderRef.current = listRef.current?.scrollHeight ?? null;
-    setMessages((prev) => mergeMessages(prev, res.data.messages));
-    setNextCursor(res.data.nextCursor);
+    setConversation((prev) => {
+      // 받는 사이 목록이 새로 시작됐으면(다시 연결돼 사이가 빠진 경우) 이 쪽은 버린다.
+      // 예전 위치에서 받은 것이라, 붙이면 새 목록과의 사이가 빈다.
+      if (prev.nextCursor !== cursor) return prev;
+
+      return {
+        ...prev,
+        messages: mergeMessages(prev.messages, res.data.messages),
+        nextCursor: res.data.nextCursor,
+      };
+    });
     setErrorMsg("");
   };
 
   const send = async () => {
     if (sending || !canSend(draft)) return;
 
+    // 보내는 동안에도 입력창은 열려 있어 이어 쓸 수 있다. 무엇을 보냈는지 기억해 둔다.
+    const sent = draft;
+
     setSending(true);
     setSendErrorMsg("");
-    const res = await sendMessage(friendId, draft);
+    const res = await sendMessage(friendId, sent);
     setSending(false);
 
     // 실패하면 쓴 내용을 그대로 둔다. 다시 보낼 수 있어야 한다.
@@ -149,8 +156,12 @@ export default function Conversation({
     }
 
     stickToBottomRef.current = true;
-    setMessages((prev) => mergeMessages(prev, [res.data]));
-    setDraft("");
+    setConversation((prev) => ({
+      ...prev,
+      messages: mergeMessages(prev.messages, [res.data]),
+    }));
+    // 보내는 동안 이어 쓴 글은 지우지 않는다.
+    setDraft((current) => draftAfterSent(current, sent));
   };
 
   return (
