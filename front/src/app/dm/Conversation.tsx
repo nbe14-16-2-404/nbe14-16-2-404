@@ -67,6 +67,18 @@ export default function Conversation({
   // 읽음 표시가 연달아 실패한 횟수와, 다시 보내려고 올리는 값
   const markFailuresRef = useRef(0);
   const [markRetryCount, setMarkRetryCount] = useState(0);
+  const markRetryTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // 화면이 아직 있는지. 읽음 표시의 응답이 화면이 사라진 뒤에 올 수 있다.
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(markRetryTimerRef.current);
+    };
+  }, []);
 
   const { markRead, setReadingConversation } = useDmUnread();
   const visible = usePageVisible();
@@ -126,8 +138,6 @@ export default function Conversation({
     });
     if (target === null) return;
 
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let cancelled = false;
     const before = markedReadIdRef.current;
     markedReadIdRef.current = target;
 
@@ -137,22 +147,24 @@ export default function Conversation({
         return;
       }
 
-      // 다음에 다시 보낼 수 있게 되돌린다. 그사이 더 뒤까지 보냈으면 그대로 둔다.
-      if (markedReadIdRef.current === target) markedReadIdRef.current = before;
-      if (cancelled) return;
+      // 그사이 더 뒤까지 보냈으면 그 요청이 맡는다. 되돌리지도, 다시 보내지도 않는다.
+      if (markedReadIdRef.current !== target) return;
+
+      // 다음에 다시 보낼 수 있게 되돌리고, 잠시 뒤 다시 보낸다.
+      // 응답을 기다리는 사이 이 effect가 다시 돌았어도(다시 연결됨, 탭을 가렸다 돌아옴) 여기서 예약해야 한다.
+      // 다시 돈 effect는 "이미 표시했다"고 보고 아무것도 보내지 않았기 때문이다. 화면이 사라졌을 때만 그만둔다.
+      markedReadIdRef.current = before;
+      if (!mountedRef.current) return;
 
       const delay = markReadRetryDelay(++markFailuresRef.current);
-      if (delay !== null)
-        retryTimer = setTimeout(
-          () => setMarkRetryCount((count) => count + 1),
-          delay,
-        );
-    });
+      if (delay === null) return;
 
-    return () => {
-      cancelled = true;
-      clearTimeout(retryTimer);
-    };
+      clearTimeout(markRetryTimerRef.current);
+      markRetryTimerRef.current = setTimeout(
+        () => setMarkRetryCount((count) => count + 1),
+        delay,
+      );
+    });
   }, [visible, syncedId, friendId, markRead, markRetryCount, reloadCount]);
 
   // 실시간으로 온 메시지 중 이 대화의 것만 넣는다. 다른 친구의 메시지는 안 읽은 개수로 표시된다.
