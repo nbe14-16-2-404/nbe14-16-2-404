@@ -1215,6 +1215,7 @@ class PlaySocketTest {
                 });
                 players.onChat((player, text) => {
                   if (text === '제자리') player.teleport(player.respawnPosition);
+                  else if (text === '시작 지점') { player.respawnPosition = null; player.respawn(); }
                   else player.scale = Number(text);
                 });
                 """);
@@ -1258,6 +1259,15 @@ class PlaySocketTest {
         sendScale(a, n, start, 4, 3);
         assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(3);
 
+        // 시작 지점에서도 처음 크기의 자리에 놓는다. 커진 크기에 맞춰 높이 놓으면 천장이 낮을 때 지붕 위로 올라간다
+        a.chat("시작 지점");
+        JsonNode respawned = a.next("teleport");
+        n = respawned.path("n").asInt();
+        assertThat(respawned.path("p").get(1).asDouble()).isEqualTo(start[1]);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(1);
+
+        sendScale(a, n, start, 4, 3);
+        assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(3);
         sendScale(a, n, start, 0, 1);
         assertThat(b.nextTickWith("scales").path("scales").get(0).path("scale").asDouble()).isEqualTo(1);
         assertThat(a.received).noneMatch(m -> m.contains("닿음 발밑"));
