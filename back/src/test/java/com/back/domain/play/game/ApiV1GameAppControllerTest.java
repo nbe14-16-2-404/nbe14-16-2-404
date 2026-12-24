@@ -206,7 +206,8 @@ class ApiV1GameAppControllerTest {
         mvc.perform(get(URL + "/" + gameId + "/draft"))
                 .andExpect(jsonPath("$.data.place.script").value(original.place().script))
                 .andExpect(jsonPath("$.data.place.parts.length()").value(original.place().parts.size()))
-                .andExpect(jsonPath("$.data.allowedHosts[0]").value("kdict.korean.go.kr"))
+                // 끝말잇기는 사전을 korean API로 확인해서 허용 도메인이 없다
+                .andExpect(jsonPath("$.data.allowedHosts.length()").value(0))
                 .andExpect(jsonPath("$.data.scriptError").doesNotExist());
 
         save("print(1);").andExpect(status().isOk());

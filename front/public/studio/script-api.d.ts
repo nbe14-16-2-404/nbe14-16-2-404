@@ -70,6 +70,9 @@ interface Player {
   /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null. 예: player.color = '#ff0000' */
   get color(): string | null;
   set color(value: string);
+  /** 캐릭터의 투명도. 0(보임)~1(안 보임), 처음 값은 0. 이름표와 말풍선도 함께 바뀐다. 자기 화면에서는 1이어도 흐리게 보인다. 다시 들어오면 0이다. 나간 플레이어면 null. 예: player.transparency = 1 */
+  get transparency(): number | null;
+  set transparency(value: number);
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
   /** 화면에 질문과 버튼(1~6개)을 띄우고 누른 선택지를 돌려준다. 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10) */
@@ -179,6 +182,15 @@ declare const korean: {
    * 두 글자 이상의 한글이 아니면 false. 빈 글자나 100자가 넘는 글자를 넣거나, 한도를 넘었거나 사전이 고장 나 확인하지 못하면 오류가 난다
    */
   isNoun(word: string): Promise<boolean>;
+  /**
+   * startsWith(한 글자)로 시작하는 사전 명사 하나를 무작위로 고른다. 고를 단어가 없으면 null.
+   * 두 글자 이상의 한글만 고르고, maxLength 를 주면 그보다 긴 단어는 고르지 않는다. 이미 쓴 단어가 나올 수 있다.
+   * 한도를 넘었거나 사전이 고장 나 고르지 못하면 예외가 난다. 예: await korean.randomNoun({ startsWith: '과' })
+   */
+  randomNoun(options: {
+    startsWith: string;
+    maxLength?: number;
+  }): Promise<string | null>;
 };
 
 /** 모듈(이름.js)이 return 한 값을 돌려준다. 모듈은 처음 부를 때 한 번만 실행된다. 예: const shop = require('shop') */

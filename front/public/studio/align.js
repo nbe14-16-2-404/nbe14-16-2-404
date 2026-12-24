@@ -1,5 +1,6 @@
 // 고른 블록들을 한 줄로 맞추고 같은 간격으로 벌리는 계산. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
 import { range } from "./multi-edit.js";
+import { clampPosition } from "./part-limits.js";
 
 const MIN_STEP = 0.01; // 자리는 이 단위로 반올림한다
 const EPSILON = 1e-6; // 소수 계산의 오차. 이만큼 다른 것은 같은 자리로 본다
@@ -15,7 +16,7 @@ const rounders = {
 function moveTo(part, axis, target, round = rounders.center) {
   const before = part.position[axis];
   if (Math.abs(target - before) < EPSILON) return false;
-  const after = round(target);
+  const after = clampPosition(round(target));
   if (after === before) return false;
   part.position = part.position.map((v, i) => (i === axis ? after : v));
   return true;

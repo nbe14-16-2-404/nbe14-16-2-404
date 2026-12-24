@@ -3,6 +3,7 @@ package com.back.domain.play.vocabulary;
 import com.back.domain.member.member.entity.Member;
 import com.back.domain.member.member.service.MemberService;
 import com.back.domain.vocabulary.vocabulary.service.VocabularyService;
+import com.back.domain.word.word.dto.DictionaryEntry;
 import com.back.domain.word.word.entity.Word;
 import com.back.domain.word.word.service.WordService;
 import com.back.global.exception.ServiceException;
@@ -66,6 +67,16 @@ class PlayVocabularyFailureTest {
 
     static Optional<String> get(CompletableFuture<Optional<String>> result) throws Exception {
         return result.get(3, TimeUnit.SECONDS);
+    }
+
+    PlayVocabularyService.RandomNoun randomNoun(long gameId, char firstChar) throws Exception {
+        CompletableFuture<PlayVocabularyService.RandomNoun> result = new CompletableFuture<>();
+        service.randomNoun(gameId, firstChar, 100, result::complete);
+        return result.get(3, TimeUnit.SECONDS);
+    }
+
+    static DictionaryEntry entry(String name) {
+        return new DictionaryEntry("code-" + name, name, "뜻", "명사", null, null);
     }
 
     PlayVocabularyService.NounCheck checkNoun(long gameId, String word) throws Exception {
@@ -259,5 +270,101 @@ class PlayVocabularyFailureTest {
         for (var result : slow) assertThat(result.get(3, TimeUnit.SECONDS).noun()).isFalse();
         // 하루 한도 3번 중 2번만 썼으므로, 기다리다 실패한 요청이 한도를 썼다면 이 확인은 "오늘은"으로 실패한다
         assertThat(checkNoun(3, "사과")).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
+    }
+
+    @Test
+    @DisplayName("단어 고르기: 사전 장애와 예상 밖 예외는 이유로 알리고, 고를 때마다 하루 한도를 쓴다")
+    void randomNounFailures() throws Exception {
+        when(wordService.findNounsStartingWith('가')).thenReturn(List.of(entry("가방"), entry("가방"), entry("가위")));
+        when(wordService.findNounsStartingWith('장')).thenThrow(new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다"));
+        when(wordService.findNounsStartingWith('오')).thenThrow(new IllegalStateException("비밀 정보"));
+
+        assertThat(randomNoun(1, '가').word()).isIn("가방", "가위");
+        assertThat(randomNoun(1, '장').error()).isEqualTo("사전 서비스에 연결할 수 없습니다");
+        assertThat(randomNoun(1, '오').error()).isEqualTo("사전을 확인하지 못했습니다");
+        // 하루 한도 3번을 다 썼다
+        assertThat(randomNoun(1, '가').error()).contains("오늘은");
+    }
+
+    @Test
+    @DisplayName("단어 고르기도 사전 자리를 함께 쓰고, 자리가 나지 않으면 정해진 시간 뒤 이유를 받는다")
+    void randomNounWait() throws Exception {
+        service.dictionaryWaitMs = 200;
+        for (String word : List.of("가람", "나래")) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                dictionary.await();
+                return Optional.empty();
+            });
+            service.checkNoun(1, word, result -> { });
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+
+        assertThat(randomNoun(2, '가').error()).contains("밀려");
+        verify(wordService, never()).findNounsStartingWith('가');
+    }
+
+    @Test
+    @DisplayName("단어 고르기: DB에 고를 단어가 넉넉하면 사전과 하루 한도를 쓰지 않는다")
+    void randomNounFromSaved() throws Exception {
+        List<String> saved = List.of("가방", "가위", "가지", "가족", "가게", "가수", "가을", "가슴", "가치", "가로");
+        when(wordService.findSavedNounNamesStartingWith('가')).thenReturn(saved);
+
+        // 하루 한도(3)보다 많이 골라도 된다
+        for (int i = 0; i < CALLS_PER_DAY + 2; i++) assertThat(randomNoun(1, '가').word()).isIn(saved);
+        verify(wordService, never()).findNounsStartingWith('가');
+    }
+
+    @Test
+    @DisplayName("단어 고르기: DB에 단어가 충분한지는 maxLength로 거르기 전 개수로 보고, 좁은 조건이어도 사전과 하루 한도를 쓰지 않는다")
+    void randomNounMaxLengthUsesSaved() throws Exception {
+        List<String> saved = List.of("가방", "가위", "가지", "가족", "가게", "가수", "가을", "가슴", "가치", "가나다라");
+        when(wordService.findSavedNounNamesStartingWith('가')).thenReturn(saved);
+
+        for (int i = 0; i < CALLS_PER_DAY + 2; i++) {
+            CompletableFuture<PlayVocabularyService.RandomNoun> result = new CompletableFuture<>();
+            service.randomNoun(1, '가', 2, result::complete);
+            assertThat(result.get(3, TimeUnit.SECONDS).word()).hasSize(2).isIn(saved);
+        }
+        verify(wordService, never()).findNounsStartingWith('가');
+    }
+
+    @Test
+    @DisplayName("단어 고르기: 사전 장애, 하루 한도, 사전 자리 때문에 사전에서 받지 못해도 DB에 고를 단어가 있으면 그 안에서 고른다")
+    void randomNounFallsBackToSaved() throws Exception {
+        List<String> saved = List.of("가방", "가위");
+        when(wordService.findSavedNounNamesStartingWith('가')).thenReturn(saved);
+        when(wordService.findNounsStartingWith('가')).thenThrow(new ServiceException("503-1", "사전 서비스에 연결할 수 없습니다"));
+
+        // 사전 자리를 얻지 못할 때: 다른 확인 두 개가 자리를 잡고 있다 (하루 한도 3번 중 2번을 쓴다)
+        service.dictionaryWaitMs = 200;
+        for (String word : List.of("가람", "나래")) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                dictionary.await();
+                return Optional.empty();
+            });
+            service.checkNoun(2, word, result -> { });
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        assertThat(randomNoun(1, '가').word()).isIn(saved);
+        dictionary.countDown();
+
+        // 사전 장애 (남은 하루 한도 1번을 쓴다)
+        assertThat(randomNoun(1, '가').word()).isIn(saved);
+        // 하루 한도를 다 쓴 뒤
+        assertThat(randomNoun(1, '가').word()).isIn(saved);
+        verify(wordService, times(1)).findNounsStartingWith('가');
+    }
+
+    @Test
+    @DisplayName("단어 고르기: DB에 단어가 넉넉해도 maxLength에 맞는 것이 없으면 사전을 본다")
+    void randomNounAsksDictionaryWhenNoneFits() throws Exception {
+        List<String> saved = List.of("가나다", "가나라", "가나마", "가나바", "가나사", "가나아", "가나자", "가나차", "가나카", "가나타");
+        when(wordService.findSavedNounNamesStartingWith('가')).thenReturn(saved);
+        when(wordService.findNounsStartingWith('가')).thenReturn(List.of(entry("가나다"), entry("가방")));
+
+        CompletableFuture<PlayVocabularyService.RandomNoun> result = new CompletableFuture<>();
+        service.randomNoun(1, '가', 2, result::complete);
+        assertThat(result.get(3, TimeUnit.SECONDS).word()).isEqualTo("가방");
+        verify(wordService, times(1)).findNounsStartingWith('가');
     }
 }

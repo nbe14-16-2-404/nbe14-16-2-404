@@ -16,6 +16,7 @@
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
 //  - player.color = '#ff0000'      ≈ Player.Team 의 TeamColor (팀은 없고 색만 바꾼다)
+//  - player.transparency = 1       ≈ 캐릭터 안 모든 BasePart 의 Transparency 와 Humanoid.DisplayDistanceType = None (이름표도 함께 숨긴다)
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
@@ -270,6 +271,7 @@
   const VOID_Y = -80; // Room.VOID_Y 와 같아야 한다
   const respawnHandlers = [];
   const playerColors = new Map(); // id -> 캐릭터 색 '#rrggbb'
+  const playerTransparencies = new Map(); // id -> 캐릭터 투명도 0~1
   const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
   const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
@@ -348,6 +350,14 @@
       if (!playerColors.has(this.id)) return; // 이미 나간 플레이어
       playerColors.set(this.id, color);
       host.setPlayerColor(this.id, color);
+    }
+    /** 캐릭터의 투명도 0(보임)~1(안 보임). 이름표와 말풍선도 함께 바뀐다. 다시 들어오면 0이다. 나간 플레이어면 null */
+    get transparency() { return playerTransparencies.get(this.id) ?? null; }
+    set transparency(value) {
+      const transparency = SETTERS.transparency(value);
+      if (!playerTransparencies.has(this.id)) return; // 이미 나간 플레이어
+      playerTransparencies.set(this.id, transparency);
+      host.setPlayerTransparency(this.id, transparency);
     }
     /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. ''로 지운다. 너무 길면 Room 이 자르고, 자른 값을 돌려준다 */
     get screenText() { return playerTexts.get(this.id) || ''; }
@@ -535,7 +545,7 @@
     if (v.length > MAX_WORD) throw new TypeError(what + ' 은(는) ' + MAX_WORD + '자까지입니다');
     return v;
   };
-  // 사전 확인은 다른 스레드에서 하고 결과는 나중에 'noun' 이벤트로 온다. (http.fetch 와 같은 방식)
+  // 사전 확인과 단어 고르기는 다른 스레드에서 하고 결과는 나중에 'noun', 'randomNoun' 이벤트로 온다. (http.fetch 와 같은 방식)
   const pendingNounChecks = new Map(); // id -> { resolve, reject }
   let nextNounCheck = 1;
   const korean = Object.freeze({
@@ -567,6 +577,33 @@
       return new Promise((resolve, reject) => {
         const id = nextNounCheck++;
         const err = host.checkNoun(id, clean);
+        if (err) { reject(new Error(err)); return; }
+        pendingNounChecks.set(id, { resolve, reject });
+      });
+    },
+    /**
+     * startsWith 로 시작하는 표준국어대사전 명사 하나를 무작위로 고른다. await 하면 단어를, 고를 단어가 없으면 null 을 받는다.
+     * v1 끝말잇기 봇처럼 두 글자 이상의 한글만 고르고, maxLength 를 주면 그보다 긴 단어는 고르지 않는다.
+     * 이미 쓴 단어가 나올 수 있으니 스크립트에서 거른다. 한도를 넘었거나 사전이 고장 나 고르지 못하면 예외를 던진다.
+     */
+    randomNoun(options) {
+      let first, max;
+      try {
+        if (options === null || typeof options !== 'object') throw new TypeError('randomNoun 에는 { startsWith, maxLength } 를 넘겨야 합니다');
+        const chars = [...checkWord(options.startsWith, 'startsWith')];
+        if (chars.length !== 1) throw new TypeError('startsWith 는 한 글자여야 합니다');
+        first = chars[0];
+        if (options.maxLength === undefined) max = MAX_WORD;
+        else if (Number.isInteger(options.maxLength) && options.maxLength >= 2 && options.maxLength <= MAX_WORD) max = options.maxLength;
+        else throw new TypeError('maxLength 는 2~' + MAX_WORD + ' 사이의 정수여야 합니다');
+      } catch (e) {
+        return Promise.reject(e);
+      }
+      // 한글 음절로 시작하는 명사만 고르므로, 다른 글자는 사전을 부르지 않고 바로 null
+      if (!/^[가-힣]$/.test(first)) return Promise.resolve(null);
+      return new Promise((resolve, reject) => {
+        const id = nextNounCheck++;
+        const err = host.randomNoun(id, first, max);
         if (err) { reject(new Error(err)); return; }
         pendingNounChecks.set(id, { resolve, reject });
       });
@@ -636,6 +673,7 @@
         playerMoves.set(e.id, { ...DEFAULT_MOVE });
         playerTexts.set(e.id, '');
         playerColors.set(e.id, e.color);
+        playerTransparencies.set(e.id, 0);
         playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
@@ -649,6 +687,7 @@
         playerMoves.delete(e.id);
         playerTexts.delete(e.id);
         playerColors.delete(e.id);
+        playerTransparencies.delete(e.id);
         playerOwned.delete(e.id);
         respawnPositions.delete(e.id);
         endAsk(e.id, null);
@@ -720,6 +759,14 @@
         pendingNounChecks.delete(e.id);
         if (e.error) c.reject(new Error(e.error));
         else c.resolve(e.noun === true);
+        break;
+      }
+      case 'randomNoun': {
+        const c = pendingNounChecks.get(e.id);
+        if (!c) break;
+        pendingNounChecks.delete(e.id);
+        if (e.error) c.reject(new Error(e.error));
+        else c.resolve(typeof e.word === 'string' ? e.word : null);
         break;
       }
       case 'vocabulary': {

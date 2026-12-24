@@ -99,3 +99,12 @@ test("고른 순서와 상관없이 같은 결과가 되고, 범위를 넘지 �
     }
   }
 });
+
+test("맵 끝의 큰 블록에 맞춰도 자리가 맵의 범위를 넘지 않는다", () => {
+  const big = { id: "a", position: [5000, 0, 0], size: [2000, 1, 1] };
+  const small = { id: "b", position: [4500, 0, 0], size: [4, 1, 1] };
+
+  assert.equal(align([big, small], 0, "max"), true);
+  assert.equal(small.position[0], 5000);
+  assert.equal(align([big, small], 0, "max"), false);
+});

@@ -88,7 +88,7 @@ public class Room implements HostApi.Target {
     static final int MAX_PENDING_FETCHES = 10;
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
-    /** 단어장 저장과 같은 이유로 막는다. 끝말잇기처럼 한 번에 한 단어씩 묻는 게임에는 넉넉하다 */
+    /** 단어장 저장과 같은 이유로 막는다. 사전 확인과 단어 고르기(korean.isNoun, randomNoun)를 합쳐 센다. 끝말잇기처럼 한 번에 한 단어씩 묻는 게임에는 넉넉하다 */
     static final int MAX_PENDING_NOUN_CHECKS = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
     /** 타고 있는 발판의 자리가 화면과 서버에서 이보다 다르면 탄 것으로 보지 않는다 */
@@ -166,6 +166,8 @@ public class Room implements HostApi.Target {
     private final InputRest inputRest = new InputRest();
     /** 색이 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
     private final Set<String> recoloredPlayers = new LinkedHashSet<>();
+    /** 투명도가 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
+    private final Set<String> fadedPlayers = new LinkedHashSet<>();
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -599,6 +601,14 @@ public class Room implements HostApi.Target {
             }
             recoloredPlayers.clear();
         }
+        if (!fadedPlayers.isEmpty()) {
+            ArrayNode transparencies = msg.putArray("transparencies");
+            for (String id : fadedPlayers) {
+                PlayerState p = players.get(id);
+                if (p != null) transparencies.addObject().put("id", id).put("transparency", p.transparency);
+            }
+            fadedPlayers.clear();
+        }
         if (!dirtyParts.isEmpty()) {
             ArrayNode changed = msg.putArray("parts");
             for (String id : dirtyParts) {
@@ -879,6 +889,18 @@ public class Room implements HostApi.Target {
         recoloredPlayers.add(playerId);
     }
 
+    /** 화면에는 소수 둘째 자리까지만 보낸다. 서서히 바꿔도 눈에 보일 만큼 달라졌을 때만 알리게 된다 */
+    @Override
+    public void setPlayerTransparency(String playerId, double transparency) {
+        PlayerState p = players.get(playerId);
+        // runtime.js 의 검사와 상관없이 0~1 이 아닌 값(NaN 포함)은 보내지 않는다
+        if (p == null || !(transparency >= 0 && transparency <= 1)) return;
+        double rounded = Math.round(transparency * 100) / 100.0;
+        if (rounded == p.transparency) return;
+        p.transparency = rounded;
+        fadedPlayers.add(playerId);
+    }
+
     /** @param positionJson null 이면 시작 지점으로 되돌린다 */
     @Override
     public void setRespawnPosition(String playerId, String positionJson) {
@@ -1094,6 +1116,29 @@ public class Room implements HostApi.Target {
         return null;
     }
 
+    /** 단어 고르기도 사전 확인처럼 다른 스레드에서 하고, 결과만 방 루프에 넣는다. 기다리는 수는 사전 확인과 합쳐 센다 */
+    @Override
+    public String randomNoun(int requestId, String firstChar, int maxLength) {
+        if (firstChar.length() != 1) return "첫 글자는 한 글자여야 합니다";
+        if (pendingNounChecks >= MAX_PENDING_NOUN_CHECKS)
+            return "동시에 확인할 수 있는 단어 수(" + MAX_PENDING_NOUN_CHECKS + ")를 넘었습니다";
+        pendingNounChecks++;
+        vocabularyService.randomNoun(grant.gameId(), firstChar.charAt(0), maxLength, result -> {
+            try {
+                loop.execute(() -> {
+                    pendingNounChecks--;
+                    ObjectNode e = mapper.createObjectNode().put("id", requestId);
+                    if (result.error() != null) e.put("error", result.error());
+                    else if (result.word() != null) e.put("word", result.word());
+                    dispatch("randomNoun", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+        return null;
+    }
+
     @Override
     public boolean hasProduct(String code) {
         return products.containsKey(code);
@@ -1148,6 +1193,7 @@ public class Room implements HostApi.Target {
         o.put("id", p.id);
         o.put("name", p.name);
         o.put("color", p.color);
+        o.put("transparency", p.transparency);
         ArrayNode pos = o.putArray("p");
         for (double v : p.pos) pos.add(v);
         return o;
@@ -1289,6 +1335,8 @@ public class Room implements HostApi.Target {
         String id;
         String name;
         String color;
+        /** 화면에 보낸(보낼) 투명도. 0 이면 보이고 1 이면 안 보인다 */
+        double transparency;
         Outbox outbox;
         double[] pos;
         final MovePath path = new MovePath();

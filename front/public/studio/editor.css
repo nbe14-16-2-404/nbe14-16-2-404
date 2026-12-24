@@ -556,6 +556,35 @@ textarea#script {
   gap: 8px;
 }
 
+.row-dialog {
+  width: 300px;
+  padding: 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+.row-dialog::backdrop {
+  background: rgb(0 0 0 / 20%);
+}
+.row-dialog h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+.row-dialog fieldset {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.row-dialog input {
+  width: 64px;
+}
+.row-dialog .row-error {
+  color: #c0392b;
+}
+.row-dialog div {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
 .lost-draft {
   max-width: 420px;
   padding: 20px;

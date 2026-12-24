@@ -51,6 +51,7 @@ class ServerScriptTest {
         public void message(String id, String text) { calls.add("message " + id + " " + text); }
         public void broadcast(String text) { calls.add("broadcast " + text); }
         public void setPlayerColor(String id, String color) { calls.add("color " + id + " " + color); }
+        public void setPlayerTransparency(String id, double transparency) { calls.add("transparency " + id + " " + transparency); }
         public void setStat(String id, String key, String v) { calls.add("stat " + id + " " + key + " " + v); }
         public void setTimer(int id, double ms, boolean repeat) { calls.add("timer " + id + " " + (long) ms + " " + repeat); }
         public void clearTimer(int id) { calls.add("clearTimer " + id); }
@@ -66,6 +67,11 @@ class ServerScriptTest {
         public String checkNoun(int id, String word) {
             if (word.equals("거절")) return "동시에 확인할 수 있는 단어 수(20)를 넘었습니다";
             calls.add("noun " + id + " " + word);
+            return null;
+        }
+        public String randomNoun(int id, String firstChar, int maxLength) {
+            if (firstChar.equals("라")) return "동시에 확인할 수 있는 단어 수(20)를 넘었습니다";
+            calls.add("randomNoun " + id + " " + firstChar + " " + maxLength);
             return null;
         }
 
@@ -330,6 +336,29 @@ class ServerScriptTest {
                 "log info #123456", "color u1 #FF0000",
                 "log info TypeError", "log info TypeError", "log info TypeError",
                 "log info #FF0000", "timer 1 1000 false", "log info true");
+    }
+
+    @Test
+    void 플레이어_투명도를_읽고_바꾸고_나간_뒤에는_바꾸지_않는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((player) => {
+                  print(player.transparency);
+                  player.transparency = 0.25;
+                  for (const value of ['1', NaN, -0.1, 1.1, null]) try { player.transparency = value; } catch (e) { print(e.message); }
+                  print(player.transparency);
+                  after(1, () => { player.transparency = 1; print(player.transparency === null); });
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\",\"color\":\"#123456\"}");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("timer", "{\"id\":1}");
+        }
+        String error = "log info transparency 는 0~1 숫자여야 합니다";
+        assertThat(r.calls).containsExactly(
+                "log info 0", "transparency u1 0.25",
+                error, error, error, error, error,
+                "log info 0.25", "timer 1 1000 false", "log info true");
     }
 
     @Test
@@ -686,34 +715,196 @@ class ServerScriptTest {
     }
 
     @Test
-    void 끝말잇기_샘플_혼자면_봇과_대결() throws Exception {
-        String code;
-        try (var in = getClass().getResourceAsStream("/play/samples/word-chain.server.js")) {
-            code = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        }
-        String parts = """
-                [{"id":"b","name":"Board","kind":"Part","position":[0,7,0],"size":[16,7,1],"color":"#2d3436","transparency":0,"canCollide":true,"text":""},
-                 {"id":"p1","name":"Pad","kind":"Part","position":[0,0,5],"size":[4,1.5,4],"color":"#636e72","transparency":0,"canCollide":true,"text":""},
-                 {"id":"p2","name":"Pad","kind":"Part","position":[5,0,5],"size":[4,1.5,4],"color":"#636e72","transparency":0,"canCollide":true,"text":""}]
-                """;
+    void korean_단어_고르기는_결과를_기다렸다가_받고_잘못된_값은_예외가_난다() {
         Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript(code, List.of(), parts, r)) {
-            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
-            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"!시작\"}");
-            assertThat(r.calls).anyMatch(c -> c.startsWith("teleport u1 "));
-            assertThat(r.calls).contains("setPart p2 text \"🤖 봇\"");
+        try (ServerScript s = new ServerScript("""
+                players.onJoin((p) => {
+                  const show = (label, options) => korean.randomNoun(options).then(
+                    (word) => p.message(label + ' ' + word),
+                    (e) => p.message(label + ' ' + e.name + ': ' + e.message));
+                  show('a', { startsWith: '가' });
+                  show('b', { startsWith: '나', maxLength: 3 });
+                  show('c', { startsWith: '다' });
+                  show('d', { startsWith: 'A' });
+                  show('e', { startsWith: '가나' });
+                  show('f', { startsWith: '가', maxLength: 1 });
+                  show('g');
+                  show('h', { startsWith: '라' });
+                });
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"회원\"}");
+            // 한글 음절이 아닌 첫 글자는 사전을 부르지 않고 null, 잘못된 값은 TypeError, 플랫폼이 바로 거절하면 Error
+            assertThat(r.calls).containsExactly(
+                    "randomNoun 1 가 100",
+                    "randomNoun 2 나 3",
+                    "randomNoun 3 다 100",
+                    "message u1 d null",
+                    "message u1 e TypeError: startsWith 는 한 글자여야 합니다",
+                    "message u1 f TypeError: maxLength 는 2~100 사이의 정수여야 합니다",
+                    "message u1 g TypeError: randomNoun 에는 { startsWith, maxLength } 를 넘겨야 합니다",
+                    "message u1 h Error: 동시에 확인할 수 있는 단어 수(20)를 넘었습니다");
 
-            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"사과\"}");
+            // 결과가 순서를 바꿔 와도 각자 자기 결과를 받는다. 고를 단어가 없으면 null
+            s.dispatch("randomNoun", "{\"id\":3,\"error\":\"사전 서비스에 연결할 수 없습니다\"}");
+            s.dispatch("randomNoun", "{\"id\":2}");
+            s.dispatch("randomNoun", "{\"id\":1,\"word\":\"가방\"}");
+        }
+        assertThat(r.calls).endsWith("message u1 c Error: 사전 서비스에 연결할 수 없습니다", "message u1 b null", "message u1 a 가방");
+    }
+
+    @Test
+    void 끝말잇기_샘플_혼자면_봇이_사전에서_고른_단어로_대결한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            chat(s, "u1", "!시작");
+            assertThat(r.calls).anyMatch(c -> c.startsWith("teleport u1 ")).anyMatch(c -> c.matches("setPart \\S+ text \"🤖 봇\""));
+            assertThat(r.calls).anyMatch(c -> c.matches("setPart \\S+ text \"아무 단어로 시작!\\\\n철수 차례 · 20초\""));
+
+            chat(s, "u1", "사과");
+            assertThat(r.calls.getLast()).doesNotStartWith("message"); // 사전을 확인하는 중
+            assertThat(r.calls).contains("noun 1 사과");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
             assertThat(r.calls).contains("broadcast 철수: 사과");
 
-            // 봇 차례: after(1.5) 타이머가 울리면 '과'로 시작하는 단어를 낸다
-            for (int id : r.timerIds()) s.dispatch("timer", "{\"id\":" + id + "}");
-            assertThat(r.calls).anyMatch(c -> c.startsWith("broadcast 🤖 봇: 과"));
+            // 봇 차례: after(1.5)가 울리면 '과'로 시작하는 명사를 사전에서 고른다. 이미 쓴 단어가 나오면 다시 고른다
+            fireTimers(s, r, 1500);
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 2 과 100");
+            s.dispatch("randomNoun", "{\"id\":2,\"word\":\"사과\"}");
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 3 과 100");
+            s.dispatch("randomNoun", "{\"id\":3,\"word\":\"과자\"}");
+            assertThat(r.calls).contains("broadcast 🤖 봇: 과자");
 
-            // 내 차례에 끝말이 안 맞으면 거절 메시지만
-            s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"바나나\"}");
-            assertThat(r.calls).last().asString().startsWith("message u1 ").contains("(으)로 시작해야 해요");
+            // 내 차례에 끝말이 안 맞으면 v1과 같은 문구로 거절하고 사전은 부르지 않는다
+            chat(s, "u1", "바나나");
+            assertThat(r.calls.getLast()).isEqualTo("message u1 '자'(으)로 시작하는 단어를 입력해 주세요.");
         }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 끝말잇기_샘플_봇은_쓴_단어가_여러_번_나와도_남은_단어를_찾아_낸다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            chat(s, "u1", "!시작");
+            chat(s, "u1", "사과");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+
+            fireTimers(s, r, 1500);
+            // 쓴 단어가 아홉 번 나와도 포기하지 않고, 열 번째에 나온 새 단어를 낸다
+            for (int id = 2; id <= 10; id++) s.dispatch("randomNoun", "{\"id\":" + id + ",\"word\":\"사과\"}");
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 11 과 100");
+            s.dispatch("randomNoun", "{\"id\":11,\"word\":\"과자\"}");
+            assertThat(r.calls).contains("broadcast 🤖 봇: 과자").noneMatch(c -> c.contains("탈락"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 끝말잇기_샘플_봇이_고르는_동안에도_시간은_흘러_사전이_답하지_않으면_20초_뒤에_진다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            chat(s, "u1", "!시작");
+            int tick = r.calls.stream().filter(c -> c.matches("timer \\d+ 1000 true")).map(c -> Integer.parseInt(c.split(" ")[1])).findFirst().orElseThrow();
+            chat(s, "u1", "사과");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+
+            fireTimers(s, r, 1500);
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 2 과 100");
+            // 사전이 답하지 않아도 봇 차례 시간은 흐른다
+            for (int i = 0; i < 20; i++) s.dispatch("timer", "{\"id\":" + tick + "}");
+            assertThat(r.calls).contains("broadcast 🤖 봇 탈락! (시간 초과)", "stat u1 승리 1");
+
+            // 늦게 온 결과는 무시한다
+            r.calls.clear();
+            s.dispatch("randomNoun", "{\"id\":2,\"word\":\"과자\"}");
+            assertThat(r.calls).noneMatch(c -> c.startsWith("broadcast") || c.startsWith("randomNoun"));
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 끝말잇기_샘플_봇은_사전이_안_되면_다시_고르고_이을_단어가_없으면_진다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            chat(s, "u1", "!시작");
+            chat(s, "u1", "사과");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+
+            fireTimers(s, r, 1500);
+            s.dispatch("randomNoun", "{\"id\":2,\"error\":\"사전 서비스에 연결할 수 없습니다\"}");
+            assertThat(r.calls).noneMatch(c -> c.contains("탈락"));
+
+            fireTimers(s, r, 2000); // 잠깐 뒤 다시 고른다
+            assertThat(r.calls.getLast()).isEqualTo("randomNoun 3 과 100");
+            s.dispatch("randomNoun", "{\"id\":3}"); // '과'로 시작하는 명사가 없다
+            assertThat(r.calls).contains("broadcast 🤖 봇 탈락! (이을 단어를 못 찾음)", "stat u1 승리 1");
+            assertThat(r.store).containsEntry("wins:철수", "1");
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 끝말잇기_샘플_여러_명이_v1과_같은_규칙으로_하고_20초_안에_못_내면_탈락한다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("word-chain", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
+            chat(s, "u1", "!시작");
+            assertThat(r.calls).noneMatch(c -> c.contains("🤖"));
+            int tick = r.calls.stream().filter(c -> c.matches("timer \\d+ 1000 true")).map(c -> Integer.parseInt(c.split(" ")[1])).findFirst().orElseThrow();
+            r.calls.clear();
+
+            chat(s, "u2", "사과"); // 차례가 아니면 단어로 보지 않는다
+            chat(s, "u1", "ㅋㅋ"); // 한글 음절이 아닌 채팅은 그냥 채팅이다
+            assertThat(r.calls).isEmpty();
+
+            chat(s, "u1", "사");
+            assertThat(r.calls.getLast()).isEqualTo("message u1 단어는 2글자 이상이어야 합니다.");
+            chat(s, "u1", "노력");
+            s.dispatch("noun", "{\"id\":1,\"noun\":true}");
+            assertThat(r.calls).contains("broadcast 철수: 노력");
+
+            // 두음법칙: '력' 뒤에는 '력'이나 '역'
+            chat(s, "u2", "바다");
+            assertThat(r.calls.getLast()).isEqualTo("message u2 '력' 또는 '역'(으)로 시작하는 단어를 입력해 주세요.");
+            // 사전이 안 되면 틀렸다고 하지 않고 다시 내게 한다
+            chat(s, "u2", "역사");
+            s.dispatch("noun", "{\"id\":2,\"error\":\"사전 서비스에 연결할 수 없습니다\"}");
+            assertThat(r.calls).contains("message u2 사전 확인 실패: 사전 서비스에 연결할 수 없습니다 (다시 입력하세요)");
+            chat(s, "u2", "역사");
+            s.dispatch("noun", "{\"id\":3,\"noun\":false}");
+            assertThat(r.calls).contains("message u2 사전에 없는 단어이거나 명사가 아닙니다.");
+            chat(s, "u2", "역사");
+            s.dispatch("noun", "{\"id\":4,\"noun\":true}");
+            assertThat(r.calls).contains("broadcast 영희: 역사");
+
+            chat(s, "u1", "사력");
+            s.dispatch("noun", "{\"id\":5,\"noun\":true}");
+            chat(s, "u2", "역사");
+            assertThat(r.calls.getLast()).isEqualTo("message u2 이번 대전에서 이미 사용한 단어입니다.");
+
+            // 20초 동안 못 내면 탈락하고, 남은 한 사람이 이긴다
+            for (int i = 0; i < 19; i++) s.dispatch("timer", "{\"id\":" + tick + "}");
+            assertThat(r.calls).noneMatch(c -> c.contains("탈락"));
+            s.dispatch("timer", "{\"id\":" + tick + "}");
+            assertThat(r.calls).contains("broadcast 영희 탈락! (시간 초과)", "stat u1 승리 1");
+        }
+        assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    private static void chat(ServerScript s, String playerId, String text) {
+        s.dispatch("chat", "{\"playerId\":\"" + playerId + "\",\"text\":\"" + text + "\"}");
+    }
+
+    /** 그 시간으로 맞춘 한 번짜리 타이머(after)를 모두 울린다. 이미 울린 타이머는 스크립트가 무시한다 */
+    private static void fireTimers(ServerScript s, Recorder r, long ms) {
+        List<Integer> ids = r.calls.stream().filter(c -> c.startsWith("timer ") && c.endsWith(" " + ms + " false"))
+                .map(c -> Integer.parseInt(c.split(" ")[1])).toList();
+        for (int id : ids) s.dispatch("timer", "{\"id\":" + id + "}");
     }
 
     /** 스크립트에서 식 하나를 계산해 JSON 으로 돌려받는다. 오류면 "TypeError: ..." */
