@@ -141,6 +141,7 @@ players.onJoin((player) => shop.open(player));
 | — | `GET /api/v1/game-apps/mine` | 발행 전 게임을 다시 찾아 편집하려면 필요하다 |
 | — | `GET /api/v1/game-apps?kw=` | 게임이 늘면 최근 발행 순 목록만으로는 찾기 어렵다. 이름에 검색어가 들어간 공개 게임만 준다 |
 | — | `mine` 응답의 `plays`, `players` | 만든 사람이 게임이 얼마나 플레이됐는지 본다. 공개 목록·상세에는 넣지 않는다 |
+| — | `GET`, `DELETE /api/v1/game-apps/{id}/draft/datastore` | 테스트 플레이에서 쌓인 저장값을 제작자가 보고 처음으로 되돌린다. 공개 게임의 저장값(`LIVE`)은 플레이어의 기록이라 다루지 않는다 |
 | — | `GET /api/v1/game-apps/{id}/versions`, `/versions/{version}` | 잘못 고쳐 발행했을 때 예전에 발행한 맵과 스크립트를 에디터로 다시 불러온다 |
 | — | `DELETE /api/v1/game-apps/{id}` | 잘못 만든 발행 전 게임을 지운다. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8 |
 | 비밀키 목록은 이름만 (API 명세서) | 이름과 `usable` | 서버가 풀 수 없게 된 비밀키를 주인이 알고 다시 등록할 수 있게 한다 |
@@ -167,6 +168,7 @@ players.onJoin((player) => shop.open(player));
 | 10 | `draft-backup.js` | 저장하지 않은 편집을 브라우저에 보관하고 찾기 |
 | 11 | `code-editor.js`, `script-api.d.ts` | 코드 편집기(Monaco)와 자동완성에 쓰는 스크립트 API 설명 |
 | 12 | `products.js` | 게임에서 파는 상품 등록과 목록 |
+| 13 | `test-data.js` | 테스트 플레이 저장값 보기와 비우기 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 

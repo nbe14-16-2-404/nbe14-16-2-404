@@ -825,6 +825,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/game-apps/{gameId}/draft/datastore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 테스트 플레이에서 저장한 값 목록
+         * @description 스크립트가 datastore.set으로 저장한 값. 키 순서로 최대 1,000개. 긴 값은 앞 200자만 주고 length에 전체 글자 수를 담는다. 공개 게임의 저장값은 나오지 않는다. 없는 게임이면 404-1, 주인이 아니면 403-3
+         */
+        get: operations["getEntries"];
+        put?: never;
+        post?: never;
+        /**
+         * 테스트 플레이 저장값 비우기
+         * @description 공개 게임의 저장값은 그대로다. 되돌릴 수 없다. 없는 게임이면 404-1, 주인이 아니면 403-3
+         */
+        delete: operations["clear_1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/game-apps/templates": {
         parameters: {
             query?: never;
@@ -1266,13 +1290,6 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameTurnCreateResBody"];
         };
-        GamePublishReqBody: {
-            /**
-             * Format: date-time
-             * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
-             */
-            baseSavedAt: string | null;
-        };
         GameCreateReqBody: {
             title: string;
             description?: string;
@@ -1283,6 +1300,13 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameAppDto"];
+        };
+        GamePublishReqBody: {
+            /**
+             * Format: date-time
+             * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
+             */
+            baseSavedAt: string | null;
         };
         PrivateRoomDto: {
             roomId: string;
@@ -1574,6 +1598,17 @@ export interface components {
             /** Format: date-time */
             lastAt: string;
         };
+        DraftDataDto: {
+            key: string;
+            valueJson: string;
+            /** Format: int32 */
+            length: number;
+        };
+        RsDataListDraftDataDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DraftDataDto"][];
+        };
         ProductDto: {
             /** Format: int64 */
             id: number;
@@ -1597,15 +1632,6 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameTemplateDto"][];
-        };
-        PageDtoGameAppDto: {
-            content: components["schemas"]["GameAppDto"][];
-            pageable: components["schemas"]["PageableDto"];
-        };
-        RsDataPageDtoGameAppDto: {
-            resultCode: string;
-            msg: string;
-            data: components["schemas"]["PageDtoGameAppDto"];
         };
         MyGameAppDto: {
             /** Format: int64 */
@@ -1713,6 +1739,15 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["DmMessagePageDto"];
+        };
+        PageDtoGameAppDto: {
+            content: components["schemas"]["GameAppDto"][];
+            pageable: components["schemas"]["PageableDto"];
+        };
+        RsDataPageDtoGameAppDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PageDtoGameAppDto"];
         };
     };
     responses: never;
@@ -3272,6 +3307,68 @@ export interface operations {
         };
     };
     clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                gameId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataListDraftDataDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    clear_1: {
         parameters: {
             query?: never;
             header?: never;

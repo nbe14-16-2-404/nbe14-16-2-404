@@ -86,6 +86,29 @@ public class DataStoreService {
         return true;
     }
 
+    /** 저장된 모든 값. 방이 열려 있으면 아직 DB에 쓰지 않은 값까지 보인다. */
+    public Map<String, String> findAll(long gameAppId, DataStoreScope scope) {
+        StoreId id = new StoreId(gameAppId, scope);
+        Opened current = opened.get(id);
+        return current != null ? current.store().entries() : readSaved(id);
+    }
+
+    /**
+     * 저장값을 모두 비운다. 방이 열려 있으면 그 방이 쓰는 저장소도 함께 비운다.
+     * 저장소를 잠깐 열어 두고 비우므로, 그사이 열린 방도 같은 저장소를 받아 비운 뒤에 옛 값이 남지 않는다.
+     * opened를 잠근 채 지우면 DB가 느릴 때 다른 게임의 open/close까지 막힌다. 비우는 동안은 게임을 지울 수 없다.
+     * 지운 것이 커밋된 뒤 메모리를 비워야 하므로, 트랜잭션 안에서 부르지 않는다.
+     */
+    public void clear(long gameAppId, DataStoreScope scope) {
+        DataStore store = open(gameAppId, scope);
+        try {
+            store.clear(() -> tx.executeWithoutResult(status ->
+                    repository.deleteAllByGameAppIdAndScope(gameAppId, scope)));
+        } finally {
+            close(gameAppId, scope);
+        }
+    }
+
     /** 재배포로 서버가 내려갈 때 남은 변경을 저장한다. */
     @PreDestroy
     void shutdown() {
@@ -94,15 +117,18 @@ public class DataStoreService {
     }
 
     private DataStore load(StoreId id) {
-        Map<String, String> values = repository.findByGameAppIdAndScope(id.gameAppId(), id.scope()).stream()
-                .collect(Collectors.toMap(DataStoreEntry::getKey, DataStoreEntry::getValueJson));
-        return new DataStore(values, batch -> write(id, batch), task -> executor.execute(() -> {
+        return new DataStore(readSaved(id), batch -> write(id, batch), task -> executor.execute(() -> {
             try {
                 task.run();
             } catch (RuntimeException e) {
                 log.warn("DataStore 저장 실패, 다음 저장 때 다시 시도합니다: {}", id, e);
             }
         }));
+    }
+
+    private Map<String, String> readSaved(StoreId id) {
+        return repository.findByGameAppIdAndScope(id.gameAppId(), id.scope()).stream()
+                .collect(Collectors.toMap(DataStoreEntry::getKey, DataStoreEntry::getValueJson));
     }
 
     private void write(StoreId id, Map<String, String> batch) {

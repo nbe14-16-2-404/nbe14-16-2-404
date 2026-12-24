@@ -42,6 +42,8 @@ export const saveDraft = (draft) => call("PUT", "/draft", draft);
 /** @param baseSavedAt 발행하려는 초안의 savedAt. 그사이 다른 곳에서 저장했으면 409-11 */
 export const publish = (baseSavedAt) =>
   call("POST", "/publish", { baseSavedAt });
+export const getTestData = () => call("GET", "/draft/datastore");
+export const clearTestData = () => call("DELETE", "/draft/datastore");
 export const getVersions = () => call("GET", "/versions");
 export const getVersion = (version) => call("GET", `/versions/${version}`);
 export const getSecrets = () => call("GET", "/secrets");

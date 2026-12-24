@@ -31,6 +31,7 @@ import {
   renderScriptError,
   replaceScripts,
 } from "./script-files.js";
+import { mountTestData } from "./test-data.js";
 import { mountVersions } from "./versions.js";
 
 const $ = (id) => document.getElementById(id);
@@ -560,6 +561,7 @@ function renderSecrets(secrets) {
     ul.appendChild(li);
   }
 }
+mountTestData();
 api.getSecrets().then((r) => {
   if (r.error) $("secret-list").textContent = r.error.msg;
   else renderSecrets(r.data);

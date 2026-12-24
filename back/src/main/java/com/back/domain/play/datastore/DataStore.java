@@ -115,6 +115,26 @@ public final class DataStore {
         }
     }
 
+    /** 지금 들어 있는 모든 값. 키 → JSON */
+    synchronized Map<String, String> entries() {
+        return Map.copyOf(values);
+    }
+
+    /**
+     * 모든 값을 비운다. 방이 열려 있어도 된다. 스크립트가 그 뒤에 저장한 값은 새로 남는다.
+     *
+     * @param deleteSaved DB에 저장된 값을 지우는 일. 실패하면 메모리의 값도 그대로 둔다
+     */
+    void clear(Runnable deleteSaved) {
+        synchronized (writeLock) { // 저장하는 중이면 기다린다. 그러지 않으면 지운 값이 다시 저장될 수 있다
+            deleteSaved.run();
+            synchronized (this) {
+                values.clear();
+                dirty.clear();
+            }
+        }
+    }
+
     /** 모든 변경이 DB에 들어갔는지. 저장하는 중이면 false */
     synchronized boolean isSaved() {
         return dirty.isEmpty() && writing == 0;
