@@ -958,6 +958,29 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("속도 바꾸기: 다시 연결하면 처음 값에서 시작하고, onJoin 에서 정한 값을 새 연결에 다시 보낸다")
+    void movementAfterReconnect() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  player.message(player.walkSpeed + ' ' + player.jumpPower);
+                  player.walkSpeed = 30;
+                });
+                players.onChat((player) => { player.jumpPower = 60; });
+                """);
+        Client before = join(id, "하준");
+        before.next("movement");
+        before.send(Map.of("t", "chat", "text", "높이"));
+        assertThat(before.next("movement").path("jumpPower").asDouble()).isEqualTo(60);
+
+        // 신호 없이 끊기면 옛 연결이 방에 남은 채로 다시 들어온다
+        Client after = join(id, "하준");
+        assertThat(after.nextText()).isEqualTo("16 22");
+        JsonNode movement = after.next("movement");
+        assertThat(movement.path("walkSpeed").asDouble()).isEqualTo(30);
+        assertThat(movement.path("jumpPower").asDouble()).isEqualTo(22);
+    }
+
+    @Test
     @DisplayName("닿음: 한 틱 사이에 지나친 얇은 블록은 닿은 것이고, 뛰어넘은 블록과 순간이동으로 건너뛴 블록은 아니다")
     void touchWhilePassing() throws Exception {
         long id = publishScript("""
