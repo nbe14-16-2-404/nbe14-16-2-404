@@ -1326,6 +1326,10 @@ class ServerScriptTest {
             r.calls.clear();
             touch(s, "u1", "lava-floor");
             assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
+
+            // 이름이 바뀌어도 같은 회원이면 클리어 횟수를 이어 보여 준다
+            s.dispatch("join", "{\"id\":\"u2\",\"memberId\":7,\"name\":\"영희\"}");
+            assertThat(r.calls).contains("stat u2 클리어 1");
         }
         assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
     }
