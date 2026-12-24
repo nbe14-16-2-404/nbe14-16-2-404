@@ -28,15 +28,13 @@ export function dragSize(from, to, step) {
 
 /**
  * 크기 손잡이의 가운데를 끌었을 때의 크기. 가장 긴 변의 양 끝이 마우스를 따라오도록 모든 변을 같은 비율로 바꾼다.
+ * 가장 긴 변만 간격에 맞춘다. 변마다 맞추면 간격이 클 때 얇은 변은 그대로여서 비율이 깨진다.
  * @param distance 마우스를 옮긴 거리. 줄이는 쪽이면 음수
  */
 export function dragSizeEvenly(from, distance, step) {
-  const ratio = 1 + (2 * distance) / Math.max(...from);
-  return dragSize(
-    from,
-    from.map((v) => v * ratio),
-    step,
-  );
+  const longest = Math.max(...from);
+  const [resized] = dragSize([longest], [longest + 2 * distance], step);
+  return from.map((v) => Math.max(MIN_SIZE, round((v * resized) / longest)));
 }
 
 /**

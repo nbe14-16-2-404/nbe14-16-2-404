@@ -102,7 +102,14 @@ test("크기 손잡이의 가운데를 끌면 끈 거리만큼 같은 비율로 
   assert.deepEqual(dragSizeEvenly([4, 2, 4], 0, 0.5), [4, 2, 4]);
   assert.deepEqual(dragSizeEvenly([4, 2, 4], 2, 0.5), [8, 4, 8]);
   assert.deepEqual(dragSizeEvenly([4, 2, 4], -1, 0.5), [2, 1, 2]);
-  assert.deepEqual(dragSizeEvenly([4, 2, 4], -100, 0.5), [0.5, 0.5, 0.5]);
+  assert.deepEqual(dragSizeEvenly([4, 2, 4], -100, 0.5), [0.5, 0.25, 0.5]);
+  assert.deepEqual(dragSizeEvenly([4, 0.2, 4], -100, 0.5), [0.5, 0.1, 0.5]);
+});
+
+test("크기 손잡이의 가운데는 간격이 얇은 변보다 커도 비율을 지킨다", () => {
+  assert.deepEqual(dragSizeEvenly([4, 1, 4], 2, 5), [9, 2.25, 9]);
+  assert.deepEqual(dragSizeEvenly([4, 1, 4], 1, 5), [4, 1, 4]); // 한 칸의 반보다 적게 끌면 그대로
+  assert.deepEqual(dragSizeEvenly([3, 1, 2], 0.25, 0.5), [3.5, 1.17, 2.33]);
 });
 
 test("한 축이나 두 축의 크기 손잡이는 중심 가까이를 잡아도 끈 거리만큼만 바뀐다", () => {
