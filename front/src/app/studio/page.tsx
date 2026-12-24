@@ -148,7 +148,7 @@ export default withLogin(function Page() {
           <option value="blank:3d">빈 3D 맵</option>
           <option value="blank:2d">빈 2D 맵</option>
           {templates.length > 0 && (
-            <optgroup label="단어 게임 템플릿">
+            <optgroup label="게임 템플릿">
               {templates.map((t) => (
                 <option key={t.name} value={`template:${t.name}`}>
                   {t.title}
