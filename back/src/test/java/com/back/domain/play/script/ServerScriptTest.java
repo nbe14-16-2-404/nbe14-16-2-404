@@ -40,6 +40,7 @@ class ServerScriptTest {
         public String partPosition(String id) { return "[1,2,3]"; }
         public void setClickable(String id) { calls.add("clickable " + id); }
         public void listenKey(String key) { calls.add("listenKey " + key); }
+        public void setKeyLabel(String key, String label) { calls.add("keyLabel " + key + " " + label); }
         public String playerPosition(String id) { return "[1,2,3]"; }
         public void respawn(String id) { calls.add("respawn " + id); }
         public void setRespawnPosition(String id, String position) { calls.add("respawnPosition " + id + " " + position); }
@@ -868,6 +869,10 @@ class ServerScriptTest {
         s.dispatch("touch", "{\"playerId\":\"" + playerId + "\",\"partId\":\"" + partId + "\"}");
     }
 
+    private static void pressR(ServerScript s, String playerId) {
+        s.dispatch("key", "{\"playerId\":\"" + playerId + "\",\"key\":\"R\"}");
+    }
+
     private static ServerScript fadeObby(Recorder r) {
         return sample("fade-obby", r);
     }
@@ -885,13 +890,14 @@ class ServerScriptTest {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
             s.dispatch("join", "{\"id\":\"u2\",\"name\":\"영희\"}");
             touch(s, "u1", "checkpoint");
+            assertThat(r.calls).contains("respawnPosition u1 [0,8.6,-66]").doesNotContain("respawnPosition u2 [0,8.6,-66]");
             r.calls.clear();
             for (String id : List.of("u1", "u1", "u2")) touch(s, id, "lava");
         }
         assertThat(r.calls).containsExactly(
-                "teleport u1 [0,8.6,-66]",
+                "respawn u1",
                 "message u1 🔥 앗 뜨거워! 체크포인트에서 다시 시작해요",
-                "teleport u1 [0,8.6,-66]",
+                "respawn u1",
                 "respawn u2",
                 "message u2 🔥 앗 뜨거워! 처음부터 다시 시작해요");
     }
@@ -910,19 +916,65 @@ class ServerScriptTest {
                     .anyMatch(c -> c.startsWith("setPart record text \"서버 최고 기록\\n철수 "));
             assertThat(r.store.get("best")).contains("철수");
 
+            // 기다리는 동안 R을 눌러도 체크포인트로 돌아가지 않는다
+            pressR(s, "u1");
+            assertThat(r.calls).doesNotContain("respawn u1");
+
             // 기다리는 동안 나간 사람은 건너뛰고, 남은 사람은 체크포인트 없이 처음부터
+            r.calls.removeIf(c -> c.startsWith("respawnPosition"));
             touch(s, "u2", "goal");
             s.dispatch("leave", "{\"id\":\"u2\"}");
             r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
-            assertThat(r.calls).contains("respawn u1").doesNotContain("respawn u2")
+            assertThat(r.calls).containsSubsequence("respawnPosition u1 null", "respawn u1").doesNotContain("respawn u2")
                     .noneMatch(c -> c.startsWith("log error"));
+            // 화면 글자: 시작 → 체크포인트 → 골인 → 새 판. 골인 글자가 새 판까지 남지 않는다
+            List<String> texts = r.calls.stream().filter(c -> c.startsWith("screenText u1 ")).toList();
+            assertThat(texts).hasSize(4);
+            assertThat(texts.get(1)).contains("체크포인트 통과");
+            assertThat(texts.get(2)).contains("골인!");
+            assertThat(texts.get(3)).contains("처음으로 돌아가기").isEqualTo(texts.get(0));
             r.calls.clear();
-            touch(s, "u1", "lava");
-            assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
+            pressR(s, "u1"); // 새 판에서는 R이 다시 듣는다
+            assertThat(r.calls).containsExactly("respawn u1");
             touch(s, "u1", "goal"); // 새 판도 다시 골인할 수 있다
             assertThat(r.calls).anyMatch(c -> c.startsWith("broadcast 🎉 철수"));
         }
         assertThat(r.calls).noneMatch(c -> c.startsWith("log error"));
+    }
+
+    @Test
+    void 샘플의_움직이는_발판은_두_자리를_오가고_끊기면_멈춘다() {
+        Map<String, List<String>> movesByGame = Map.of(
+                "lava-jump", List.of("move moving-step [4,10,-105.5] 2.0", "move moving-step [-4,10,-105.5] 2.0"),
+                "coin-jump-2d", List.of("move lift [17,9,0] 2.5", "move lift [17,1,0] 2.5"));
+        movesByGame.forEach((game, moves) -> {
+            String partId = moves.getFirst().split(" ")[1];
+            Recorder r = new Recorder();
+            JsonMapper json = JsonMapper.builder().build();
+            GameSample sample = new GameSampleService(json).load(game);
+            String script = sample.place().script + "\nplayers.onChat(() => workspace.parts().find((p) => p.id === '" + partId + "').position = [0, 0, 0]);";
+            try (ServerScript s = new ServerScript(script, sample.place().modules, json.writeValueAsString(sample.place().parts), r)) {
+                s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+                for (int i = 0; i < 2; i++) s.dispatch("moved", "{\"ids\":[\"" + partId + "\"]}");
+                assertThat(r.calls).filteredOn(c -> c.startsWith("move "))
+                        .containsExactly(moves.get(0), moves.get(1), moves.get(0));
+                r.calls.clear();
+                s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"멈춰\"}"); // 가는 도중에 자리를 바꾼다
+            }
+            assertThat(r.calls).containsExactly("setPart " + partId + " position [0,0,0]");
+        });
+    }
+
+    @Test
+    void 코인_샘플_다시_생긴_코인도_공_모양이다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = sample("coin-jump-2d", r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            touch(s, "u1", "c1");
+            r.timerIds().forEach(id -> s.dispatch("timer", "{\"id\":" + id + "}"));
+        }
+        assertThat(r.calls).contains("destroy c1")
+                .anyMatch(c -> c.startsWith("create ") && c.contains("\"shape\":\"Ball\"") && c.contains("[-14,1.5,0]"));
     }
 
     @Test

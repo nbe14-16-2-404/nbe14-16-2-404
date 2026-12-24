@@ -1,8 +1,5 @@
 // 블록을 여러 개 골랐을 때의 계산. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
 
-/** 이동 손잡이와 화살표 키가 블록을 옮기는 간격 */
-export const SNAP = 0.5;
-
 const round = (v) => Math.round(v * 100) / 100;
 
 /** 축 하나에서 블록들이 차지하는 범위 */
@@ -16,14 +13,11 @@ export function range(parts, axis) {
   return { min, max };
 }
 
-/**
- * 함께 옮길 때 이동 손잡이를 둘 자리. 블록들의 한가운데다.
- * 손잡이는 간격에 맞는 자리로만 움직인다. 처음부터 그 자리에 두어야 블록들이 간격만큼씩 움직인다.
- */
+/** 함께 옮길 때 이동 손잡이를 둘 자리. 블록들의 한가운데다 */
 export function centerOf(parts) {
   return [0, 1, 2].map((axis) => {
     const { min, max } = range(parts, axis);
-    return Math.round((min + max) / 2 / SNAP) * SNAP;
+    return (min + max) / 2;
   });
 }
 

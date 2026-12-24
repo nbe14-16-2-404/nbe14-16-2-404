@@ -13,6 +13,7 @@ import {
 } from "@/domain/play/api";
 import {
   ChatInput,
+  KeyLabels,
   Leaderboard,
   ScriptConsole,
   Toast,
@@ -261,6 +262,7 @@ export default function PlayPage() {
                 />
               </div>
             )}
+            {hud.keyLabels.length > 0 && <KeyLabels labels={hud.keyLabels} />}
             <p className="w-fit rounded bg-black/50 px-3 py-1 text-xs">
               {hud.dimension === "2d"
                 ? "← → 또는 A D 이동 · Space 점프 · 휠 줌 · Enter 채팅"

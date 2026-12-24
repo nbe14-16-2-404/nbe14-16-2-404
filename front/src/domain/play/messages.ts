@@ -25,6 +25,9 @@ export type StatRow = {
   stats: Record<string, string | number | boolean | null>;
 };
 
+/** 스크립트가 받는 키와 그 설명 */
+export type KeyLabel = { key: string; label: string };
+
 export type InitMessage = {
   t: "init";
   /** 내 플레이어 id */
@@ -39,6 +42,8 @@ export type InitMessage = {
   clickable: string[];
   /** 스크립트가 받는 키. 대문자나 숫자 한 글자 */
   keys: string[];
+  /** 설명을 적은 키만 등록한 순서대로. 백엔드가 아직 옛 버전이면 없다 */
+  keyLabels?: KeyLabel[];
   players: RoomPlayer[];
 };
 
@@ -65,6 +70,8 @@ export type ServerMessage =
       clickable?: string[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
+      /** 키 설명이 바뀌었을 때만 온다. 바뀐 것만이 아니라 전체다 */
+      keyLabels?: KeyLabel[];
     }
   | { t: "join"; player: RoomPlayer }
   | { t: "leave"; id: string }

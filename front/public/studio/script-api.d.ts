@@ -122,8 +122,10 @@ declare const players: {
   onJoin(fn: (player: Player) => any): void;
   onLeave(fn: (player: Player) => any): void;
   onChat(fn: (player: Player, text: string) => any): void;
-  /** 플레이어가 키를 누르면 실행. 누르고 있어도 한 번만 실행된다. 키는 영문자나 숫자 한 글자이고, 이동에 쓰는 W A S D 는 받을 수 없다. 예: players.onKey('E', (player) => { }) */
-  onKey(key: string, fn: (player: Player) => any): void;
+  /** 플레이어가 키를 누르면 실행. 누르고 있어도 한 번만 실행된다. 키는 영문자나 숫자 한 글자이고, 이동에 쓰는 W A S D 는 받을 수 없다. 같은 키로 다시 부르면 앞의 함수에 더해져 모두 실행된다. 설명(label)을 적으면 플레이 화면에 "E 문 열기"처럼 보인다(20자까지). 예: players.onKey('E', (player) => { }, '문 열기') */
+  onKey(key: string, fn: (player: Player) => any, label?: string): void;
+  /** onKey 로 받고 있는 키의 설명만 바꾼다. 빈 글자면 설명을 지운다. 예: players.setKeyLabel('E', '문 닫기') */
+  setKeyLabel(key: string, label: string): void;
   /** 맵 밖으로 떨어지거나 respawn()으로 되살아나면 실행한다. 처음 들어올 때는 실행하지 않는다 */
   onRespawn(fn: (player: Player) => any): void;
   /** 플레이어가 상품을 샀을 때 */
@@ -169,6 +171,11 @@ declare const korean: {
   allowedFirstChars(last: string): string[];
   /** 초성만 뽑는다. 예: korean.chosung('사과') 는 'ㅅㄱ' */
   chosung(word: string): string;
+  /**
+   * 표준국어대사전에 있는 명사인지. await 로 받는다. 예: if (await korean.isNoun('사과')) { }
+   * 두 글자 이상의 한글이 아니면 false. 빈 글자나 100자가 넘는 글자를 넣거나, 한도를 넘었거나 사전이 고장 나 확인하지 못하면 오류가 난다
+   */
+  isNoun(word: string): Promise<boolean>;
 };
 
 /** 모듈(이름.js)이 return 한 값을 돌려준다. 모듈은 처음 부를 때 한 번만 실행된다. 예: const shop = require('shop') */

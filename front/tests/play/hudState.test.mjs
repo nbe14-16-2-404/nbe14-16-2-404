@@ -27,3 +27,20 @@ test("질문은 새 질문으로 바뀌고, null이 오거나 다시 연결하�
   assert.equal(ask(second, null).question, null);
   assert.equal(hudReducer(second, { t: "reconnect" }).question, null);
 });
+
+test("키 설명은 바뀐 tick에서 통째로 바꾸고, 다시 연결하면 새 방의 것만 보인다", () => {
+  const open = [{ key: "E", label: "문 열기" }];
+  const close = [{ key: "E", label: "문 닫기" }];
+  const init = { t: "init", you: "1", title: "방", dimension: "3d" };
+
+  let hud = hudReducer(initialHud, { ...init, keyLabels: open });
+  assert.deepEqual(hud.keyLabels, open);
+  assert.equal(hudReducer(hud, { t: "tick", players: [] }), hud);
+  hud = hudReducer(hud, { t: "tick", players: [], keyLabels: close });
+  assert.deepEqual(hud.keyLabels, close);
+
+  hud = hudReducer(hud, { t: "reconnect" });
+  assert.deepEqual(hud.keyLabels, []);
+  // 옛 백엔드는 keyLabels를 보내지 않는다
+  assert.deepEqual(hudReducer(hud, init).keyLabels, []);
+});
