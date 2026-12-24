@@ -1348,6 +1348,33 @@ class PlaySocketTest {
         assertThat(changed.has("locked")).isFalse(); // 에디터에서만 쓰는 값은 tick 에서도 뺀다
     }
 
+    @Test
+    @DisplayName("블록의 그리는 순서: 맵에 놓은 값과 스크립트로 만들고 바꾼 값을 화면에 보낸다")
+    void partLayer() throws Exception {
+        Place place = Place.template("2d");
+        place.parts.get(1).layer = -2;
+        place.script = """
+                let part;
+                players.onChat((player) => {
+                  if (part) part.layer = -1;
+                  else part = workspace.create({ layer: 3 });
+                });
+                """;
+        long id = gameAppService.create(owner, "순서 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        Client a = join(id, "하준");
+        JsonNode parts = a.next("init").path("parts");
+        assertThat(parts.get(0).path("layer").asInt(99)).isZero();
+        assertThat(parts.get(1).path("layer").asInt()).isEqualTo(-2);
+
+        a.chat("만들기");
+        assertThat(nextChangedPart(a).path("layer").asInt()).isEqualTo(3);
+        a.chat("바꾸기");
+        assertThat(nextChangedPart(a).path("layer").asInt()).isEqualTo(-1);
+    }
+
     /** 바뀐 블록이 담긴 상태가 올 때까지 기다린다. 상태는 계속 오므로 시간을 따로 잰다 */
     private JsonNode nextChangedPart(Client client) throws Exception {
         long deadline = System.currentTimeMillis() + 5000;

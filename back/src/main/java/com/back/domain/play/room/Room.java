@@ -842,6 +842,7 @@ public class Room implements HostApi.Target {
             case "size" -> p.size = vec(v, p.size);
             case "color" -> p.color = v.asString(p.color);
             case "transparency" -> p.transparency = v.asDouble(p.transparency);
+            case "layer" -> p.layer = v.asInt(p.layer);
             case "canCollide" -> p.canCollide = v.asBoolean(p.canCollide);
             case "text" -> p.text = v.asString(p.text);
             default -> {

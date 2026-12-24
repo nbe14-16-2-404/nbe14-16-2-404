@@ -10,6 +10,8 @@ export type Part = {
   /** 없으면 상자 */
   shape?: string;
   transparency?: number;
+  /** 2D에서 그리는 순서. 서버가 옛 버전이면 없다 */
+  layer?: number;
   canCollide?: boolean;
   text?: string;
 };

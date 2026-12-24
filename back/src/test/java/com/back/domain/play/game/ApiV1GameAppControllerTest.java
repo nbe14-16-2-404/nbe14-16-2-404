@@ -297,8 +297,8 @@ class ApiV1GameAppControllerTest {
     @WithUserDetails("user1")
     void saveAndLoadDraft() throws Exception {
         save("print(1);", """
-                [{"id": "a", "name": "Lava", "position": [0, 1, 2], "size": [4, 1, 4], "color": "#ff0000", "locked": true},
-                 {"id": "a", "name": "같은 id", "position": [99999, 0, 0]}, null]""", "[\"https://API.example.com/v1\"]")
+                [{"id": "a", "name": "Lava", "position": [0, 1, 2], "size": [4, 1, 4], "color": "#ff0000", "layer": -3, "locked": true},
+                 {"id": "a", "name": "같은 id", "position": [99999, 0, 0]}, {"id": "far", "layer": 99}, null]""", "[\"https://API.example.com/v1\"]")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.scriptError").doesNotExist());
 
@@ -306,10 +306,11 @@ class ApiV1GameAppControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.game.title").value("용암 탈출 2"))
                 .andExpect(jsonPath("$.data.place.script").value("print(1);"))
-                .andExpect(jsonPath("$.data.place.parts.length()").value(2))
+                .andExpect(jsonPath("$.data.place.parts.length()").value(3))
                 .andExpect(jsonPath("$.data.place.parts[0].color").value("#ff0000"))
                 .andExpect(jsonPath("$.data.place.parts[0].locked").value(true))
                 .andExpect(jsonPath("$.data.place.parts[1].locked").value(false)) // 잠금이 생기기 전의 맵에는 값이 없다
+                .andExpect(jsonPath("$.data.place.parts[*].layer", contains(-3, 0, 10))) // 그리는 순서도 마찬가지다
                 .andExpect(jsonPath("$.data.place.parts[1].id").value(not("a")))
                 .andExpect(jsonPath("$.data.place.parts[1].position[0]").value(5000.0))
                 .andExpect(jsonPath("$.data.allowedHosts[0]").value("api.example.com"));

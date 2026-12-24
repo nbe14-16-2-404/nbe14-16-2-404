@@ -544,7 +544,7 @@ export function startPlaySession(
     // 크기가 바뀌어도 화면이 튀지 않게, 발에서 잰 높이를 본다
     const y = me.pos[1] - liftOf(1, me.bodyScale);
     if (view.dimension === "2d") {
-      view.ortho.position.set(x, y + 3, 100);
+      view.ortho.position.set(x, y + 3, view.ortho.position.z);
       view.ortho.lookAt(x, y + 3, 0);
       return;
     }

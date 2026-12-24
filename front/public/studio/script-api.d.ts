@@ -23,6 +23,8 @@ interface PartProps {
   color?: string;
   /** 0 = 불투명, 1 = 안 보임 */
   transparency?: number;
+  /** 2D 게임에서 그리는 순서. -10~10 정수, 처음 값은 0. 클수록 앞에 보인다. 캐릭터는 0이라 음수면 늘 캐릭터 뒤, 양수면 늘 앞이다. 충돌과 닿음은 그대로고, 3D 게임에서는 쓰지 않는다 */
+  layer?: number;
   /** false 면 통과할 수 있다 (닿음 이벤트는 그대로 발생) */
   canCollide?: boolean;
   /** 블록 앞뒷면에 쓰는 글자. shape 가 "Block"일 때만 보인다. 80자까지, \n 으로 줄바꿈 */

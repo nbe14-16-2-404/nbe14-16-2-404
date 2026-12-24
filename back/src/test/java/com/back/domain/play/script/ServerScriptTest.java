@@ -1048,6 +1048,22 @@ class ServerScriptTest {
     }
 
     @Test
+    void 블록_순서는_범위_안의_정수만_받는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const part = workspace.find('Lava');
+                part.layer = -10;
+                for (const bad of [11, -11, 0.5, '1', null, NaN])
+                  try { part.layer = bad; } catch (e) { print(e instanceof TypeError ? e.message : 'x'); }
+                print(part.layer);
+                """, List.of(), PARTS, r)) {
+            assertThat(s.isDead()).isFalse();
+        }
+        String error = "log info layer 는 -10~10 정수여야 합니다";
+        assertThat(r.calls).containsExactly("setPart a layer -10", error, error, error, error, error, error, "log info -10");
+    }
+
+    @Test
     void korean_두음법칙은_v1과_같다() {
         assertThat(eval("korean.allowedFirstChars('력')")).isEqualTo("[\"력\",\"역\"]");
         assertThat(eval("korean.allowedFirstChars('사과')")).isEqualTo("[\"과\"]");

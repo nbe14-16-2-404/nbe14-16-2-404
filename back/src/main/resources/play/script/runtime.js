@@ -30,6 +30,7 @@
 //  - player.setKeyLabel('E', '문 열기') ≈ 그 플레이어에게만 ProximityPrompt 의 ActionText 를 보여 주는 것 ('' 이면 숨기고, null 이면 모두의 설명으로)
 //  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
 //  - players.onRespawn(fn)         ≈ Player.CharacterAdded:Connect(fn) (처음 들어올 때는 부르지 않는다)
+//  - part.layer = 1               ≈ GuiObject.ZIndex (2D 게임에서 블록을 그리는 순서)
 //  - part.text = '사과'            ≈ SurfaceGui 안 TextLabel.Text
 //  - market.prompt(player, code)  ≈ MarketplaceService:PromptGamePassPurchase (한 번 사면 계속 가진다. 사는 것은 사용자가 확인 창에서 직접)
 //  - require('shop')              ≈ require(script.Parent.shop) (ModuleScript)
@@ -156,6 +157,7 @@
     size: (v) => { if (!isVec(v) || v.some((x) => x < 0.1)) throw new TypeError('size 는 0.1 이상인 [x, y, z] 숫자 배열이어야 합니다'); return v.slice(); },
     color: (v) => { if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new TypeError("color 는 '#rrggbb' 형식이어야 합니다"); return v; },
     transparency: (v) => { if (typeof v !== 'number' || !(v >= 0 && v <= 1)) throw new TypeError('transparency 는 0~1 숫자여야 합니다'); return v; },
+    layer: (v) => { if (!Number.isInteger(v) || v < -10 || v > 10) throw new TypeError('layer 는 -10~10 정수여야 합니다'); return v; },
     canCollide: (v) => { if (typeof v !== 'boolean') throw new TypeError('canCollide 는 true/false 여야 합니다'); return v; },
     text: (v) => { if (typeof v !== 'string') throw new TypeError('text 는 문자열이어야 합니다'); return v.slice(0, 80); },
   };

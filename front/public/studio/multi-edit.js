@@ -1,5 +1,10 @@
 // 블록을 여러 개 골랐을 때의 계산. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
-import { MAX_POSITION, clampPosition, clampSize } from "./part-limits.js";
+import {
+  MAX_POSITION,
+  clampLayer,
+  clampPosition,
+  clampSize,
+} from "./part-limits.js";
 
 const round = (v) => Math.round(v * 100) / 100;
 
@@ -59,6 +64,7 @@ const setters = {
   color: (p, v) => (p.color = v),
   transparency: (p, v) =>
     (p.transparency = Math.min(1, Math.max(0, number(v, 0)))),
+  layer: (p, v) => (p.layer = clampLayer(number(v, 0))),
   canCollide: (p, v) => (p.canCollide = v),
   locked: (p, v) => (p.locked = v),
   text: (p, v) => (p.text = v),
