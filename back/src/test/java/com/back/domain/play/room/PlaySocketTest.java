@@ -949,9 +949,9 @@ class PlaySocketTest {
 
         // 플레이하는 중에 새로 받게 된 블록은 tick 으로 알린다
         a.send(Map.of("t", "chat", "text", "추가"));
-        JsonNode tick;
-        do tick = a.next("tick"); while (!tick.has("clickable"));
-        String later = tick.path("clickable").get(0).asString();
+        // 첫 틱보다 먼저 들어왔으면 init 으로 받은 블록이 틱에 한 번 더 온다. 새 블록이 올 때까지 읽는다
+        String later;
+        do later = a.next("tick").path("clickable").path(0).asString(""); while (List.of("", near, far).contains(later));
         Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
         a.send(Map.of("t", "click", "id", later));
         assertThat(a.nextText()).isEqualTo("나중 " + later);
@@ -961,7 +961,41 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭은 이어서 실행하지 않는다")
+    @DisplayName("블록 클릭: 거리는 32에 여유 3까지만 받고, 지운 블록은 무시하고 다시 들어온 화면에도 알리지 않는다")
+    void clickDistanceAndDestroyedPart() throws Exception {
+        long id = publishScript("""
+                let near;
+                players.onJoin((player) => {
+                  if (near) return;
+                  const [x, y, z] = player.position;
+                  const add = (name, distance) => {
+                    const part = workspace.create({ name, position: [x + distance + 1, y, z], size: [2, 2, 2] });
+                    part.onClicked((p, clicked) => p.message(clicked.name));
+                    return part;
+                  };
+                  near = add('안쪽', 34.9);
+                  add('바깥쪽', 35.1);
+                });
+                players.onChat((player) => { near.destroy(); player.message('지움'); });
+                """);
+        Client a = join(id, "하준");
+        JsonNode tick;
+        do tick = a.next("tick"); while (!tick.has("clickable"));
+        String near = tick.path("clickable").get(0).asString(), far = tick.path("clickable").get(1).asString();
+
+        a.send(Map.of("t", "click", "id", far)); // 받아들였으면 '바깥쪽'이 먼저 온다
+        a.send(Map.of("t", "click", "id", near));
+        assertThat(a.nextText()).isEqualTo("안쪽");
+
+        a.send(Map.of("t", "chat", "text", "지우기"));
+        assertThat(a.nextText()).isEqualTo("지움");
+        Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
+        a.send(Map.of("t", "click", "id", near));
+        assertThat(join(id, "하준").next("init").path("clickable")).extracting(JsonNode::asString).containsExactly(far);
+    }
+
+    @Test
+    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭은 여러 명이 눌러도 이어서 실행하지 않는다")
     void clickWhileScriptIsSlow() throws Exception {
         long id = publishScript("""
                 let count = 0;
@@ -977,10 +1011,14 @@ class PlaySocketTest {
         Client a = join(id, "하준");
         String button = a.next("init").path("clickable").get(0).asString();
 
-        for (int i = 0; i < 5; i++) a.send(Map.of("t", "click", "id", button));
-        a.send(Map.of("t", "chat", "text", "몇 번?")); // 클릭을 모두 처리한 뒤에 실행된다
+        Client b = join(id, "서연");
+        b.next("init");
 
-        assertThat(a.nextText()).isEqualTo("클릭 1");
+        for (int i = 0; i < 5; i++) for (Client client : List.of(a, b)) client.send(Map.of("t", "click", "id", button));
+        // 자기 클릭을 모두 처리한 뒤에 실행된다
+        for (Client client : List.of(a, b)) client.send(Map.of("t", "chat", "text", "몇 번?"));
+
+        for (Client client : List.of(a, b)) assertThat(client.nextText()).isEqualTo("클릭 1");
     }
 
     long publishScript(String script) {
