@@ -54,8 +54,14 @@ interface Part extends Required<PartProps> {
 
 /** 게임에 들어온 플레이어 */
 interface Player {
+  /** 접속할 때마다 새로 정해지는 번호 */
   readonly id: string;
+  /** 회원 번호. 다시 들어와도 같고 사람마다 다르다. 플레이어별로 저장할 때 쓴다. 예: datastore.set('coins:' + player.memberId, 3) */
+  readonly memberId: number;
+  /** 화면에 보이는 이름(닉네임, 16자까지). 다른 사람과 같을 수 있다 */
   readonly name: string;
+  /** name과 같은 값 */
+  readonly nickname: string;
   readonly online: boolean;
   /** 현재 위치 [x, y, z] */
   readonly position: Vec3;

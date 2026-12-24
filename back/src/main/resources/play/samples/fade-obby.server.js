@@ -62,7 +62,7 @@ for (const lava of workspace.findAll('Lava')) lava.onTouched(sendBack);
 
 // 4) 'Goal': 클리어 횟수를 DataStore 에 저장 (서버를 껐다 켜도 남는다)
 workspace.find('Goal').onTouched((player) => {
-  const key = 'clears:' + player.name;
+  const key = 'clears:' + player.memberId; // 이름은 다른 사람과 같을 수 있어 회원 번호로 저장한다
   const clears = (datastore.get(key) || 0) + 1;
   datastore.set(key, clears);
   player.setStat('클리어', clears);
@@ -72,6 +72,6 @@ workspace.find('Goal').onTouched((player) => {
 });
 
 players.onJoin((player) => {
-  player.setStat('클리어', datastore.get('clears:' + player.name) || 0);
+  player.setStat('클리어', datastore.get('clears:' + player.memberId) || 0);
   player.message('노란 발판은 밟으면 사라져요. 초록 골까지 가 보세요!');
 });

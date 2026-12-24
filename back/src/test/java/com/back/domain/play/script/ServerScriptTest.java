@@ -317,6 +317,29 @@ class ServerScriptTest {
     }
 
     @Test
+    void 플레이어의_회원_번호와_닉네임은_읽기만_할_수_있고_나간_뒤에도_읽는다() {
+        Recorder r = new Recorder();
+        try (ServerScript s = new ServerScript("""
+                const show = (player) => print(typeof player.memberId + ' ' + player.memberId + ' ' + player.nickname + ' ' + player.name);
+                players.onJoin((player) => {
+                  for (const key of ['memberId', 'nickname']) {
+                    try { player[key] = 1; } catch (e) { }
+                    try { Object.defineProperty(player, key, { value: 1 }); } catch (e) { print(e.name); }
+                  }
+                  show(player);
+                  after(1, () => show(player));
+                });
+                players.onLeave(show);
+                """, List.of(), PARTS, r)) {
+            s.dispatch("join", "{\"id\":\"u1\",\"memberId\":7,\"name\":\"철수\"}");
+            s.dispatch("leave", "{\"id\":\"u1\"}");
+            s.dispatch("timer", "{\"id\":1}");
+        }
+        String shown = "log info number 7 철수 철수";
+        assertThat(r.calls).containsExactly("log info TypeError", "log info TypeError", shown, "timer 1 1000 false", shown, shown);
+    }
+
+    @Test
     void 플레이어_색을_읽고_바꾸고_나간_뒤에는_바꾸지_않는다() {
         Recorder r = new Recorder();
         try (ServerScript s = new ServerScript("""
@@ -1277,7 +1300,7 @@ class ServerScriptTest {
     void 체크포인트_샘플_이용권을_사면_체크포인트로_돌아간다() {
         Recorder r = new Recorder();
         try (ServerScript s = fadeObby(r)) {
-            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"철수\"}");
+            s.dispatch("join", "{\"id\":\"u1\",\"memberId\":7,\"name\":\"철수\"}");
 
             // 사기 전: 체크포인트를 밟아도 처음으로
             touch(s, "u1", "checkpoint");
@@ -1299,6 +1322,7 @@ class ServerScriptTest {
 
             // 골인하면 새 판은 처음부터
             touch(s, "u1", "goal");
+            assertThat(r.store).containsOnlyKeys("clears:7"); // 이름이 아니라 회원 번호로 저장한다
             r.calls.clear();
             touch(s, "u1", "lava-floor");
             assertThat(r.calls).contains("respawn u1").noneMatch(c -> c.startsWith("teleport"));
