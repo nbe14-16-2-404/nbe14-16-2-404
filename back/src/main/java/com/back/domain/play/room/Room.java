@@ -951,7 +951,8 @@ public class Room implements HostApi.Target {
     }
 
     private void respawn(PlayerState p) {
-        teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition(p.bodyScale));
+        // 커진 크기에 맞춰 높이 놓으면 천장이 낮은 시작 지점에서 지붕 위로 올라간다. 처음 크기로 놓으면 화면이 자리를 보고 다시 키운다
+        teleport(p, p.respawnPosition != null ? p.respawnPosition : spawnPosition(Math.min(1, p.bodyScale)));
         p.respawned = true;
     }
 
