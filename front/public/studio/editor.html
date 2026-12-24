@@ -119,12 +119,138 @@
       <form id="props" hidden>
         <p id="props-many" class="muted small" hidden>
           블록 <b id="props-count"></b>개를 골랐습니다. 여기서 바꾼 값은 모두에
-          들어갑니다. 위치는 맵에서 끌어서 옮깁니다.
+          들어갑니다. 위치는 맵에서 끌거나 아래 버튼으로 맞춥니다.
         </p>
         <p id="props-locked" class="muted small" hidden>
           잠긴 블록이 있어 옮기거나 크기를 바꾸거나 지울 수 없습니다. 아래
           잠금을 풀면 됩니다.
         </p>
+        <fieldset id="props-align" hidden>
+          <legend>줄 맞추기 · 같은 간격</legend>
+          <span>X</span>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="0"
+            value="min"
+            title="X축 − 끝(값이 작은 쪽)에 맞추기"
+            aria-label="X축 − 끝(값이 작은 쪽)에 맞추기"
+          >
+            − 끝
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="0"
+            value="center"
+            title="X축 가운데에 맞추기"
+            aria-label="X축 가운데에 맞추기"
+          >
+            가운데
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="0"
+            value="max"
+            title="X축 + 끝(값이 큰 쪽)에 맞추기"
+            aria-label="X축 + 끝(값이 큰 쪽)에 맞추기"
+          >
+            + 끝
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="0"
+            value="spread"
+            title="X축 간격 같게 벌리기 (3개 이상, 양 끝은 그대로)"
+            aria-label="X축 간격 같게 벌리기 (3개 이상, 양 끝은 그대로)"
+          >
+            간격
+          </button>
+          <span>Y</span>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="1"
+            value="min"
+            title="Y축 − 끝(값이 작은 쪽)에 맞추기"
+            aria-label="Y축 − 끝(값이 작은 쪽)에 맞추기"
+          >
+            − 끝
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="1"
+            value="center"
+            title="Y축 가운데에 맞추기"
+            aria-label="Y축 가운데에 맞추기"
+          >
+            가운데
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="1"
+            value="max"
+            title="Y축 + 끝(값이 큰 쪽)에 맞추기"
+            aria-label="Y축 + 끝(값이 큰 쪽)에 맞추기"
+          >
+            + 끝
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="1"
+            value="spread"
+            title="Y축 간격 같게 벌리기 (3개 이상, 양 끝은 그대로)"
+            aria-label="Y축 간격 같게 벌리기 (3개 이상, 양 끝은 그대로)"
+          >
+            간격
+          </button>
+          <span>Z</span>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="2"
+            value="min"
+            title="Z축 − 끝(값이 작은 쪽)에 맞추기"
+            aria-label="Z축 − 끝(값이 작은 쪽)에 맞추기"
+          >
+            − 끝
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="2"
+            value="center"
+            title="Z축 가운데에 맞추기"
+            aria-label="Z축 가운데에 맞추기"
+          >
+            가운데
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="2"
+            value="max"
+            title="Z축 + 끝(값이 큰 쪽)에 맞추기"
+            aria-label="Z축 + 끝(값이 큰 쪽)에 맞추기"
+          >
+            + 끝
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            data-axis="2"
+            value="spread"
+            title="Z축 간격 같게 벌리기 (3개 이상, 양 끝은 그대로)"
+            aria-label="Z축 간격 같게 벌리기 (3개 이상, 양 끝은 그대로)"
+          >
+            간격
+          </button>
+        </fieldset>
         <label>Name <input name="name" maxlength="50" /></label>
         <label
           >종류

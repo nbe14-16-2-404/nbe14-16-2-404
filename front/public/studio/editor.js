@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
+import { align, spread } from "./align.js";
 import * as api from "./api.js";
 import {
   MAX_PARTS,
@@ -467,6 +468,7 @@ treeFilter.addEventListener("keydown", (e) => {
 });
 
 const form = $("props");
+const alignButtons = $("props-align").querySelectorAll("button");
 const rowForm = $("row-form");
 const MIXED = "여러 값";
 // 색 칸은 비워 둘 수 없다. 고를 일이 없는 색으로 두어야, 고른 블록 중 하나의 색으로 모두 맞출 때도 바뀐 것으로 알아챈다
@@ -491,6 +493,12 @@ function showProps() {
   form.px.closest("fieldset").disabled = isLocked;
   form.sx.closest("fieldset").disabled = isLocked;
   $("props-locked").hidden = !isLocked;
+  $("props-align").hidden = !isMany;
+  $("props-align").disabled = isLocked;
+  for (const button of alignButtons)
+    button.disabled =
+      (button.dataset.axis === "2" && dimension === "2d") ||
+      (button.value === "spread" && parts.length < 3);
 
   const name = sharedValue(parts, (p) => p.name);
   form.name.value = name ?? "";
@@ -562,6 +570,22 @@ form.addEventListener("keydown", (e) => {
   if (isArrow && e.target.matches("input[type=number]:placeholder-shown"))
     e.preventDefault();
 });
+
+/** 고른 블록들을 한 줄로 맞추거나 같은 간격으로 벌린다. how 는 editor.html 의 #props-align 버튼의 값 */
+function arrange(axis, how) {
+  if (!canEditMap()) return;
+  const parts = selectedParts();
+  if (hasLocked(parts)) return warnLocked("옮기지");
+  const isMoved =
+    how === "spread" ? spread(parts, axis) : align(parts, axis, how);
+  if (!isMoved) return;
+  for (const part of parts) upsert(part);
+  attachGizmo(); // 손잡이도 새 가운데로 따라가게
+  markDirty();
+  recordEdit();
+}
+for (const button of alignButtons)
+  button.onclick = () => arrange(Number(button.dataset.axis), button.value);
 
 // ---------------------------------------------------------------- 툴바
 function addPart(kind) {
