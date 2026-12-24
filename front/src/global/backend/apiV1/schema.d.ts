@@ -371,6 +371,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dm/{memberId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * DM 기록
+         * @description 상대와 주고받은 메시지를 최근 것부터 30개. 응답의 nextCursor를 cursor로 넘기면 더 오래된 메시지를 받고, nextCursor가 null이면 끝이다. 자기 자신이면 400-1, 없는 회원이면 404-1
+         */
+        get: operations["getMessages"];
+        put?: never;
+        /**
+         * DM 보내기
+         * @description 친구에게만 보낼 수 있다. 받는 사람이 접속해 있으면 STOMP /user/queue/dm 으로 같은 모양의 메시지를 바로 받는다. 자기 자신이거나 내용이 잘못되면 400-1, 친구가 아니면 403-7, 없는 회원이면 404-1
+         */
+        post: operations["send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adm/products": {
         parameters: {
             query?: never;
@@ -1233,6 +1257,25 @@ export interface components {
             /** Format: int64 */
             memberId: number;
         };
+        DmSendReqBody: {
+            content: string;
+        };
+        DmMessageDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            senderId: number;
+            /** Format: int64 */
+            receiverId: number;
+            content: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        RsDataDmMessageDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DmMessageDto"];
+        };
         CoinGrantReqBody: {
             amount: number;
             memo: string;
@@ -1551,6 +1594,16 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PageDtoFriendRequestDto"];
+        };
+        DmMessagePageDto: {
+            messages: components["schemas"]["DmMessageDto"][];
+            /** Format: int64 */
+            nextCursor: number | null;
+        };
+        RsDataDmMessagePageDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DmMessagePageDto"];
         };
     };
     responses: never;
@@ -2270,6 +2323,74 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getMessages: {
+        parameters: {
+            query?: {
+                cursor?: number;
+            };
+            header?: never;
+            path: {
+                memberId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataDmMessagePageDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmSendReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataDmMessageDto"];
                 };
             };
             /** @description Bad Request */
