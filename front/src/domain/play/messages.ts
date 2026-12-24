@@ -30,6 +30,8 @@ export type InitMessage = {
   draft: boolean;
   dimension: "2d" | "3d";
   parts: Part[];
+  /** 스크립트가 클릭을 받는 블록 id */
+  clickable: string[];
   players: RoomPlayer[];
 };
 
@@ -49,10 +51,14 @@ export type ServerMessage =
       players: { id: string; p: Vec3; r: number }[];
       parts?: Part[];
       removed?: string[];
+      /** 새로 클릭을 받게 된 블록 id */
+      clickable?: string[];
     }
   | { t: "join"; player: RoomPlayer }
   | { t: "leave"; id: string }
   | { t: "teleport"; p: Vec3; n: number }
+  /** 스크립트가 내 걷는 속도나 뛰는 힘을 바꿨다 */
+  | { t: "movement"; walkSpeed: number; jumpPower: number }
   | { t: "msg"; text: string }
   /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
   | ({ t: "purchase" } & PurchaseOffer)
@@ -64,4 +70,6 @@ export type ServerMessage =
 export type ClientMessage =
   | { t: "pos"; n: number; p: Vec3; r: number }
   | { t: "chat"; text: string }
+  /** 블록을 클릭했다 */
+  | { t: "click"; id: string }
   | { t: "purchaseClosed" };

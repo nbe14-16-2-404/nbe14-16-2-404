@@ -1,0 +1,78 @@
+// 블록을 여러 개 골랐을 때의 계산. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
+
+const SNAP = 0.5; // 이동 손잡이가 움직이는 간격 (editor.js 의 setTranslationSnap)
+
+const round = (v) => Math.round(v * 100) / 100;
+
+/** 축 하나에서 블록들이 차지하는 범위 */
+function range(parts, axis) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const { position, size } of parts) {
+    min = Math.min(min, position[axis] - size[axis] / 2);
+    max = Math.max(max, position[axis] + size[axis] / 2);
+  }
+  return { min, max };
+}
+
+/**
+ * 함께 옮길 때 이동 손잡이를 둘 자리. 블록들의 한가운데다.
+ * 손잡이는 간격에 맞는 자리로만 움직인다. 처음부터 그 자리에 두어야 블록들이 간격만큼씩 움직인다.
+ */
+export function centerOf(parts) {
+  return [0, 1, 2].map((axis) => {
+    const { min, max } = range(parts, axis);
+    return Math.round((min + max) / 2 / SNAP) * SNAP;
+  });
+}
+
+export function moveAll(parts, delta) {
+  for (const part of parts)
+    part.position = part.position.map((v, axis) => round(v + delta[axis]));
+}
+
+/** 복제한 블록들을 원래 것과 겹치지 않게 옆(+x)으로 옮길 거리. 블록끼리의 간격은 그대로 둔다 */
+export function copyDistance(parts) {
+  const { min, max } = range(parts, 0);
+  return round(max - min) + 1;
+}
+
+const number = (v, fallback) =>
+  Number.isFinite(parseFloat(v)) ? parseFloat(v) : fallback;
+
+/** 속성 칸 이름 → 그 칸의 값을 블록에 넣는 함수 */
+const setters = {
+  name: (p, v) => (p.name = v || "Part"),
+  kind: (p, v) => (p.kind = v),
+  color: (p, v) => (p.color = v),
+  transparency: (p, v) =>
+    (p.transparency = Math.min(1, Math.max(0, number(v, 0)))),
+  canCollide: (p, v) => (p.canCollide = v),
+  text: (p, v) => (p.text = v),
+};
+["px", "py", "pz"].forEach((field, i) => {
+  setters[field] = (p, v) => (p.position[i] = number(v, p.position[i]));
+});
+["sx", "sy", "sz"].forEach((field, i) => {
+  setters[field] = (p, v) => (p.size[i] = Math.max(0.1, number(v, p.size[i])));
+});
+
+/**
+ * 고친 칸 하나의 값만 모든 블록에 넣는다. 다른 칸까지 넣으면 나머지 값도 똑같아진다.
+ * 값이 서로 달라 비어 있던 칸을 다시 비우면 고치지 않은 것으로 보고 원래 값으로 돌려놓는다.
+ * @param shownParts 칸에 값을 보여 준 때의 블록들. parts 와 순서가 같다
+ */
+export function setField(parts, field, value, shownParts) {
+  const isRestored =
+    value === "" && sharedValue(shownParts, (p) => p[field]) === null;
+  parts.forEach((part, i) => {
+    if (isRestored) part[field] = shownParts[i][field];
+    else setters[field](part, value);
+  });
+}
+
+/** @returns 모든 블록의 값이 같으면 그 값, 하나라도 다르면 null */
+export function sharedValue(parts, read) {
+  const first = read(parts[0]);
+  return parts.every((part) => read(part) === first) ? first : null;
+}

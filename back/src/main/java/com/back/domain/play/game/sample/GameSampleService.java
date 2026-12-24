@@ -22,7 +22,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class GameSampleService {
     /** 새 게임을 만들 때 고를 수 있는 샘플. 추가하려면 {이름}.json을 넣고 여기에 이름을 적는다. */
-    private static final List<String> TEMPLATES = List.of("word-chain");
+    private static final List<String> TEMPLATES = List.of("word-chain", "lava-jump");
 
     private final ObjectMapper objectMapper;
 

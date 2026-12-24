@@ -81,8 +81,16 @@
 
     <aside class="props">
       <div class="panel-title">속성</div>
-      <div id="props-empty" class="muted">블록을 클릭해서 선택하세요.</div>
+      <div id="props-empty" class="muted">
+        블록을 클릭해서 선택하세요. Shift를 누르고 클릭하면 여러 개를 고를 수
+        있습니다.
+      </div>
       <form id="props" hidden>
+        <p id="props-many" class="muted small" hidden>
+          블록 <b id="props-count"></b>개를 골랐습니다. 여기서 바꾼 값은 모두에
+          들어갑니다. 위치는 맵에서 끌어서 옮기고, 크기는 하나만 골라서
+          바꿉니다.
+        </p>
         <label>Name <input name="name" maxlength="50" /></label>
         <label
           >종류
@@ -108,7 +116,10 @@
             min="0.1"
           /><input name="sz" type="number" step="0.5" min="0.1" />
         </fieldset>
-        <label>Color <input name="color" type="color" /></label>
+        <label
+          >Color <span id="props-color-mixed" hidden>(여러 값)</span>
+          <input name="color" type="color"
+        /></label>
         <label
           >Transparency
           <input name="transparency" type="number" step="0.1" min="0" max="1"
@@ -219,6 +230,26 @@
       </section>
     </aside>
 
+    <dialog id="lost-draft" class="lost-draft">
+      <p>저장하지 못한 편집이 있습니다. (<span id="lost-draft-time"></span>)</p>
+      <p id="lost-draft-older" class="muted" hidden>
+        이보다 오래된 편집이 <span id="lost-draft-older-count"></span>개 더
+        있습니다. 다음에 열 때 이어서 묻습니다.
+      </p>
+      <p id="lost-draft-conflict" class="muted" hidden>
+        그 뒤에 다른 곳에서 저장한 내용이 있습니다. 되살린 다음 저장할 때
+        덮어쓸지 다시 묻습니다.
+      </p>
+      <div>
+        <button id="lost-draft-restore" class="btn primary" type="button">
+          되살리기
+        </button>
+        <button id="lost-draft-discard" class="btn" type="button">
+          버리고 저장된 초안 열기
+        </button>
+      </div>
+    </dialog>
+
     <div id="blocked" class="blocked" hidden>
       <p id="blocked-msg"></p>
       <div>
@@ -279,6 +310,7 @@ workspace.create({ name, position, size, color, transparency, canCollide })
 
 part.position = [x, y, z]  // size, color, transparency, canCollide, name 도
 part.onTouched((player, part) => { })
+part.onClicked((player, part) => { })  // 마우스로 클릭. 너무 멀면 안 됨
 part.destroy()
 
 players.onJoin((player) => { })
@@ -288,6 +320,8 @@ player.respawn()
 player.message('텍스트')
 player.setStat('코인', 3) / player.getStat('코인')
 player.teleport([x, y, z])
+player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
+player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
 players.onChat((player, text) => { })
 part.text = '전광판\n두 번째 줄'
 

@@ -11,6 +11,7 @@ import java.io.IOException;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
 import com.back.domain.shop.product.entity.Product;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -59,11 +60,13 @@ public class Room implements HostApi.Target {
     static final int TICK_MS = 50;
     /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 engine.js 의 PLAYER_HALF 와 같아야 한다 */
     static final double[] PLAYER_HALF = {1, 2, 1};
-    /** 위치 검사용 최대 속도 (걷기·낙하를 넉넉히 덮는 값) */
-    static final double MAX_SPEED = 90;
+    /** 위치 검사용 최대 속도. 가장 빠르게 걸으면서(50) 가장 빠르게 떨어질 때(80)의 94.4보다 커야 한다 */
+    static final double MAX_SPEED = 95;
     /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
+    /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
+    static final double TOUCH_MARGIN = 0.15;
     static final int MAX_PARTS = 3000;
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
@@ -75,6 +78,10 @@ public class Room implements HostApi.Target {
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
+    /** 클릭할 수 있는 거리(캐릭터 중심에서 블록 표면까지). 클라이언트 click.ts 의 MAX_CLICK_DISTANCE 와 같아야 한다 */
+    static final double MAX_CLICK_DISTANCE = 32;
+    /** 사람이 빠르게 연달아 눌러도 넉넉한 값. 매크로가 스크립트를 쉬지 않고 돌리지 못하게 한다 */
+    static final int CLICK_MIN_INTERVAL_MS = 100;
     /** 구매 창을 닫은 뒤 다시 띄울 수 있을 때까지. 닿을 때마다 부르는 스크립트가 구매 창으로 화면을 도배하지 못하게 한다 */
     static final int PURCHASE_GAP_MS = 3000;
     /** 강제로 닫을 때 스크립트가 스스로 끝나기를 기다리는 시간 */
@@ -113,7 +120,7 @@ public class Room implements HostApi.Target {
      */
     private final Map<String, Long> memberIds = new HashMap<>();
     /**
-     * 지금 방에 있는 회원 → 그 회원의 접속 수. 친구 목록의 "플레이 중인 게임"에서 다른 스레드가 읽는다.
+     * 지금 방에 있는 회원 → 그 회원의 접속 수. 친구 목록의 "플레이 중인 게임"과 공개 목록의 플레이 인원에서 다른 스레드가 읽는다.
      * memberIds 와 달리 나가면 지운다. 같은 회원이 탭 두 개로 들어올 수 있어 수를 센다
      */
     private final Map<Long, Integer> presentMembers = new ConcurrentHashMap<>();
@@ -124,6 +131,12 @@ public class Room implements HostApi.Target {
     private final Map<Integer, Timer> timers = new HashMap<>();
     private final Set<String> dirtyParts = new LinkedHashSet<>();
     private final Set<String> removedParts = new LinkedHashSet<>();
+    /** 스크립트가 클릭을 받는 블록. 화면이 커서를 바꾸고 클릭을 보낼 수 있게 알려 준다 */
+    private final Set<String> clickableParts = new LinkedHashSet<>();
+    /** 그중 아직 화면에 알리지 않은 것 */
+    private final Set<String> newClickableParts = new LinkedHashSet<>();
+    /** 이때까지는 누가 눌러도 클릭을 받지 않는다 */
+    private long nextRoomClickAt = Long.MIN_VALUE;
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -190,6 +203,11 @@ public class Room implements HostApi.Target {
     /** 그 회원이 지금 이 방에 있는지. 친구 목록의 "플레이 중인 게임"용 */
     boolean hasMember(long memberId) {
         return presentMembers.containsKey(memberId);
+    }
+
+    /** 지금 이 방에 있는 회원 번호. 탭 두 개로 들어온 회원도 하나다 */
+    Set<Long> presentMemberIds() {
+        return presentMembers.keySet();
     }
 
     long gameAppId() {
@@ -278,6 +296,7 @@ public class Room implements HostApi.Target {
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
         p.outbox = new Outbox(raw);
         p.pos = spawnPosition();
+        p.path.reset(p.pos);
         p.move.reset(now());
         players.put(p.id, p);
         playerBySession.put(raw.getId(), p.id);
@@ -292,6 +311,7 @@ public class Room implements HostApi.Target {
         init.put("draft", draft);
         init.put("dimension", dimension);
         init.set("parts", mapper.valueToTree(parts.values()));
+        clickableParts.forEach(init.putArray("clickable")::add);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
@@ -366,6 +386,7 @@ public class Room implements HostApi.Target {
         switch (m.path("t").asString("")) {
             case "pos" -> onPosition(p, m);
             case "chat" -> onChat(p, m.path("text").asString(""));
+            case "click" -> onClick(p, m.path("id").asString(""));
             case "purchaseClosed" -> onPurchaseClosed(p);
             default -> {
             }
@@ -408,7 +429,33 @@ public class Room implements HostApi.Target {
             return;
         }
         p.pos = np;
+        p.path.add(np);
         p.yaw = m.path("r").asDouble(0);
+    }
+
+    /**
+     * 플레이어가 블록을 클릭했다. 무엇을 눌렀는지는 화면이 정하므로, 클릭을 받는 블록인지와 거리를 여기서도 확인한다.
+     * 앞에 다른 블록이 가렸는지는 화면만 확인한다. 카메라 위치를 서버가 모르기 때문이다.
+     */
+    private void onClick(PlayerState p, String partId) {
+        if (!clickableParts.contains(partId)) return;
+        // 화면은 지금 위치로, 서버는 마지막으로 받은 위치로 재므로 조금 더 멀어도 받는다
+        if (distance(p.pos, parts.get(partId)) > MAX_CLICK_DISTANCE + MOVE_SLACK) return;
+        long start = now();
+        if (start < p.nextClickAt || start < nextRoomClickAt) return;
+        dispatch("click", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
+        // 스크립트가 끝난 때부터 센다. 시작할 때부터 세면 느린 스크립트가 도는 동안 밀린 클릭이 쉬지 않고 이어서 실행된다
+        long end = now();
+        p.nextClickAt = end + CLICK_MIN_INTERVAL_MS;
+        // 여러 명이 번갈아 눌러도 틱과 이동이 멈추지 않게, 스크립트가 돈 시간만큼은 방 전체가 클릭을 쉰다. 빠른 스크립트는 거의 쉬지 않는다
+        nextRoomClickAt = end + (end - start);
+    }
+
+    /** 점에서 블록 표면까지의 거리. 블록 안이면 0 */
+    private static double distance(double[] pos, Part part) {
+        double sum = 0;
+        for (int i = 0; i < 3; i++) sum += sq(Math.max(0, Math.abs(pos[i] - part.position[i]) - part.size[i] / 2));
+        return Math.sqrt(sum);
     }
 
     /** 플레이어가 구매 확인 창을 닫았다. 사고 닫은 것인지는 묻지 않는다. 산 것은 구매 API 쪽에서만 알려 준다 */
@@ -460,8 +507,17 @@ public class Room implements HostApi.Target {
             removedParts.forEach(removed::add);
             removedParts.clear();
         }
+        if (!newClickableParts.isEmpty()) {
+            newClickableParts.forEach(msg.putArray("clickable")::add);
+            newClickableParts.clear();
+        }
         broadcast(msg);
 
+        for (PlayerState p : players.values()) {
+            if (p.newMovement == null) continue;
+            send(p, p.newMovement);
+            p.newMovement = null;
+        }
         if (statsDirty) {
             statsDirty = false;
             ObjectNode stats = mapper.createObjectNode();
@@ -498,16 +554,24 @@ public class Room implements HostApi.Target {
     /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에만 touch 이벤트를 보낸다 (로블록스 Touched 와 같음). */
     private void detectTouches() {
         for (PlayerState p : new ArrayList<>(players.values())) {
-            Set<String> now = new HashSet<>();
+            // 지난 틱부터 지나온 블록을 처음 닿은 순서로, 그다음에 움직이지 않았는데 닿은 블록(블록이 다가온 경우)
+            Map<String, Double> touchedAt = new LinkedHashMap<>();
             for (Part part : parts.values()) {
-                if (overlaps(p.pos, part, 0.15)) now.add(part.id);
+                double at = p.path.firstTouch(part, PLAYER_HALF, TOUCH_MARGIN);
+                if (at < Double.POSITIVE_INFINITY || overlaps(p.pos, part, TOUCH_MARGIN)) touchedAt.put(part.id, at);
             }
-            for (String partId : now) {
-                if (!p.touching.contains(partId) && players.containsKey(p.id)) {
-                    dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
-                }
+            p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
+
+            Set<String> notified = new HashSet<>(p.touching);
+            int seq = p.seq;
+            for (String partId : touchedAt.keySet().stream().sorted(Comparator.comparing(touchedAt::get)).toList()) {
+                // 앞의 블록이 순간이동시켰으면 그 뒤의 길은 가지 않은 것이다
+                if (p.seq != seq || !players.containsKey(p.id)) break;
+                if (notified.add(partId)) dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
             }
-            p.touching = now;
+            // 이미 알린 블록과 계속 닿아 있으면 다시 알리지 않는다. 밟은 블록 위로 순간이동시켜도 끝없이 되풀이되지 않게, 옮겨 간 자리에서 본다
+            notified.removeIf(id -> !parts.containsKey(id) || !overlaps(p.pos, parts.get(id), TOUCH_MARGIN));
+            p.touching = notified;
         }
     }
 
@@ -560,7 +624,14 @@ public class Room implements HostApi.Target {
         if (parts.remove(id) == null) return;
         dirtyParts.remove(id);
         removedParts.add(id);
+        clickableParts.remove(id);
+        newClickableParts.remove(id);
         for (PlayerState p : players.values()) p.touching.remove(id);
+    }
+
+    @Override
+    public void setClickable(String id) {
+        if (parts.containsKey(id) && clickableParts.add(id)) newClickableParts.add(id);
     }
 
     @Override
@@ -573,6 +644,13 @@ public class Room implements HostApi.Target {
     public void respawn(String playerId) {
         PlayerState p = players.get(playerId);
         if (p != null) teleport(p, spawnPosition());
+    }
+
+    /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
+    @Override
+    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
+        PlayerState p = players.get(playerId);
+        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower);
     }
 
     @Override
@@ -745,6 +823,7 @@ public class Room implements HostApi.Target {
     private void teleport(PlayerState p, double[] pos) {
         p.seq++;
         p.pos = pos.clone();
+        p.path.reset(p.pos);
         p.touching.clear();
         p.move.reset(now());
         ObjectNode m = mapper.createObjectNode();
@@ -889,12 +968,16 @@ public class Room implements HostApi.Target {
         String color;
         Outbox outbox;
         double[] pos;
+        final MovePath path = new MovePath();
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
         int seq;
         /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
         final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
         long lastChatAt;
+        /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
+        ObjectNode newMovement;
+        long nextClickAt = Long.MIN_VALUE;
         /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
         int missedPings;
         Set<String> touching = new HashSet<>();
