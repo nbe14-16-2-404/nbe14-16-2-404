@@ -52,6 +52,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dm/{memberId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * DM 읽음 표시
+         * @description 상대와의 대화를 messageId까지 읽은 것으로 표시한다. 읽은 곳은 앞으로만 가서, 여러 번 보내거나 더 오래된 id를 보내도 된다. 응답의 unreadCount는 표시한 뒤 이 상대에게서 남은 안 읽은 개수다. 자기 자신이거나 값이 잘못되면 400-1, 없는 회원이면 404-1
+         */
+        put: operations["markDmRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ws-tickets": {
         parameters: {
             query?: never;
@@ -1049,6 +1069,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dm/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * DM 안 읽은 개수
+         * @description 지금 친구인 상대에게서 받고 아직 읽음으로 표시하지 않은 메시지의 개수. 안 읽은 것이 있는 상대만 준다. 내가 보낸 메시지는 세지 않는다.
+         */
+        get: operations["getDmUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adm/members": {
         parameters: {
             query?: never;
@@ -1248,6 +1288,23 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["GameSecretDto"][];
+        };
+        DmMarkReadReqBody: {
+            /** Format: int64 */
+            messageId: number;
+        };
+        DmReadDto: {
+            /** Format: int64 */
+            memberId: number;
+            /** Format: int64 */
+            lastReadMessageId: number | null;
+            /** Format: int64 */
+            unreadCount: number;
+        };
+        RsDataDmReadDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DmReadDto"];
         };
         WsTicketReqBody: {
             /** Format: int64 */
@@ -1846,6 +1903,22 @@ export interface components {
             msg: string;
             data: components["schemas"]["DmMessagePageDto"];
         };
+        DmUnreadCountDto: {
+            /** Format: int64 */
+            memberId: number;
+            /** Format: int64 */
+            count: number;
+        };
+        DmUnreadDto: {
+            /** Format: int64 */
+            total: number;
+            counts: components["schemas"]["DmUnreadCountDto"][];
+        };
+        RsDataDmUnreadDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["DmUnreadDto"];
+        };
         PageDtoGameAppDto: {
             content: components["schemas"]["GameAppDto"][];
             pageable: components["schemas"]["PageableDto"];
@@ -1985,6 +2058,41 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataListGameSecretDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    markDmRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                memberId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmMarkReadReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataDmReadDto"];
                 };
             };
             /** @description Bad Request */
@@ -3804,6 +3912,35 @@ export interface operations {
                 };
                 content: {
                     "application/json;charset=UTF-8": components["schemas"]["RsDataPageDtoFriendRequestDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    getDmUnread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataDmUnreadDto"];
                 };
             };
             /** @description Bad Request */
