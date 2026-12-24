@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
+import { useDmUnread } from "@/domain/dm/DmUnreadProvider";
+import { badgeText, totalUnread } from "@/domain/dm/unread";
 import { useAuthContext } from "@/global/auth/hooks/useAuth";
 
 // 왼쪽 메뉴. memberOnly 메뉴는 게스트에게 자물쇠를 보여 주고, 누르면 로그인 화면으로 안내한다.
@@ -20,6 +22,9 @@ const MENUS = [
   { href: "/rankings", label: "랭킹", memberOnly: true },
   { href: "/members/me", label: "프로필", memberOnly: true },
 ];
+
+// 안 읽은 메시지 개수를 옆에 보여 줄 메뉴
+const DM_HREF = "/dm";
 
 const ADMIN_MENU = { href: "/adm/games", label: "게임 관리" };
 
@@ -42,6 +47,8 @@ export function SideMenuItems({
 }: Props & { pathname: string | null }) {
   const router = useRouter();
   const { isAuthChecked, isLogin, isAdmin } = useAuthContext();
+  // 안 읽은 DM 개수. 메시지 화면을 열어 두지 않아도 메뉴에서 새 메시지가 온 것을 알 수 있다.
+  const unreadDmCount = totalUnread(useDmUnread().counts);
 
   const guideLogin = () => {
     alert("회원만 이용할 수 있어요. 로그인 화면으로 이동할게요.");
@@ -76,9 +83,17 @@ export function SideMenuItems({
             href={href}
             onClick={onNavigate}
             aria-current={isCurrent(pathname, href) ? "page" : undefined}
-            className={`${ITEM_CLASS} ${isCurrent(pathname, href) ? "bg-gray-100 font-bold" : ""}`}
+            className={`${ITEM_CLASS} flex items-center justify-between gap-2 ${isCurrent(pathname, href) ? "bg-gray-100 font-bold" : ""}`}
           >
             {label}
+            {href === DM_HREF && unreadDmCount > 0 && (
+              <span
+                aria-label={`안 읽은 메시지 ${unreadDmCount}개`}
+                className="rounded-full bg-red-600 px-2 text-xs font-normal text-white"
+              >
+                {badgeText(unreadDmCount)}
+              </span>
+            )}
           </Link>
         ),
       )}

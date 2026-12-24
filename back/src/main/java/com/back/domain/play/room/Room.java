@@ -71,10 +71,16 @@ public class Room implements HostApi.Target {
     /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
     static final double TOUCH_MARGIN = 0.15;
     static final int MAX_PARTS = 3000;
+    static final int MAX_QUESTION_CHARS = 100;
+    static final int MAX_CHOICE_CHARS = 30;
+    /** runtime.js 의 MAX_ASK_CHOICES 와 같아야 한다 */
+    static final int MAX_CHOICES = 6;
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
     static final int MAX_SCREEN_TEXT_CHARS = 100;
     static final int MAX_SCREEN_TEXT_LINES = 5;
+    static final int MAX_KEY_LABEL_CHARS = 20;
+    private static final Pattern SPACES = Pattern.compile("[\\s\\p{Z}]+");
     static final int MAX_LOGS_PER_SEC = 20;
     static final int MAX_EARLY_LOGS = 50;
     /** print 가 위의 한도를 다 채워도 오류는 보이게, 오류만 더 쓸 수 있는 자리 */
@@ -82,7 +88,7 @@ public class Room implements HostApi.Target {
     static final int MAX_PENDING_FETCHES = 10;
     /** 방에 있는 모두가 한꺼번에 저장해도 넉넉한 값. 스크립트가 반복문으로 불러도 요청이 끝없이 쌓이지 않게 한다 */
     static final int MAX_PENDING_SAVES = 20;
-    /** 단어장 저장과 같은 이유로 막는다. 끝말잇기처럼 한 번에 한 단어씩 묻는 게임에는 넉넉하다 */
+    /** 단어장 저장과 같은 이유로 막는다. 사전 확인과 단어 고르기(korean.isNoun, randomNoun)를 합쳐 센다. 끝말잇기처럼 한 번에 한 단어씩 묻는 게임에는 넉넉하다 */
     static final int MAX_PENDING_NOUN_CHECKS = 20;
     static final int CHAT_MIN_INTERVAL_MS = 300;
     /** 타고 있는 발판의 자리가 화면과 서버에서 이보다 다르면 탄 것으로 보지 않는다 */
@@ -154,7 +160,14 @@ public class Room implements HostApi.Target {
     private final Set<String> listenedKeys = new LinkedHashSet<>();
     /** 그중 아직 화면에 알리지 않은 것 */
     private final Set<String> newListenedKeys = new LinkedHashSet<>();
+    /** 받는 키마다 화면에 보여 줄 설명. 설명이 없는 키는 들어 있지 않다 */
+    private final Map<String, String> keyLabels = new HashMap<>();
+    private boolean keyLabelsDirty;
     private final InputRest inputRest = new InputRest();
+    /** 색이 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
+    private final Set<String> recoloredPlayers = new LinkedHashSet<>();
+    /** 투명도가 바뀌었는데 아직 화면에 알리지 않은 플레이어 */
+    private final Set<String> fadedPlayers = new LinkedHashSet<>();
     private final String scriptCode;
     private final List<ScriptModule> scriptModules;
     /** 접속해 있는 연결. 방이 멈춰 있어도 밖에서 끊을 수 있게 loop 밖에서도 읽는다 */
@@ -332,6 +345,7 @@ public class Room implements HostApi.Target {
         for (Part part : parts.values()) partList.add(partJson(part));
         clickableParts.forEach(init.putArray("clickable")::add);
         listenedKeys.forEach(init.putArray("keys")::add);
+        putKeyLabels(init);
         ArrayNode list = init.putArray("players");
         for (PlayerState other : players.values()) list.add(playerJson(other));
         send(p, init);
@@ -345,7 +359,7 @@ public class Room implements HostApi.Target {
 
         statsDirty = true;
         p.owned.addAll(owned);
-        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name);
+        ObjectNode e = mapper.createObjectNode().put("id", p.id).put("name", p.name).put("color", p.color);
         owned.forEach(e.putArray("owned")::add);
         dispatch("join", e);
     }
@@ -410,6 +424,7 @@ public class Room implements HostApi.Target {
             case "chat" -> onChat(p, m.path("text").asString(""));
             case "click" -> onClick(p, m.path("id").asString(""));
             case "key" -> onKey(p, m.path("key").asString(""));
+            case "answer" -> onAnswer(p, m.path("id").asInt(0), m.path("choice").asInt(-1));
             case "purchaseClosed" -> onPurchaseClosed(p);
             default -> {
             }
@@ -507,6 +522,26 @@ public class Room implements HostApi.Target {
         inputRest.add(start, end);
     }
 
+    /** 플레이어가 질문의 버튼을 눌렀다. 클릭과 달리 한 번만 오므로 버리지 않고, 다음 틱에 스크립트를 부른다 */
+    private void onAnswer(PlayerState p, int askId, int choice) {
+        if (p.question == null || p.question.id != askId || choice < 0 || choice >= p.question.choiceCount) return;
+        if (p.answer == null) p.answer = choice;
+    }
+
+    /** 받아 둔 답을 스크립트에 알린다. 클릭·키처럼 스크립트가 돈 시간만큼 쉬고, 쉬는 동안의 답은 다음 틱으로 미룬다 */
+    private void deliverAnswers() {
+        for (PlayerState p : players.values()) {
+            if (p.answer == null) continue;
+            long start = now();
+            if (inputRest.isResting(start)) return;
+            ObjectNode e = mapper.createObjectNode().put("playerId", p.id).put("id", p.question.id).put("choice", p.answer);
+            p.question = null;
+            p.answer = null;
+            dispatch("answer", e);
+            inputRest.add(start, now());
+        }
+    }
+
     /** 점에서 블록 표면까지의 거리. 블록 안이면 0 */
     private static double distance(double[] pos, Part part) {
         double sum = 0;
@@ -534,6 +569,7 @@ public class Room implements HostApi.Target {
     private void tick() {
         if (players.isEmpty()) return;
         advanceMoves(); // 타이머와 닿음 판정이 이번 틱의 자리를 보게 먼저 옮긴다
+        deliverAnswers(); // 제한 시간이 끝나는 틱에 누른 답도 받게 타이머보다 먼저
         runDueTimers();
 
         for (PlayerState p : new ArrayList<>(players.values())) {
@@ -557,6 +593,22 @@ public class Room implements HostApi.Target {
                 for (double v : p.riding.offset) offset.add(Math.round(v * 100) / 100.0);
             }
         }
+        if (!recoloredPlayers.isEmpty()) {
+            ArrayNode colors = msg.putArray("colors");
+            for (String id : recoloredPlayers) {
+                PlayerState p = players.get(id);
+                if (p != null) colors.addObject().put("id", id).put("color", p.color);
+            }
+            recoloredPlayers.clear();
+        }
+        if (!fadedPlayers.isEmpty()) {
+            ArrayNode transparencies = msg.putArray("transparencies");
+            for (String id : fadedPlayers) {
+                PlayerState p = players.get(id);
+                if (p != null) transparencies.addObject().put("id", id).put("transparency", p.transparency);
+            }
+            fadedPlayers.clear();
+        }
         if (!dirtyParts.isEmpty()) {
             ArrayNode changed = msg.putArray("parts");
             for (String id : dirtyParts) {
@@ -578,12 +630,20 @@ public class Room implements HostApi.Target {
             newListenedKeys.forEach(msg.putArray("keys")::add);
             newListenedKeys.clear();
         }
+        if (keyLabelsDirty) {
+            keyLabelsDirty = false;
+            putKeyLabels(msg);
+        }
         broadcast(msg);
 
         for (PlayerState p : players.values()) {
             if (p.newMovement != null) {
                 send(p, p.newMovement);
                 p.newMovement = null;
+            }
+            if (p.newQuestion != null) {
+                send(p, p.newQuestion);
+                p.newQuestion = null;
             }
             if (!p.screenText.equals(p.sentScreenText)) {
                 send(p, mapper.createObjectNode().put("t", "screenText").put("text", p.screenText));
@@ -785,6 +845,25 @@ public class Room implements HostApi.Target {
     }
 
     @Override
+    public void setKeyLabel(String key, String label) {
+        if (!listenedKeys.contains(key)) return;
+        // 아주 긴 글자를 통째로 다듬느라 방이 멈추지 않게 먼저 한 번 자른다
+        String line = SPACES.matcher(clip(label, 1000)).replaceAll(" ").strip();
+        String shown = clip(line, MAX_KEY_LABEL_CHARS).strip();
+        String before = shown.isEmpty() ? keyLabels.remove(key) : keyLabels.put(key, shown);
+        if (!shown.equals(before == null ? "" : before)) keyLabelsDirty = true;
+    }
+
+    /** 키를 등록한 순서대로 모두 담는다. {"E": "문 열기"} 모양이면 화면(JS)에서 숫자 키가 앞으로 와 순서가 바뀌므로 배열로 보낸다 */
+    private void putKeyLabels(ObjectNode msg) {
+        ArrayNode list = msg.putArray("keyLabels");
+        for (String key : listenedKeys) {
+            String label = keyLabels.get(key);
+            if (label != null) list.addObject().put("key", key).put("label", label);
+        }
+    }
+
+    @Override
     public String playerPosition(String playerId) {
         PlayerState p = players.get(playerId);
         return p == null ? "null" : mapper.writeValueAsString(p.pos);
@@ -801,6 +880,27 @@ public class Room implements HostApi.Target {
         p.respawned = true;
     }
 
+    @Override
+    public void setPlayerColor(String playerId, String color) {
+        PlayerState p = players.get(playerId);
+        // 스크립트가 내장 함수를 바꿔 runtime.js 의 검사를 피해도 색이 아닌 값을 보내지 않는다
+        if (p == null || !color.matches("#[0-9a-fA-F]{6}") || color.equals(p.color)) return;
+        p.color = color;
+        recoloredPlayers.add(playerId);
+    }
+
+    /** 화면에는 소수 둘째 자리까지만 보낸다. 서서히 바꿔도 눈에 보일 만큼 달라졌을 때만 알리게 된다 */
+    @Override
+    public void setPlayerTransparency(String playerId, double transparency) {
+        PlayerState p = players.get(playerId);
+        // runtime.js 의 검사와 상관없이 0~1 이 아닌 값(NaN 포함)은 보내지 않는다
+        if (p == null || !(transparency >= 0 && transparency <= 1)) return;
+        double rounded = Math.round(transparency * 100) / 100.0;
+        if (rounded == p.transparency) return;
+        p.transparency = rounded;
+        fadedPlayers.add(playerId);
+    }
+
     /** @param positionJson null 이면 시작 지점으로 되돌린다 */
     @Override
     public void setRespawnPosition(String playerId, String positionJson) {
@@ -808,6 +908,34 @@ public class Room implements HostApi.Target {
         if (p == null) return;
         p.respawnPosition = positionJson == null ? null : vec(mapper.readTree(positionJson), null);
         if (p.respawnPosition != null && "2d".equals(dimension)) p.respawnPosition[2] = 0;
+    }
+
+    /** 한 번에 여러 번 물어도 메시지는 하나만 가게, 다음 틱에 마지막 질문만 보낸다 */
+    @Override
+    public int ask(String playerId, int askId, String question, String choicesJson) {
+        PlayerState p = players.get(playerId);
+        if (p == null) return -1;
+        int previousAnswer = p.takeAnswer();
+        ObjectNode shown = mapper.createObjectNode().put("id", askId).put("text", clip(question, MAX_QUESTION_CHARS));
+        ArrayNode choices = shown.putArray("choices");
+        for (JsonNode choice : mapper.readTree(choicesJson)) {
+            if (choices.size() < MAX_CHOICES) choices.add(clip(choice.asString(""), MAX_CHOICE_CHARS));
+        }
+        p.question = new Question(askId, choices.size());
+        p.newQuestion = mapper.createObjectNode().put("t", "question");
+        p.newQuestion.set("question", shown);
+        return previousAnswer;
+    }
+
+    @Override
+    public int closeQuestion(String playerId) {
+        PlayerState p = players.get(playerId);
+        if (p == null || p.question == null) return -1;
+        int answer = p.takeAnswer();
+        p.question = null;
+        p.newQuestion = mapper.createObjectNode().put("t", "question");
+        p.newQuestion.putNull("question");
+        return answer;
     }
 
     /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
@@ -988,6 +1116,29 @@ public class Room implements HostApi.Target {
         return null;
     }
 
+    /** 단어 고르기도 사전 확인처럼 다른 스레드에서 하고, 결과만 방 루프에 넣는다. 기다리는 수는 사전 확인과 합쳐 센다 */
+    @Override
+    public String randomNoun(int requestId, String firstChar, int maxLength) {
+        if (firstChar.length() != 1) return "첫 글자는 한 글자여야 합니다";
+        if (pendingNounChecks >= MAX_PENDING_NOUN_CHECKS)
+            return "동시에 확인할 수 있는 단어 수(" + MAX_PENDING_NOUN_CHECKS + ")를 넘었습니다";
+        pendingNounChecks++;
+        vocabularyService.randomNoun(grant.gameId(), firstChar.charAt(0), maxLength, result -> {
+            try {
+                loop.execute(() -> {
+                    pendingNounChecks--;
+                    ObjectNode e = mapper.createObjectNode().put("id", requestId);
+                    if (result.error() != null) e.put("error", result.error());
+                    else if (result.word() != null) e.put("word", result.word());
+                    dispatch("randomNoun", e);
+                });
+            } catch (RejectedExecutionException ignored) {
+                // 그 사이 방이 닫힘
+            }
+        });
+        return null;
+    }
+
     @Override
     public boolean hasProduct(String code) {
         return products.containsKey(code);
@@ -1042,6 +1193,7 @@ public class Room implements HostApi.Target {
         o.put("id", p.id);
         o.put("name", p.name);
         o.put("color", p.color);
+        o.put("transparency", p.transparency);
         ArrayNode pos = o.putArray("p");
         for (double v : p.pos) pos.add(v);
         return o;
@@ -1138,6 +1290,9 @@ public class Room implements HostApi.Target {
         loop.shutdown();
     }
 
+    /** 답을 기다리는 질문 */
+    private record Question(int id, int choiceCount) {}
+
     /** 타고 있는 발판과, 발판의 중심에서 본 캐릭터의 자리 */
     private record Riding(String partId, double[] offset) {}
 
@@ -1180,6 +1335,8 @@ public class Room implements HostApi.Target {
         String id;
         String name;
         String color;
+        /** 화면에 보낸(보낼) 투명도. 0 이면 보이고 1 이면 안 보인다 */
+        double transparency;
         Outbox outbox;
         double[] pos;
         final MovePath path = new MovePath();
@@ -1195,6 +1352,12 @@ public class Room implements HostApi.Target {
         long ridingUntil;
         /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
         ObjectNode newMovement;
+        /** 답을 기다리는 질문. 없으면 null */
+        Question question;
+        /** 질문에 고른 답. 아직 스크립트에 알리지 않은 것만 있다. 없으면 null */
+        Integer answer;
+        /** 아직 화면에 보내지 않은 질문 메시지. 없으면 null */
+        ObjectNode newQuestion;
         /** 화면 위쪽에 떠 있는 글자와, 그중 마지막으로 화면에 보낸 값 */
         String screenText = "";
         String sentScreenText = "";
@@ -1215,6 +1378,13 @@ public class Room implements HostApi.Target {
         /** 화면에 구매 확인 창이 떠 있는지 */
         boolean purchaseOpen;
         long nextPurchaseAt = Long.MIN_VALUE;
+
+        /** 질문이 끝나거나 바뀔 때, 이미 눌렀지만 스크립트에 알리지 않은 답을 꺼낸다. 방이 입력을 쉬는 동안에도 누른 답을 버리지 않으려는 것이다. 없으면 -1 */
+        int takeAnswer() {
+            int taken = answer == null ? -1 : answer;
+            answer = null;
+            return taken;
+        }
     }
 
     static final class Timer {

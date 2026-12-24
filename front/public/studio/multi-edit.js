@@ -1,7 +1,5 @@
 // 블록을 여러 개 골랐을 때의 계산. 화면(DOM)과 Three.js 를 모르는 부분이라 editor.js 에서 떼어 놓았다.
-
-/** 이동 손잡이와 화살표 키가 블록을 옮기는 간격 */
-export const SNAP = 0.5;
+import { MAX_POSITION, clampPosition, clampSize } from "./part-limits.js";
 
 const round = (v) => Math.round(v * 100) / 100;
 
@@ -16,20 +14,29 @@ export function range(parts, axis) {
   return { min, max };
 }
 
-/**
- * 함께 옮길 때 이동 손잡이를 둘 자리. 블록들의 한가운데다.
- * 손잡이는 간격에 맞는 자리로만 움직인다. 처음부터 그 자리에 두어야 블록들이 간격만큼씩 움직인다.
- */
+/** 함께 옮길 때 이동 손잡이를 둘 자리. 블록들의 한가운데다 */
 export function centerOf(parts) {
   return [0, 1, 2].map((axis) => {
     const { min, max } = range(parts, axis);
-    return Math.round((min + max) / 2 / SNAP) * SNAP;
+    return (min + max) / 2;
   });
 }
 
+/**
+ * 블록들을 함께 옮긴다. 하나라도 맵의 범위에 닿으면 모두 거기서 멈춘다. 닿은 것만 멈추면 블록끼리의 간격이 무너진다.
+ * @returns 실제로 옮긴 거리
+ */
 export function moveAll(parts, delta) {
+  const moved = delta.map((v, axis) => {
+    const at = parts.map((part) => part.position[axis]);
+    // 이미 범위 밖에 있으면 더 나가지만 못하게 한다. 안으로 당기면 옮기지 않은 축도 튄다
+    const min = Math.min(0, -MAX_POSITION - Math.min(...at));
+    const max = Math.max(0, MAX_POSITION - Math.max(...at));
+    return Math.min(max, Math.max(min, v));
+  });
   for (const part of parts)
-    part.position = part.position.map((v, axis) => round(v + delta[axis]));
+    part.position = part.position.map((v, axis) => round(v + moved[axis]));
+  return moved;
 }
 
 /** 잠긴 블록이 섞여 있는지. 하나라도 있으면 고른 것 모두를 옮기거나 지우지 않는다 */
@@ -57,10 +64,11 @@ const setters = {
   text: (p, v) => (p.text = v),
 };
 ["px", "py", "pz"].forEach((field, i) => {
-  setters[field] = (p, v) => (p.position[i] = number(v, p.position[i]));
+  setters[field] = (p, v) =>
+    (p.position[i] = clampPosition(number(v, p.position[i])));
 });
 ["sx", "sy", "sz"].forEach((field, i) => {
-  setters[field] = (p, v) => (p.size[i] = Math.max(0.1, number(v, p.size[i])));
+  setters[field] = (p, v) => (p.size[i] = clampSize(number(v, p.size[i])));
 });
 
 /**

@@ -1,5 +1,6 @@
 "use client";
 
+import { DmUnreadProvider } from "@/domain/dm/DmUnreadProvider";
 import { AuthProvider } from "@/global/auth/hooks/useAuth";
 import { StompProvider } from "@/global/realtime/StompProvider";
 
@@ -13,7 +14,9 @@ export default function ContextLayout({
   return (
     <AuthProvider>
       <StompProvider>
-        <ClientLayout>{children}</ClientLayout>
+        <DmUnreadProvider>
+          <ClientLayout>{children}</ClientLayout>
+        </DmUnreadProvider>
       </StompProvider>
     </AuthProvider>
   );

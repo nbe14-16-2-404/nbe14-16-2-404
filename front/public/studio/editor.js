@@ -9,11 +9,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
+import { align, spread } from "./align.js";
 import * as api from "./api.js";
 import {
   MAX_PARTS,
   PARTS_TYPE,
+  copyInRow,
   hasOverlap,
+  isRowHidden,
   placeParts,
   readParts,
 } from "./clipboard.js";
@@ -24,7 +27,6 @@ import { SceneView, UNIT_EDGES } from "./engine.js";
 import { focus2d, focus3d } from "./focus-view.js";
 import { MapHistory } from "./history.js";
 import {
-  SNAP,
   centerOf,
   copyDistance,
   hasBlock,
@@ -33,8 +35,15 @@ import {
   setField,
   sharedValue,
 } from "./multi-edit.js";
-import { nudgeDelta } from "./nudge.js";
+import {
+  dragDelta,
+  dragSizeByAxis,
+  dragSizeEvenly,
+  nudgeDelta,
+  readStep,
+} from "./nudge.js";
 import { filterByName, filterNote, selectAllTargets } from "./part-filter.js";
+import { clampPosition } from "./part-limits.js";
 import { mountProducts } from "./products.js";
 import { mountScriptErrors } from "./script-errors.js";
 import {
@@ -53,13 +62,20 @@ let view, orbit, gizmo, grid;
 let dimension = "3d";
 let selected = new Set(); // 고른 블록의 id
 const pivot = new THREE.Object3D(); // 여러 개를 골랐을 때 이동 손잡이를 붙이는, 보이지 않는 점
-let movedTo = [0, 0, 0]; // 고른 블록들을 pivot 의 어느 자리까지 옮겼는지
+let drag = null; // 손잡이를 끌기 시작한 때의 자리와 크기, 그동안 블록들을 옮긴 거리
 let gizmoMode = "translate";
+// 블록을 옮기고 키우는 간격. 게임 데이터가 아니라 이 브라우저에만 기억한다
+const STEP_KEY = "studioStep";
+let step = readStep(null);
+try {
+  step = readStep(localStorage.getItem(STEP_KEY));
+} catch {
+  /* 저장소를 못 쓰면 기본값을 쓴다 */
+}
 let dirty = false;
 let backupTimer = null; // 편집을 보관할 예약
 let edits = 0; // 고친 횟수. 저장하는 동안 또 고쳤는지 알아내는 데 쓴다
 
-const round = (v) => Math.round(v * 100) / 100;
 function newId() {
   // 많은 블록을 한꺼번에 복제하면 같은 번호가 나올 수 있다
   for (;;) {
@@ -207,12 +223,17 @@ function setupControls() {
   }
 
   gizmo = new TransformControls(view.camera, dom);
-  gizmo.setTranslationSnap(SNAP);
-  gizmo.setScaleSnap(0.5);
   gizmo.showZ = !is2d;
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
-    if (!e.value) recordEdit(); // 끄는 동안이 아니라 손을 뗄 때 한 번만 기록한다
+    if (e.value) {
+      const { position, scale } = gizmo.object;
+      drag = {
+        position: position.toArray(),
+        size: scale.toArray(),
+        moved: [0, 0, 0],
+      };
+    } else recordEdit(); // 끄는 동안이 아니라 손을 뗄 때 한 번만 기록한다
   });
   gizmo.addEventListener("objectChange", onGizmoChange);
   view.scene.add(gizmo.getHelper());
@@ -257,39 +278,57 @@ function attachGizmo() {
   $("mode-scale").disabled = isMany;
   if (hasLocked(selectedParts())) gizmo.detach();
   else if (isMany) {
-    movedTo = centerOf(selectedParts());
-    pivot.position.set(...movedTo);
+    pivot.position.set(...centerOf(selectedParts()));
     gizmo.attach(pivot);
   } else if (selected.size) gizmo.attach(view.meshes.get([...selected][0]));
   else gizmo.detach();
 }
 
-/** 기즈모로 끌 때: 메시의 위치·크기(scale)를 블록 데이터에 반영 */
-function onGizmoChange() {
-  if (gizmo.object === pivot) return moveSelected();
-  const [part] = selectedParts();
-  const mesh = gizmo.object;
-  if (!part || !mesh) return;
-  part.position = mesh.position.toArray().map(round);
-  part.size = mesh.scale
-    .toArray()
-    .map((v) => Math.max(0.5, round(Math.abs(v))));
-  if (dimension === "2d") part.position[2] = 0;
-  upsert(part);
-  fillPlacement(part);
-  markDirty();
+/**
+ * 크기 손잡이를 끌었을 때의 크기.
+ * three.js 는 블록 중심에서 누른 곳까지의 거리로 나눈 비율을 준다. 중심 가까이를 누르면 조금만 끌어도 수십 배가 되어 끈 거리로 직접 구한다
+ */
+function draggedSize() {
+  const { axis, pointStart, pointEnd } = gizmo;
+  if (axis !== "XYZ")
+    return dragSizeByAxis(
+      drag.size,
+      axis,
+      pointStart.toArray(),
+      pointEnd.toArray(),
+      step,
+    );
+  // 가운데는 모든 변을 함께 바꾼다. 화면에서 오른쪽이나 위로 끌면 커지고, 왼쪽이나 아래로 끌면 작아진다
+  const moved = pointEnd.clone().sub(pointStart);
+  const [right, up] = [0, 1].map((column) =>
+    new THREE.Vector3().setFromMatrixColumn(view.camera.matrixWorld, column),
+  );
+  return dragSizeEvenly(drag.size, moved.dot(right) + moved.dot(up), step);
 }
 
-function moveSelected() {
+/** 기즈모로 끌 때: 끌기 시작한 때부터 간격만큼씩 블록 데이터를 옮기거나 키운다 */
+function onGizmoChange() {
   const parts = selectedParts();
-  if (dimension === "2d") pivot.position.z = 0;
-  const from = movedTo;
-  movedTo = pivot.position.toArray();
-  moveAll(
-    parts,
-    movedTo.map((v, axis) => v - from[axis]),
-  );
+  const { object } = gizmo;
+  if (!parts.length || !object) return;
+  if (gizmo.mode === "scale") {
+    parts[0].size = draggedSize();
+  } else {
+    const delta = dragDelta(drag.position, object.position.toArray(), step);
+    if (dimension === "2d") delta[2] = 0;
+    // 맵의 범위에 닿으면 끈 만큼 다 가지 못한다
+    const moved = moveAll(
+      parts,
+      delta.map((v, axis) => v - drag.moved[axis]),
+    );
+    drag.moved = drag.moved.map((v, axis) => v + moved[axis]);
+    // 손잡이도 블록이 있는 자리에 둔다
+    object.position.set(
+      ...drag.position.map((v, axis) => v + drag.moved[axis]),
+    );
+  }
   for (const part of parts) upsert(part);
+  if (parts.length === 1) fillPlacement(parts[0]);
   markDirty();
 }
 
@@ -307,6 +346,7 @@ function nudge(e) {
   const delta = nudgeDelta(e.key, {
     dimension,
     right: right.toArray(),
+    step,
     isBig: e.shiftKey,
   });
   if (!delta) return;
@@ -428,6 +468,8 @@ treeFilter.addEventListener("keydown", (e) => {
 });
 
 const form = $("props");
+const alignButtons = $("props-align").querySelectorAll("button");
+const rowForm = $("row-form");
 const MIXED = "여러 값";
 // 색 칸은 비워 둘 수 없다. 고를 일이 없는 색으로 두어야, 고른 블록 중 하나의 색으로 모두 맞출 때도 바뀐 것으로 알아챈다
 const MIXED_COLOR = "#fefeff";
@@ -451,6 +493,12 @@ function showProps() {
   form.px.closest("fieldset").disabled = isLocked;
   form.sx.closest("fieldset").disabled = isLocked;
   $("props-locked").hidden = !isLocked;
+  $("props-align").hidden = !isMany;
+  $("props-align").disabled = isLocked;
+  for (const button of alignButtons)
+    button.disabled =
+      (button.dataset.axis === "2" && dimension === "2d") ||
+      (button.value === "spread" && parts.length < 3);
 
   const name = sharedValue(parts, (p) => p.name);
   form.name.value = name ?? "";
@@ -512,6 +560,22 @@ form.addEventListener("change", (e) => {
 });
 form.addEventListener("submit", (e) => e.preventDefault());
 
+/** 고른 블록들을 한 줄로 맞추거나 같은 간격으로 벌린다. how 는 editor.html 의 #props-align 버튼의 값 */
+function arrange(axis, how) {
+  if (!canEditMap()) return;
+  const parts = selectedParts();
+  if (hasLocked(parts)) return warnLocked("옮기지");
+  const isMoved =
+    how === "spread" ? spread(parts, axis) : align(parts, axis, how);
+  if (!isMoved) return;
+  for (const part of parts) upsert(part);
+  attachGizmo(); // 손잡이도 새 가운데로 따라가게
+  markDirty();
+  recordEdit();
+}
+for (const button of alignButtons)
+  button.onclick = () => arrange(Number(button.dataset.axis), button.value);
+
 // ---------------------------------------------------------------- 툴바
 function addPart(kind) {
   const t = orbit.target;
@@ -520,9 +584,11 @@ function addPart(kind) {
     id: newId(),
     name: kind === "Spawn" ? "SpawnLocation" : "Part",
     kind,
-    position: is2d
+    // 화면은 맵의 범위 밖으로도 옮길 수 있다
+    position: (is2d
       ? [Math.round(t.x), Math.round(t.y), 0]
-      : [Math.round(t.x), 0.5, Math.round(t.z)],
+      : [Math.round(t.x), 0.5, Math.round(t.z)]
+    ).map(clampPosition),
     size: kind === "Spawn" ? [6, 0.5, is2d ? 4 : 6] : [4, 1, is2d ? 6 : 4],
     color: kind === "Spawn" ? "#dfe6e9" : "#a3a3a3",
     transparency: 0,
@@ -548,16 +614,65 @@ function addCopies(copies) {
   recordEdit();
 }
 
+/** 맵에 count 개를 더 놓을 수 없으면 이유, 있으면 null */
+function overLimit(count) {
+  const total = view.parts.size + count;
+  return total > MAX_PARTS
+    ? `블록은 ${MAX_PARTS}개까지 놓을 수 있는데 ${total}개가 됩니다`
+    : null;
+}
+
+/**
+ * 고른 블록을 distance 만큼씩 옮기며 count 번 복제한다.
+ * @param canHide 다른 블록과 자리도 크기도 똑같아도 만들지
+ * @returns 하지 못하면 이유, 했으면 null
+ */
+function copySelected(count, distance, { canHide }) {
+  const parts = partsToCopy();
+  const error = overLimit(parts.length * count);
+  if (error) return error;
+  const copies = copyInRow(parts, count, distance);
+  if (!copies) return "맵의 범위를 넘는 블록이 생깁니다";
+  if (!canHide && isRowHidden(copies, parts.length, view.parts.values()))
+    return "다른 블록과 똑같은 자리에 겹치는 블록이 생깁니다. 거리를 바꿔 주세요";
+  addCopies(copies);
+  return null;
+}
+
 function duplicate() {
   if (!selected.size || gizmo.dragging) return;
-  const copies = structuredClone(partsToCopy());
-  const distance = copyDistance(copies);
-  for (const copy of copies) {
-    copy.position[0] += distance;
-    copy.locked = false; // 붙여넣기처럼 바로 자리를 잡을 수 있게 푼다
-  }
-  addCopies(copies);
+  const error = copySelected(1, [copyDistance(partsToCopy()), 0, 0], {
+    canHide: true, // 같은 블록을 골라 두 번 복제할 수 있다
+  });
+  if (error) setStatus(`복제하지 못함: ${error}`, "error");
 }
+
+/** 개수와 거리를 정해 줄지어 복제하는 창을 연다 */
+function openRowDialog() {
+  if (!selected.size || !canEditMap()) return;
+  // 블록이나 고른 묶음의 크기가 다르면 앞에 쓰던 거리가 맞지 않으므로, 열 때마다 바로 옆에 놓이는 거리로 채운다
+  rowForm.dx.value = copyDistance(partsToCopy());
+  rowForm.dy.value = 0;
+  rowForm.dz.value = 0;
+  rowForm.dz.disabled = dimension === "2d";
+  $("row-error").hidden = true;
+  $("row-dialog").showModal();
+  rowForm.count.select();
+}
+
+rowForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const distance = ["dx", "dy", "dz"].map((k) => Number(rowForm[k].value));
+  const error = copySelected(Number(rowForm.count.value), distance, {
+    canHide: false,
+  });
+  $("row-error").textContent = error;
+  $("row-error").hidden = !error;
+  if (!error) $("row-dialog").close();
+});
+
+/** 창이 떠 있는지. 떠 있으면 뒤의 맵이 단축키로 바뀌지 않게 한다 */
+const isDialogOpen = () => document.querySelector("dialog[open]") !== null;
 
 /** 복사·붙여넣기가 맵의 블록에 대한 것인지. 입력칸이나 코드 편집기에 있거나 글자를 골랐으면 브라우저에 맡긴다 */
 function isClipboardForMap() {
@@ -566,7 +681,7 @@ function isClipboardForMap() {
     !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) &&
     !isTextField(el) &&
     getSelection().isCollapsed &&
-    !$("lost-draft").open &&
+    !isDialogOpen() &&
     canEditMap()
   );
 }
@@ -588,12 +703,9 @@ addEventListener(
     e.preventDefault();
     e.stopPropagation();
     if (!isClipboardForMap()) return;
-    const total = view.parts.size + parts.length;
-    if (total > MAX_PARTS) {
-      setStatus(
-        `붙여넣지 못함: 블록은 ${MAX_PARTS}개까지 놓을 수 있는데 ${total}개가 됩니다`,
-        "error",
-      );
+    const error = overLimit(parts.length);
+    if (error) {
+      setStatus(`붙여넣지 못함: ${error}`, "error");
       return;
     }
     if (!placeParts(parts, view.parts.values(), dimension)) {
@@ -672,7 +784,8 @@ function restore(step) {
 }
 
 function setMode(mode) {
-  if (selected.size > 1) return;
+  // 끄는 동안에 바꾸면 옮긴 거리를 크기로 잘못 읽어 블록이 갑자기 커진다
+  if (selected.size > 1 || gizmo.dragging) return;
   gizmoMode = mode;
   attachGizmo();
 }
@@ -680,11 +793,30 @@ function setMode(mode) {
 $("add-part").onclick = () => addPart("Part");
 $("add-spawn").onclick = () => addPart("Spawn");
 $("dup").onclick = duplicate;
+$("dup-row").onclick = openRowDialog;
+$("row-cancel").onclick = () => $("row-dialog").close();
 $("del").onclick = remove;
 $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("mode-move").onclick = () => setMode("translate");
 $("mode-scale").onclick = () => setMode("scale");
+
+const stepSelect = $("step");
+stepSelect.value = step;
+let isStepClicked = false;
+stepSelect.onpointerdown = () => (isStepClicked = true);
+stepSelect.onblur = () => (isStepClicked = false);
+stepSelect.onchange = () => {
+  step = readStep(stepSelect.value);
+  // 마우스로 골랐으면 바로 화살표 키로 블록을 옮길 수 있게 포커스를 뺀다.
+  // 키보드로 고를 때는 화살표를 누를 때마다 change 가 올 수 있어, 빼면 더 고를 수 없다
+  if (isStepClicked) stepSelect.blur();
+  try {
+    localStorage.setItem(STEP_KEY, step);
+  } catch {
+    /* 저장 공간이 없으면 이 화면에서만 쓴다 */
+  }
+};
 
 $("dimension").onchange = (e) => {
   const next = e.target.value;
@@ -819,7 +951,7 @@ addEventListener("keydown", (e) => {
     if (!$("lost-draft").open) save();
     return;
   }
-  if ($("lost-draft").open) return;
+  if (isDialogOpen()) return;
   const run = historyShortcut(e);
   if (run && !isTextField(document.activeElement)) {
     e.preventDefault();

@@ -15,10 +15,13 @@ import {
   JUMP_SPEED,
   SceneView,
   WALK_SPEED,
+  addBubble,
   createAvatar,
-  createBubble,
   disposeAvatar,
   moveAndCollide,
+  setAvatarColor,
+  setAvatarTransparency,
+  shownTransparency,
 } from "../../../public/studio/engine.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
@@ -65,6 +68,7 @@ export type PlaySession = {
   sendChat: (text: string) => void;
   /** 구매 확인 창을 닫았다고 알린다. 알리지 않으면 서버가 창을 다시 띄워 주지 않는다 */
   sendPurchaseClosed: () => void;
+  sendAnswer: (questionId: number, choice: number) => void;
   stop: () => void;
 };
 
@@ -133,9 +137,9 @@ export function startPlaySession(
       silenceWatch.heard();
       const m = JSON.parse(e.data) as ServerMessage;
       applyToScene(m);
-      // tick은 장면에만 쓴다. 초당 20번 오므로 넘기면 화면(React)이 그때마다 다시 그려진다.
+      // tick은 키 설명이 바뀐 때만 넘긴다. 초당 20번 오므로 다 넘기면 화면(React)이 그때마다 다시 그려진다.
       // 장면을 만들지 못해 위에서 끝났을 때도 알리지 않는다.
-      if (m.t !== "tick" && !signal.aborted) onMessage(m);
+      if ((m.t !== "tick" || m.keyLabels) && !signal.aborted) onMessage(m);
     },
     { signal },
   );
@@ -170,6 +174,12 @@ export function startPlaySession(
         }
         for (const id of m.clickable ?? []) clickable.add(id);
         for (const key of m.keys ?? []) scriptKeys.add(key);
+        for (const { id, color } of m.colors ?? []) {
+          const avatar = avatarOf(id);
+          if (avatar) setAvatarColor(avatar, color);
+        }
+        for (const { id, transparency } of m.transparencies ?? [])
+          fadeAvatar(id, transparency);
         return;
       case "join":
         return addOther(m.player);
@@ -234,15 +244,28 @@ export function startPlaySession(
     avatar.position.set(...p.p);
     view.scene.add(avatar);
     others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0 });
+    fadeAvatar(p.id, p.transparency ?? 0);
+  }
+
+  function avatarOf(id: string) {
+    return id === me?.id ? me.avatar : others.get(id)?.avatar;
+  }
+
+  function fadeAvatar(id: string, transparency: number) {
+    const avatar = avatarOf(id);
+    if (avatar)
+      setAvatarTransparency(
+        avatar,
+        shownTransparency(transparency, id === me?.id),
+      );
   }
 
   /** 말한 캐릭터의 머리 위에 띄운다 */
   function showBubble(id: string, text: string) {
-    const avatar = id === me?.id ? me.avatar : others.get(id)?.avatar;
+    const avatar = avatarOf(id);
     if (!avatar) return;
     bubbles.show(id, performance.now(), () => {
-      const sprite = createBubble(text);
-      avatar.add(sprite);
+      const sprite = addBubble(avatar, text);
       return () => {
         sprite.removeFromParent();
         disposeAvatar(sprite);
@@ -435,6 +458,7 @@ export function startPlaySession(
   return {
     sendChat: (text) => send({ t: "chat", text }),
     sendPurchaseClosed: () => send({ t: "purchaseClosed" }),
+    sendAnswer: (id, choice) => send({ t: "answer", id, choice }),
     stop,
   };
 }

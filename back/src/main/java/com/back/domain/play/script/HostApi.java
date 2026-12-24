@@ -36,6 +36,9 @@ public final class HostApi {
         /** 스크립트가 이 키(대문자나 숫자 한 글자)를 받기 시작했다. 누르면 "key" 이벤트({playerId, key})를 보낸다 */
         void listenKey(String key);
 
+        /** 받는 키가 무엇을 하는지 플레이 화면에 보여 줄 설명을 정한다. 빈 글자나 빈칸뿐이면 설명을 지운다 */
+        void setKeyLabel(String key, String label);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
@@ -49,7 +52,19 @@ public final class HostApi {
         /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. @return 길이와 줄 수를 넘는 부분을 자른 값 */
         String setScreenText(String playerId, String text);
 
+        /** 화면에 질문과 버튼을 띄운다. 앞의 질문은 바뀐다. 누르면 "answer" 이벤트({playerId, id, choice})를 보낸다. choice 는 0부터 센 순서다. @return 앞의 질문에 이미 눌렀지만 아직 알리지 않은 답. 없으면 -1 */
+        int ask(String playerId, int askId, String question, String choicesJson);
+
+        /** 시간이 끝나 질문을 닫는다. @return 이미 눌렀지만 아직 "answer" 로 알리지 않은 답. 없으면 -1 */
+        int closeQuestion(String playerId);
+
         void message(String playerId, String text);
+
+        /** 캐릭터의 색. "#rrggbb" */
+        void setPlayerColor(String playerId, String color);
+
+        /** 캐릭터의 투명도. 0(보임)~1(안 보임) */
+        void setPlayerTransparency(String playerId, double transparency);
 
         void broadcast(String text);
 
@@ -79,6 +94,9 @@ public final class HostApi {
 
         /** 사전 명사 확인 시작. 결과는 나중에 "noun" 이벤트({id, noun} 또는 {id, error})로 온다. @return 바로 거절하면 이유, 아니면 null */
         String checkNoun(int requestId, String word);
+
+        /** 사전 명사 고르기 시작. 결과는 나중에 "randomNoun" 이벤트({id, word} 또는 {id, error})로 온다. 고를 단어가 없으면 word가 없다. @return 바로 거절하면 이유, 아니면 null */
+        String randomNoun(int requestId, String firstChar, int maxLength);
 
         /** 이 게임의 주인이 등록한 상품인지. 스크립트가 방 루프에서 제한 없이 부를 수 있으므로 DB를 읽지 말고, 방을 열 때 읽어 둔 목록으로 답한다 */
         boolean hasProduct(String code);
@@ -144,6 +162,11 @@ public final class HostApi {
     }
 
     @HostAccess.Export
+    public void setKeyLabel(String key, String label) {
+        target.setKeyLabel(key, label);
+    }
+
+    @HostAccess.Export
     public String playerPosition(String playerId) {
         return target.playerPosition(playerId);
     }
@@ -169,8 +192,28 @@ public final class HostApi {
     }
 
     @HostAccess.Export
+    public int ask(String playerId, int askId, String question, String choicesJson) {
+        return target.ask(playerId, askId, question, choicesJson);
+    }
+
+    @HostAccess.Export
+    public int closeQuestion(String playerId) {
+        return target.closeQuestion(playerId);
+    }
+
+    @HostAccess.Export
     public void message(String playerId, String text) {
         target.message(playerId, text);
+    }
+
+    @HostAccess.Export
+    public void setPlayerColor(String playerId, String color) {
+        target.setPlayerColor(playerId, color);
+    }
+
+    @HostAccess.Export
+    public void setPlayerTransparency(String playerId, double transparency) {
+        target.setPlayerTransparency(playerId, transparency);
     }
 
     @HostAccess.Export
@@ -236,6 +279,11 @@ public final class HostApi {
     @HostAccess.Export
     public String checkNoun(int requestId, String word) {
         return target.checkNoun(requestId, word);
+    }
+
+    @HostAccess.Export
+    public String randomNoun(int requestId, String firstChar, int maxLength) {
+        return target.randomNoun(requestId, firstChar, maxLength);
     }
 
     @HostAccess.Export

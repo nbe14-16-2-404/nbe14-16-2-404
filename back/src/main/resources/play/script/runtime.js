@@ -10,14 +10,18 @@
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
 //  - part.onTouchEnded(fn)         ≈ part.TouchEnded:Connect(fn)
+//  - part.touchingPlayers()        ≈ part:GetTouchingParts() 에서 캐릭터만 골라 Player 로 바꾼 것
 //  - part.onClicked(fn)            ≈ ClickDetector 를 넣고 MouseClick:Connect(fn)
 //  - await part.moveTo([x, y, z], sec) ≈ TweenService:Create(part, TweenInfo.new(sec, Linear), { Position = … }):Play() 뒤에 Completed:Wait()
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
 //  - datastore.get / set / remove  ≈ DataStoreService:GetDataStore():GetAsync / SetAsync / RemoveAsync
+//  - player.color = '#ff0000'      ≈ Player.Team 의 TeamColor (팀은 없고 색만 바꾼다)
+//  - player.transparency = 1       ≈ 캐릭터 안 모든 BasePart 의 Transparency 와 Humanoid.DisplayDistanceType = None (이름표도 함께 숨긴다)
 //  - player.setStat('코인', 3)     ≈ leaderstats 폴더의 IntValue
 //  - player.walkSpeed / jumpPower  ≈ Humanoid.WalkSpeed / JumpPower
 //  - player.screenText = '1라운드'  ≈ PlayerGui 안 ScreenGui 의 TextLabel.Text
+//  - await player.ask('문제', ['O', 'X']) ≈ PlayerGui 안 TextButton 들과 RemoteFunction:InvokeClient (답은 서버가 보낸 선택지 중 하나만 받는다)
 //  - players.onChat(fn)            ≈ Player.Chatted:Connect(fn)
 //  - players.onKey('E', fn)        ≈ UserInputService.InputBegan (로블록스는 LocalScript 에서 받아 RemoteEvent 로 보내지만, 여기서는 서버 스크립트가 바로 받는다)
 //  - player.respawnPosition = [x, y, z] ≈ Player.RespawnLocation
@@ -129,6 +133,7 @@
   const partObjs = new Map();     // id -> Part 래퍼 (회원이 받는 객체)
   const touchHandlers = new Map(); // id -> [fn]
   const touchEndedHandlers = new Map(); // id -> [fn]
+  const touchingIds = new Map(); // 블록 id -> 지금 닿아 있는 플레이어 id Set. 한 번도 닿지 않았으면 없다
   const clickHandlers = new Map(); // id -> [fn]
   const moving = new Map(); // moveTo 로 움직이는 블록 id -> resolve
   const MAX_MOVE_SECONDS = 600;
@@ -168,6 +173,11 @@
       if (!touchEndedHandlers.has(this.id)) touchEndedHandlers.set(this.id, []);
       touchEndedHandlers.get(this.id).push(fn);
     }
+    /** 지금 닿아 있는 플레이어들. 순서는 players.all() 과 같다. 지운 블록이면 빈 배열 */
+    touchingPlayers() {
+      const ids = touchingIds.get(this.id);
+      return ids && ids.size ? players.all().filter((p) => ids.has(p.id)) : [];
+    }
     /** 플레이어가 이 블록을 마우스로 클릭하면 (player, part). 너무 멀리 있으면 클릭되지 않는다 */
     onClicked(fn) {
       if (typeof fn !== 'function') throw new TypeError('onClicked 에는 함수를 넘겨야 합니다');
@@ -197,6 +207,7 @@
       partObjs.delete(this.id);
       touchHandlers.delete(this.id);
       touchEndedHandlers.delete(this.id);
+      touchingIds.delete(this.id);
       clickHandlers.delete(this.id);
       host.destroyPart(this.id);
       endMove(this.id, false);
@@ -267,6 +278,8 @@
   const respawnPositions = new Map(); // id -> [x, y, z]. 정하지 않았으면 없다
   const VOID_Y = -80; // Room.VOID_Y 와 같아야 한다
   const respawnHandlers = [];
+  const playerColors = new Map(); // id -> 캐릭터 색 '#rrggbb'
+  const playerTransparencies = new Map(); // id -> 캐릭터 투명도 0~1
   const playerMoves = new Map(); // id -> { walkSpeed, jumpPower }
   // 처음 값. 화면의 engine.js 에 있는 WALK_SPEED, JUMP_SPEED 와 같아야 한다
   const DEFAULT_MOVE = Object.freeze({ walkSpeed: 16, jumpPower: 22 });
@@ -280,6 +293,34 @@
     host.setMovement(id, move.walkSpeed, move.jumpPower);
   };
   const playerTexts = new Map(); // id -> 화면 위쪽에 떠 있는 글자
+  const asks = new Map(); // 플레이어 id -> 답을 기다리는 질문 { id, choices, resolve, cancelTimer }
+  let nextAsk = 1;
+  const MAX_ASK_CHOICES = 6; // Room.MAX_CHOICES 와 같아야 한다
+  const MAX_ASK_SECONDS = 600;
+  const REPLACED_ASK_SECONDS = 1;
+  let replacedAsks = null; // 새 질문으로 바뀌어 null 을 받을 질문의 resolve 들. 줄 때를 기다리는 타이머가 없으면 null
+  /**
+   * 새 질문으로 바뀐 질문에 줄 null 을 예약한다. 바로 주지 않고 잠시 뒤에 준다.
+   * 바로 주면 되묻는 스크립트 둘이 서로를 끝없이 끊어 방이 멈추고, 너무 빨리 주면 질문이 계속 바뀌어 누를 수 없다
+   */
+  const scheduleReplacedAsks = () => {
+    if (replacedAsks) return;
+    schedule(REPLACED_ASK_SECONDS, () => {
+      const resolves = replacedAsks;
+      replacedAsks = null;
+      for (const resolve of resolves) resolve(null);
+    }, false);
+    replacedAsks = [];
+  };
+  const isLabel = (v) => (typeof v === 'string' && v.trim() !== '') || (typeof v === 'number' && isFinite(v));
+  /** 기다리던 답을 정하고 질문을 끝낸다 */
+  const endAsk = (playerId, answer) => {
+    const ask = asks.get(playerId);
+    if (!ask) return;
+    asks.delete(playerId);
+    if (ask.cancelTimer) ask.cancelTimer();
+    ask.resolve(answer);
+  };
   const keyHandlers = new Map(); // 키(대문자나 숫자) -> [fn]
   const joinHandlers = [], leaveHandlers = [], chatHandlers = [], purchaseHandlers = [];
 
@@ -310,6 +351,22 @@
     set walkSpeed(value) { setMove(this.id, 'walkSpeed', value); }
     get jumpPower() { return (playerMoves.get(this.id) || DEFAULT_MOVE).jumpPower; }
     set jumpPower(value) { setMove(this.id, 'jumpPower', value); }
+    /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null */
+    get color() { return playerColors.get(this.id) || null; }
+    set color(value) {
+      const color = SETTERS.color(value);
+      if (!playerColors.has(this.id)) return; // 이미 나간 플레이어
+      playerColors.set(this.id, color);
+      host.setPlayerColor(this.id, color);
+    }
+    /** 캐릭터의 투명도 0(보임)~1(안 보임). 이름표와 말풍선도 함께 바뀐다. 다시 들어오면 0이다. 나간 플레이어면 null */
+    get transparency() { return playerTransparencies.get(this.id) ?? null; }
+    set transparency(value) {
+      const transparency = SETTERS.transparency(value);
+      if (!playerTransparencies.has(this.id)) return; // 이미 나간 플레이어
+      playerTransparencies.set(this.id, transparency);
+      host.setPlayerTransparency(this.id, transparency);
+    }
     /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. ''로 지운다. 너무 길면 Room 이 자르고, 자른 값을 돌려준다 */
     get screenText() { return playerTexts.get(this.id) || ''; }
     set screenText(value) {
@@ -317,6 +374,34 @@
       if (typeof text !== 'string' && typeof text !== 'number') throw new TypeError('screenText 는 문자열이나 숫자여야 합니다');
       if (!playerTexts.has(this.id)) return; // 이미 나간 플레이어
       playerTexts.set(this.id, host.setScreenText(this.id, String(text)));
+    }
+    /**
+     * 이 플레이어 화면에 질문과 버튼을 띄우고, 누른 선택지를 돌려준다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10)
+     * 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다.
+     */
+    ask(question, choices, seconds) {
+      if (!isLabel(question)) throw new TypeError('ask 의 질문은 빈칸이 아닌 문자열이나 숫자여야 합니다');
+      if (!Array.isArray(choices) || !choices.length || choices.length > MAX_ASK_CHOICES || !choices.every(isLabel))
+        throw new TypeError("ask 의 선택지는 1~" + MAX_ASK_CHOICES + "개의 문자열이나 숫자 배열이어야 합니다. 예: ['O', 'X']");
+      if (seconds !== undefined && (typeof seconds !== 'number' || !(seconds > 0 && seconds <= MAX_ASK_SECONDS)))
+        throw new TypeError('ask 의 시간(초)은 0보다 크고 ' + MAX_ASK_SECONDS + ' 이하인 숫자여야 합니다');
+      // null 로 답하면 while (true) 로 되묻는 스크립트가 끝없이 돈다
+      if (!playerObjs.has(this.id)) throw new Error('이미 나간 플레이어에게는 물을 수 없습니다: ' + this.name);
+      // 타이머가 꽉 차면 schedule 이 오류를 낸다. 그때 떠 있던 질문이 그대로 남도록 예약부터 한다
+      const replaced = asks.get(this.id);
+      if (replaced) scheduleReplacedAsks();
+      const cancelTimer = seconds && schedule(seconds, () => {
+        const answer = host.closeQuestion(this.id);
+        endAsk(this.id, answer < 0 ? null : asks.get(this.id).choices[answer]);
+      }, false);
+      const id = nextAsk++;
+      const replacedAnswer = host.ask(this.id, id, String(question), toJson(choices.map(String)));
+      if (replaced) {
+        if (replaced.cancelTimer) replaced.cancelTimer();
+        if (replacedAnswer < 0) replacedAsks.push(replaced.resolve);
+        else replaced.resolve(replaced.choices[replacedAnswer]); // 바뀌기 직전에 누른 답
+      }
+      return new Promise((resolve) => asks.set(this.id, { id, choices: choices.slice(), resolve, cancelTimer }));
     }
     /** 이 플레이어 화면에만 메시지 */
     message(text) { host.message(this.id, String(text)); }
@@ -351,6 +436,10 @@
     toString() { return 'Player(' + this.name + ')'; }
   }
 
+  const checkKeyLabel = (label) => {
+    if (typeof label !== 'string') throw new TypeError("키 설명은 문자열이어야 합니다. 예: '문 열기'");
+  };
+
   const players = Object.freeze({
     onJoin(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); joinHandlers.push(fn); },
     onLeave(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); leaveHandlers.push(fn); },
@@ -358,17 +447,26 @@
     onRespawn(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); respawnHandlers.push(fn); },
     /** 플레이어가 채팅을 치면 (player, text) */
     onChat(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); chatHandlers.push(fn); },
-    /** 플레이어가 키를 누르면 (player). 누르고 있어도 한 번만 실행된다 */
-    onKey(key, fn) {
+    /** 플레이어가 키를 누르면 (player). 누르고 있어도 한 번만 실행된다. label 을 적으면 플레이 화면에 "E 문 열기"처럼 보인다 */
+    onKey(key, fn, label) {
       if (typeof key !== 'string' || !/^[a-zA-Z0-9]$/.test(key)) throw new TypeError("onKey 의 키는 영문자나 숫자 한 글자여야 합니다. 예: 'E', '1'");
       if (/[wasd]/i.test(key)) throw new TypeError('W, A, S, D 는 이동에 쓰는 키라 onKey 로 받을 수 없습니다');
       if (typeof fn !== 'function') throw new TypeError('onKey 에는 함수를 넘겨야 합니다');
+      if (label !== undefined) checkKeyLabel(label);
       const name = key.toUpperCase();
       if (!keyHandlers.has(name)) {
         keyHandlers.set(name, []);
         host.listenKey(name);
       }
       keyHandlers.get(name).push(fn);
+      if (label !== undefined) host.setKeyLabel(name, label);
+    },
+    /** 받고 있는 키의 설명만 바꾼다. onKey 를 다시 부르면 함수가 하나 더 쌓여 한 번 눌러도 두 번 실행된다. 빈 글자면 설명을 지운다 */
+    setKeyLabel(key, label) {
+      const name = typeof key === 'string' ? key.toUpperCase() : '';
+      if (!keyHandlers.has(name)) throw new TypeError('setKeyLabel 의 키는 먼저 onKey 로 받아야 합니다');
+      checkKeyLabel(label);
+      host.setKeyLabel(name, label);
     },
     /** 플레이어가 상품을 사면 (player, code). 이때 player.owns(code) 는 이미 true 다 */
     onPurchase(fn) { if (typeof fn !== 'function') throw new TypeError('함수를 넘겨야 합니다'); purchaseHandlers.push(fn); },
@@ -455,7 +553,7 @@
     if (v.length > MAX_WORD) throw new TypeError(what + ' 은(는) ' + MAX_WORD + '자까지입니다');
     return v;
   };
-  // 사전 확인은 다른 스레드에서 하고 결과는 나중에 'noun' 이벤트로 온다. (http.fetch 와 같은 방식)
+  // 사전 확인과 단어 고르기는 다른 스레드에서 하고 결과는 나중에 'noun', 'randomNoun' 이벤트로 온다. (http.fetch 와 같은 방식)
   const pendingNounChecks = new Map(); // id -> { resolve, reject }
   let nextNounCheck = 1;
   const korean = Object.freeze({
@@ -487,6 +585,33 @@
       return new Promise((resolve, reject) => {
         const id = nextNounCheck++;
         const err = host.checkNoun(id, clean);
+        if (err) { reject(new Error(err)); return; }
+        pendingNounChecks.set(id, { resolve, reject });
+      });
+    },
+    /**
+     * startsWith 로 시작하는 표준국어대사전 명사 하나를 무작위로 고른다. await 하면 단어를, 고를 단어가 없으면 null 을 받는다.
+     * v1 끝말잇기 봇처럼 두 글자 이상의 한글만 고르고, maxLength 를 주면 그보다 긴 단어는 고르지 않는다.
+     * 이미 쓴 단어가 나올 수 있으니 스크립트에서 거른다. 한도를 넘었거나 사전이 고장 나 고르지 못하면 예외를 던진다.
+     */
+    randomNoun(options) {
+      let first, max;
+      try {
+        if (options === null || typeof options !== 'object') throw new TypeError('randomNoun 에는 { startsWith, maxLength } 를 넘겨야 합니다');
+        const chars = [...checkWord(options.startsWith, 'startsWith')];
+        if (chars.length !== 1) throw new TypeError('startsWith 는 한 글자여야 합니다');
+        first = chars[0];
+        if (options.maxLength === undefined) max = MAX_WORD;
+        else if (Number.isInteger(options.maxLength) && options.maxLength >= 2 && options.maxLength <= MAX_WORD) max = options.maxLength;
+        else throw new TypeError('maxLength 는 2~' + MAX_WORD + ' 사이의 정수여야 합니다');
+      } catch (e) {
+        return Promise.reject(e);
+      }
+      // 한글 음절로 시작하는 명사만 고르므로, 다른 글자는 사전을 부르지 않고 바로 null
+      if (!/^[가-힣]$/.test(first)) return Promise.resolve(null);
+      return new Promise((resolve, reject) => {
+        const id = nextNounCheck++;
+        const err = host.randomNoun(id, first, max);
         if (err) { reject(new Error(err)); return; }
         pendingNounChecks.set(id, { resolve, reject });
       });
@@ -555,6 +680,8 @@
         playerStats.set(e.id, {});
         playerMoves.set(e.id, { ...DEFAULT_MOVE });
         playerTexts.set(e.id, '');
+        playerColors.set(e.id, e.color);
+        playerTransparencies.set(e.id, 0);
         playerOwned.set(e.id, new Set(e.owned || []));
         for (const fn of joinHandlers.slice()) safeCall(fn, p);
         break;
@@ -567,14 +694,22 @@
         playerStats.delete(e.id);
         playerMoves.delete(e.id);
         playerTexts.delete(e.id);
+        playerColors.delete(e.id);
+        playerTransparencies.delete(e.id);
         playerOwned.delete(e.id);
         respawnPositions.delete(e.id);
+        endAsk(e.id, null);
         break;
       }
       case 'touch':
       case 'touchEnded':
       case 'click': {
         const p = playerObjs.get(e.playerId);
+        // 핸들러가 없는 블록도 기록한다. 핸들러보다 먼저 고쳐야 onTouched 안에서는 들어 있고 onTouchEnded 안에서는 빠져 있다
+        if (type === 'touch' && p && partData.has(e.partId)) {
+          if (!touchingIds.has(e.partId)) touchingIds.set(e.partId, new Set());
+          touchingIds.get(e.partId).add(e.playerId);
+        } else if (type === 'touchEnded' && touchingIds.has(e.partId)) touchingIds.get(e.partId).delete(e.playerId);
         const fns = ({ touch: touchHandlers, touchEnded: touchEndedHandlers, click: clickHandlers })[type].get(e.partId);
         if (!p || !fns) break;
         const part = wrapPart(e.partId);
@@ -601,6 +736,11 @@
         const fns = keyHandlers.get(e.key);
         if (!p || !fns) break;
         for (const fn of fns.slice()) safeCall(fn, p);
+        break;
+      }
+      case 'answer': {
+        const ask = asks.get(e.playerId);
+        if (ask && ask.id === e.id) endAsk(e.playerId, ask.choices[e.choice]);
         break;
       }
       case 'fetch': {
@@ -632,6 +772,14 @@
         pendingNounChecks.delete(e.id);
         if (e.error) c.reject(new Error(e.error));
         else c.resolve(e.noun === true);
+        break;
+      }
+      case 'randomNoun': {
+        const c = pendingNounChecks.get(e.id);
+        if (!c) break;
+        pendingNounChecks.delete(e.id);
+        if (e.error) c.reject(new Error(e.error));
+        else c.resolve(typeof e.word === 'string' ? e.word : null);
         break;
       }
       case 'vocabulary': {

@@ -39,6 +39,8 @@ interface Part extends Required<PartProps> {
   onTouched(fn: (player: Player, part: Part) => any): void;
   /** 닿아 있던 플레이어가 이 블록에서 벗어나면 실행. 순간이동하거나 게임을 나가도 실행된다. 블록을 없애면 실행되지 않는다 */
   onTouchEnded(fn: (player: Player, part: Part) => any): void;
+  /** 지금 이 블록에 닿아 있는 플레이어들. 게임에 들어온 순서다. onTouched를 쓰지 않은 블록에서도 되고, 없앤 블록이면 빈 배열. 예: every(1, () => { if (plate.touchingPlayers().length >= 2) print('두 명이 모였어요'); }) */
+  touchingPlayers(): Player[];
   /** 플레이어가 이 블록을 마우스로 클릭하면 실행. 너무 멀거나 다른 블록에 가려 있으면 클릭되지 않는다 */
   onClicked(fn: (player: Player, part: Part) => any): void;
   /**
@@ -67,8 +69,20 @@ interface Player {
   walkSpeed: number;
   /** 뛰어오르는 힘. 0~60, 처음 값은 22(높이 4쯤 뛴다). 0이면 뛰지 못한다. 다시 들어오면 처음 값으로 돌아간다 */
   jumpPower: number;
+  /** 캐릭터의 색 '#rrggbb'. 들어올 때 무작위로 정해지고, 다시 들어오면 새로 정해진다. 나간 플레이어면 null. 예: player.color = '#ff0000' */
+  get color(): string | null;
+  set color(value: string);
+  /** 캐릭터의 투명도. 0(보임)~1(안 보임), 처음 값은 0. 이름표와 말풍선도 함께 바뀐다. 자기 화면에서는 1이어도 흐리게 보인다. 다시 들어오면 0이다. 나간 플레이어면 null. 예: player.transparency = 1 */
+  get transparency(): number | null;
+  set transparency(value: number);
   /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. 100자·5줄까지, \n 으로 줄바꿈. ''로 지운다. 다시 들어오면 비어 있다 */
   screenText: string;
+  /** 화면에 질문과 버튼(1~6개)을 띄우고 누른 선택지를 돌려준다. 시간(초)이 지나거나, 나가거나, 새 질문으로 바뀌면 null. 시간을 적지 않으면 누를 때까지 기다린다. 예: const pick = await player.ask('난이도는?', ['쉬움', '어려움'], 10) */
+  ask<T extends string | number>(
+    question: string | number,
+    choices: readonly T[],
+    seconds?: number,
+  ): Promise<T | null>;
   /** 이 플레이어 화면에만 메시지를 보여 준다 */
   message(text: any): void;
   /** 순위표에 보이는 값을 정한다. 예: player.setStat('코인', 3) */
@@ -116,8 +130,10 @@ declare const players: {
   onJoin(fn: (player: Player) => any): void;
   onLeave(fn: (player: Player) => any): void;
   onChat(fn: (player: Player, text: string) => any): void;
-  /** 플레이어가 키를 누르면 실행. 누르고 있어도 한 번만 실행된다. 키는 영문자나 숫자 한 글자이고, 이동에 쓰는 W A S D 는 받을 수 없다. 예: players.onKey('E', (player) => { }) */
-  onKey(key: string, fn: (player: Player) => any): void;
+  /** 플레이어가 키를 누르면 실행. 누르고 있어도 한 번만 실행된다. 키는 영문자나 숫자 한 글자이고, 이동에 쓰는 W A S D 는 받을 수 없다. 같은 키로 다시 부르면 앞의 함수에 더해져 모두 실행된다. 설명(label)을 적으면 플레이 화면에 "E 문 열기"처럼 보인다(20자까지). 예: players.onKey('E', (player) => { }, '문 열기') */
+  onKey(key: string, fn: (player: Player) => any, label?: string): void;
+  /** onKey 로 받고 있는 키의 설명만 바꾼다. 빈 글자면 설명을 지운다. 예: players.setKeyLabel('E', '문 닫기') */
+  setKeyLabel(key: string, label: string): void;
   /** 맵 밖으로 떨어지거나 respawn()으로 되살아나면 실행한다. 처음 들어올 때는 실행하지 않는다 */
   onRespawn(fn: (player: Player) => any): void;
   /** 플레이어가 상품을 샀을 때 */
@@ -168,6 +184,15 @@ declare const korean: {
    * 두 글자 이상의 한글이 아니면 false. 빈 글자나 100자가 넘는 글자를 넣거나, 한도를 넘었거나 사전이 고장 나 확인하지 못하면 오류가 난다
    */
   isNoun(word: string): Promise<boolean>;
+  /**
+   * startsWith(한 글자)로 시작하는 사전 명사 하나를 무작위로 고른다. 고를 단어가 없으면 null.
+   * 두 글자 이상의 한글만 고르고, maxLength 를 주면 그보다 긴 단어는 고르지 않는다. 이미 쓴 단어가 나올 수 있다.
+   * 한도를 넘었거나 사전이 고장 나 고르지 못하면 예외가 난다. 예: await korean.randomNoun({ startsWith: '과' })
+   */
+  randomNoun(options: {
+    startsWith: string;
+    maxLength?: number;
+  }): Promise<string | null>;
 };
 
 /** 모듈(이름.js)이 return 한 값을 돌려준다. 모듈은 처음 부를 때 한 번만 실행된다. 예: const shop = require('shop') */

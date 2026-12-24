@@ -13,11 +13,13 @@ import {
 } from "@/domain/play/api";
 import {
   ChatInput,
+  KeyLabels,
   Leaderboard,
   ScriptConsole,
   Toast,
 } from "@/domain/play/components/PlayHud";
 import { PurchaseDialog } from "@/domain/play/components/PurchaseDialog";
+import { QuestionPanel } from "@/domain/play/components/QuestionPanel";
 import { hudReducer, initialHud } from "@/domain/play/hudState";
 import type { PlaySession } from "@/domain/play/playSession";
 import { Reconnector, isTemporary, withTimeout } from "@/domain/play/reconnect";
@@ -158,6 +160,11 @@ export default function PlayPage() {
     };
   }, [gameId, draft, roomId, roomCode, attempt]);
 
+  const answer = (questionId: number, choice: number) => {
+    dispatch({ t: "closeQuestion", id: questionId });
+    sessionRef.current?.sendAnswer(questionId, choice);
+  };
+
   const closePurchase = () => {
     dispatch({ t: "closePurchase" });
     sessionRef.current?.sendPurchaseClosed();
@@ -205,9 +212,9 @@ export default function PlayPage() {
 
       {hud.phase === "playing" && (
         <>
-          {/* 화면 글자는 가운데 1/3을 쓴다. 글자가 떠 있으면 순위표는 오른쪽 1/3 안에서 스크롤한다 */}
+          {/* 화면 글자와 질문은 가운데 1/3을 쓴다. 떠 있으면 순위표는 오른쪽 1/3 안에서 스크롤한다 */}
           <div
-            className={`absolute top-3 right-3 max-h-1/2 overflow-auto rounded-lg ${hud.screenText ? "max-w-[calc(100%/3-1.25rem)]" : "max-w-1/2"}`}
+            className={`absolute top-3 right-3 max-h-1/2 overflow-auto rounded-lg ${hud.screenText || hud.question ? "max-w-[calc(100%/3-1.25rem)]" : "max-w-1/2"}`}
           >
             <Leaderboard rows={hud.rows} myId={hud.myId} />
           </div>
@@ -218,6 +225,13 @@ export default function PlayPage() {
               <p className="max-w-1/3 rounded-lg bg-black/55 px-4 py-2 text-center text-lg font-bold break-words whitespace-pre-wrap text-white">
                 {hud.screenText}
               </p>
+            )}
+            {hud.question && (
+              <QuestionPanel
+                key={hud.question.id}
+                question={hud.question}
+                onAnswer={(choice) => answer(hud.question!.id, choice)}
+              />
             )}
             <div role="status" className="flex flex-col items-center gap-2">
               {hud.toasts.map((toast) => (
@@ -248,6 +262,7 @@ export default function PlayPage() {
                 />
               </div>
             )}
+            {hud.keyLabels.length > 0 && <KeyLabels labels={hud.keyLabels} />}
             <p className="w-fit rounded bg-black/50 px-3 py-1 text-xs">
               {hud.dimension === "2d"
                 ? "← → 또는 A D 이동 · Space 점프 · 휠 줌 · Enter 채팅"

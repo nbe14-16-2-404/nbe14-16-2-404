@@ -1,75 +1,55 @@
 // 끝말잇기 아레나 — 서버 스크립트 (GraalJS)
 //
-// 쓰는 플랫폼 기능
-//  - players.onChat   : 채팅으로 단어를 받는다
-//  - part.text        : 전광판(Board)과 발판 이름표에 글자 표시
-//  - player.teleport  : 시작하면 각자 발판 위로 이동
-//  - http.fetch       : 표준국어대사전으로 단어 확인 (게임 설정에 STDICT_KEY 가 있을 때만)
-//  - korean           : 두음법칙 (력 → 력/역)
-//  - every / after    : 차례 시간 재기, 봇 차례
-//  - datastore        : 누적 승수 저장
+// v1 끝말잇기와 같은 규칙으로 여러 명이 한 맵에서 차례로 단어를 낸다. 혼자면 봇과 대결한다.
+//  - 두 글자 이상의 한글, 앞 단어의 끝 글자로 시작(두음법칙 포함), 이번 판에서 처음 쓰는 단어, 표준국어대사전의 명사
+//  - 차례마다 20초. 시간 안에 못 내거나 나가면 탈락하고, 마지막 한 사람이 이긴다
 //
-// 표준국어대사전으로 단어를 검사하려면 에디터 오른쪽 "비밀키"에 STDICT_KEY 라는 이름으로 사전 API 키를 저장한다.
-// 키가 없으면 단어 검사 없이(한글 2글자 이상이면 통과) 진행하고, 봇은 아래 내장 단어 목록을 쓴다.
+// 쓰는 플랫폼 기능
+//  - players.onChat      : 채팅으로 단어를 받는다
+//  - part.text           : 전광판(Board)과 발판 이름표에 글자 표시
+//  - player.teleport     : 시작하면 각자 발판 위로 이동
+//  - korean.isNoun       : 표준국어대사전 명사 확인 (사전 키 없이 플랫폼이 확인해 준다)
+//  - korean.randomNoun   : 봇이 낼 단어 고르기
+//  - korean.allowedFirstChars : 두음법칙 (력 → 력/역)
+//  - every / after       : 차례 시간 재기, 봇 차례
+//  - datastore           : 누적 승수 저장
 
-const TURN_SEC = 15;
-const DICT_URL = 'https://kdict.korean.go.kr/standard/api/search.do';
+const TURN_SEC = 20; // v1 끝말잇기와 같다
+const BOT_PICK_TRIES = 10; // 이미 쓴 단어가 나오면 다시 고르는 횟수. 후보의 70%를 썼어도 열 번 모두 겹칠 확률은 약 3%
 
 const board = workspace.find('Board');
 const pads = workspace.findAll('Pad');
 const BOT = { id: 'bot', name: '🤖 봇', isBot: true };
 
-// 봇용 내장 단어 (사전 키가 없을 때)
-const WORDS = ('사과 과자 자동차 차표 표범 범인 인형 형제 제비 비행기 기차 차례 예술 술래 기린 인사 사자 자전거 거미 미소 ' +
-  '소나무 무지개 개구리 리본 고래 고구마 마늘 늑대 대나무 감자 자석 석유 유리 이불 불꽃 꽃병 병원 원숭이 이사 사탕 ' +
-  '탕수육 육지 지구 구름 구두 두부 부채 채소 소금 금붕어 어머니 이마 마술 병아리 이야기 기억 억새 새우 우산 산책 ' +
-  '책상 상자 자연 연필 필통 통장 장미 미술 박수 수영 영화 화분 분수 수건 건물 물고기 기타 타조 조개 개미 미역 ' +
-  '역사 사진 진주 주사위 위치 치즈 공원 막대 대문 문어 어부 가방 방석 석탄 탄산 산호 호랑이 이름 나비 비누 누나 ' +
-  '나무 무대 대학 학교 교실 실내 내일 일기 기름 장갑 갑옷 이웃 웃음 음식 식빵 빵집 집게 게임 임금 금요일 일요일 ' +
-  '요리 이모 모자 자두 두더지 지도 도시 시계 계단 단추 추석 석류 유령 영어 어깨 깨소금 금메달 달력 역도 노래 ' +
-  '도토리 래프팅 팅커벨 양말 말벌 벌레 레몬 몬스터 터널 널빤지 지하철 철도 도로 노을 을지로 로봇 봇짐 짐수레 ' +
-  '수레 레슬링 링거 거울 울타리 리듬 음료수 수박 박물관 관광 광장 장난감 감기 기온 온도 도자기 기쁨 냄비 비둘기').split(' ');
-
 let game = null; // 진행 중이면 { order, alive, turn, lastWord, used, timeLeft, busy, padOf }
 let resetting = false; // 게임이 끝나고 발판을 되돌리는 동안은 새 게임을 시작하지 않는다
-const dictOn = http.hasSecret('STDICT_KEY');
 
-// ---------------------------------------------------------------- 사전 (http.fetch)
-async function searchDictionary(params) {
-  const res = await http.fetch(DICT_URL, {
-    query: Object.assign({ key: http.secret('STDICT_KEY'), req_type: 'json', advanced: 'y', pos: 1 }, params),
-  });
-  if (!res.ok) throw new Error('사전 API 오류 (HTTP ' + res.status + ')');
-  const text = res.text.trim();
-  if (text === '') return []; // 결과가 없으면 빈 응답
-  const body = JSON.parse(text);
-  if (body.error) throw new Error('사전 API 오류: ' + (body.error.message || body.error.error_code));
-  const items = (body.channel && body.channel.item) || [];
-  return items.filter((it) => it.pos === '명사').map((it) => {
-    const sense = Array.isArray(it.sense) ? it.sense[0] : it.sense;
-    return { word: String(it.word || '').replace(/[-^\s]/g, ''), meaning: sense ? String(sense.definition || '') : '' };
-  });
+// ---------------------------------------------------------------- 규칙 (v1 과 같은 순서·문구)
+/** 이을 수 있는 첫 글자 안내. '력' → "'력' 또는 '역'" */
+const allowedText = (last) => korean.allowedFirstChars(last).map((ch) => "'" + ch + "'").join(' 또는 ');
+
+/** 사전을 보지 않고 할 수 있는 검사. 어기면 안내 문구, 통과하면 null */
+function checkRules(word) {
+  if (word.length < 2) return '단어는 2글자 이상이어야 합니다.';
+  if (!/^[가-힣]+$/.test(word)) return '한글 단어만 입력할 수 있습니다.';
+  if (game.lastWord && !korean.canFollow(game.lastWord, word)) return allowedText(game.lastWord) + '(으)로 시작하는 단어를 입력해 주세요.';
+  if (game.used.has(word)) return '이번 대전에서 이미 사용한 단어입니다.';
+  return null;
 }
 
-/** 사전에 있으면 { word, meaning }, 없으면 null. 사전 미연결이면 그냥 통과 */
-async function lookup(word) {
-  if (!dictOn) return { word, meaning: '' };
-  const items = await searchDictionary({ q: word, method: 'exact', num: 10 });
-  return items.find((it) => it.word === word) || null;
-}
-
-async function botFindWord() {
-  const starts = game.lastWord ? korean.allowedFirstChars(game.lastWord) : null;
-  const ok = (w) => /^[가-힣]{2,}$/.test(w) && !game.used.has(w) && (!starts || starts.includes(w[0]));
-  if (dictOn && starts) {
-    for (const ch of starts) {
-      const found = (await searchDictionary({ q: ch, method: 'start', num: 15 })).filter((it) => ok(it.word));
-      if (found.length) return found[Math.floor(Math.random() * found.length)];
+/** 봇이 낼 단어. 이을 단어가 없으면 null. 사전이 고장 나면 예외. 기다리는 동안 게임이 끝날 수 있어 g 를 받는다 */
+async function botFindWord(g) {
+  // 봇은 늘 사람 다음 차례라 앞 단어가 있다. 혹시 없으면 아무 글자로 시작한다
+  const starts = g.lastWord ? korean.allowedFirstChars(g.lastWord) : ['가'];
+  for (const ch of starts.sort(() => Math.random() - 0.5)) {
+    for (let i = 0; i < BOT_PICK_TRIES; i++) {
+      const word = await korean.randomNoun({ startsWith: ch });
+      if (game !== g) return null; // 그 사이 시간 초과로 게임이 끝났다
+      if (word === null) break; // 이 글자로 시작하는 명사가 없다
+      if (!g.used.has(word)) return word;
     }
   }
-  const candidates = WORDS.filter(ok);
-  if (!candidates.length) return null;
-  return { word: candidates[Math.floor(Math.random() * candidates.length)], meaning: '' };
+  return null;
 }
 
 // ---------------------------------------------------------------- 진행
@@ -79,7 +59,7 @@ function updateBoard(note) {
   if (!game) return;
   const who = current().name;
   if (!game.lastWord) {
-    board.text = '아무 단어로 시작!\n' + who + ' 차례 · ' + game.timeLeft + '초';
+    board.text = '아무 단어로 시작!\n' + who + ' 차례 · ' + game.timeLeft + '초' + (note ? '\n' + note : '');
   } else {
     const next = korean.allowedFirstChars(game.lastWord).join('/');
     board.text = game.lastWord + '\n' + who + ' 차례 · ' + game.timeLeft + '초 · ' + next + '(으)로' + (note ? '\n' + note : '');
@@ -104,7 +84,7 @@ function startGame() {
     const [x, y, z] = pad.position;
     if (!p.isBot) p.teleport([x, y + pad.size[1] / 2 + 2.1, z]);
   });
-  broadcast('끝말잇기 시작! 차례가 되면 채팅으로 단어를 입력하세요.' + (dictOn ? '' : ' (사전 미연결: 단어 검사 생략)'));
+  broadcast('끝말잇기 시작! 차례가 되면 채팅으로 단어를 입력하세요. (한 차례 ' + TURN_SEC + '초)');
   updateBoard();
   if (current().isBot) after(1.5, botMove);
 }
@@ -119,10 +99,10 @@ function nextTurn() {
   if (current().isBot) after(1.5, botMove);
 }
 
-function accept(p, entry) {
-  game.used.add(entry.word);
-  game.lastWord = entry.word;
-  broadcast(p.name + ': ' + entry.word + (entry.meaning ? ' — ' + entry.meaning.slice(0, 40) : ''));
+function accept(p, word) {
+  game.used.add(word);
+  game.lastWord = word;
+  broadcast(p.name + ': ' + word);
   nextTurn();
 }
 
@@ -162,45 +142,48 @@ function endGame(winner) {
 
 async function submit(player, word) {
   if (game.busy) return;
-  if (word.length < 2) return player.message('두 글자 이상 입력하세요');
-  if (game.lastWord) {
-    const allowed = korean.allowedFirstChars(game.lastWord);
-    if (!allowed.includes(word[0])) return player.message(allowed.join(' 또는 ') + '(으)로 시작해야 해요');
-  }
-  if (game.used.has(word)) return player.message('이미 나온 단어예요');
+  const broken = checkRules(word);
+  if (broken) return player.message(broken);
 
   const g = game;
-  g.busy = true; // 사전 확인하는 동안 시간을 멈춘다
+  g.busy = true; // 사전 확인하는 동안 시간을 멈춘다. 사전이 늦게 답하는 것은 플레이어 탓이 아니다
   updateBoard('사전 확인 중...');
-  let entry;
+  let noun;
   try {
-    entry = await lookup(word); // ← 외부 API. 기다리는 동안에도 게임(틱)은 계속 돈다
+    noun = await korean.isNoun(word); // 기다리는 동안에도 게임(틱)은 계속 돈다
   } catch (e) {
+    // 사전 장애나 한도 초과. 멀쩡한 단어를 틀렸다고 하지 않고 다시 내게 한다
     player.message('사전 확인 실패: ' + e.message + ' (다시 입력하세요)');
   }
   g.busy = false;
   if (game !== g || current() !== player) return; // 그 사이 게임이 끝났거나 차례가 바뀜
-  if (entry === undefined) return updateBoard();
-  if (!entry) {
-    player.message('"' + word + '" 은(는) 사전에 없는 명사예요');
+  if (noun === undefined) return updateBoard();
+  if (!noun) {
+    player.message('사전에 없는 단어이거나 명사가 아닙니다.');
     return updateBoard();
   }
-  accept(player, entry);
+  accept(player, word);
 }
 
 async function botMove() {
-  if (!game || !current().isBot) return;
+  if (!game || !current().isBot || game.botThinking) return;
   const g = game;
-  g.busy = true;
-  let entry = null;
+  // 봇이 고르는 동안에는 시간을 멈추지 않는다. 사전이 느리거나 고장 나도 봇 차례는 20초 안에 끝난다
+  g.botThinking = true;
+  let word;
   try {
-    entry = await botFindWord();
+    word = await botFindWord(g);
   } catch (e) {
-    print('봇 사전 검색 실패:', e.message);
+    print('봇 단어 고르기 실패:', e.message);
   }
-  if (game !== g) return;
-  g.busy = false;
-  if (entry) accept(BOT, entry);
+  g.botThinking = false;
+  if (game !== g || !current().isBot) return; // 그 사이 시간 초과로 끝났다
+  if (word === undefined) {
+    // 사전이 잠깐 안 되면 다시 고른다. 그동안 시간은 흐르므로 계속 안 되면 시간 초과로 진다
+    after(2, botMove);
+    return;
+  }
+  if (word) accept(BOT, word);
   else eliminate(BOT, '이을 단어를 못 찾음');
 }
 
@@ -210,6 +193,7 @@ players.onChat((player, text) => {
     if (text === '!시작') startGame();
     return;
   }
+  // 한글로만 된 채팅을 단어로 본다. 'ㅋㅋ'나 영어 같은 잡담은 그냥 채팅이다
   if (current() === player && /^[가-힣]+$/.test(text)) submit(player, text);
 });
 

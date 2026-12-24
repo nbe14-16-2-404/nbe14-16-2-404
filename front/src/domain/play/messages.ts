@@ -14,7 +14,14 @@ export type Part = {
   text?: string;
 };
 
-export type RoomPlayer = { id: string; name: string; color: string; p: Vec3 };
+export type RoomPlayer = {
+  id: string;
+  name: string;
+  color: string;
+  /** 0(보임)~1(안 보임). 백엔드가 아직 옛 버전이면 없다 */
+  transparency?: number;
+  p: Vec3;
+};
 
 /** 움직이는 발판 위에 서 있을 때, 그 발판과 발판의 중심에서 본 캐릭터의 자리 */
 export type Riding = { id: string; o: Vec3 };
@@ -24,6 +31,9 @@ export type StatRow = {
   name: string;
   stats: Record<string, string | number | boolean | null>;
 };
+
+/** 스크립트가 받는 키와 그 설명 */
+export type KeyLabel = { key: string; label: string };
 
 export type InitMessage = {
   t: "init";
@@ -39,6 +49,8 @@ export type InitMessage = {
   clickable: string[];
   /** 스크립트가 받는 키. 대문자나 숫자 한 글자 */
   keys: string[];
+  /** 설명을 적은 키만 등록한 순서대로. 백엔드가 아직 옛 버전이면 없다 */
+  keyLabels?: KeyLabel[];
   players: RoomPlayer[];
 };
 
@@ -51,6 +63,9 @@ export type PurchaseOffer = {
   price: number;
 };
 
+/** 스크립트가 player.ask로 띄운 질문 */
+export type Question = { id: number; text: string; choices: string[] };
+
 export type ServerMessage =
   | InitMessage
   | {
@@ -60,8 +75,14 @@ export type ServerMessage =
       removed?: string[];
       /** 새로 클릭을 받게 된 블록 id */
       clickable?: string[];
+      /** 스크립트가 바꾼 캐릭터 색 */
+      colors?: { id: string; color: string }[];
+      /** 스크립트가 바꾼 캐릭터 투명도 */
+      transparencies?: { id: string; transparency: number }[];
       /** 스크립트가 새로 받게 된 키 */
       keys?: string[];
+      /** 키 설명이 바뀌었을 때만 온다. 바뀐 것만이 아니라 전체다 */
+      keyLabels?: KeyLabel[];
     }
   | { t: "join"; player: RoomPlayer }
   | { t: "leave"; id: string }
@@ -70,6 +91,8 @@ export type ServerMessage =
   | { t: "movement"; walkSpeed: number; jumpPower: number }
   /** 화면 위쪽에 계속 떠 있는 글자. 빈 문자열이면 지운다 */
   | { t: "screenText"; text: string }
+  /** 화면에 띄울 질문. null이면 닫는다 */
+  | { t: "question"; question: Question | null }
   | { t: "msg"; text: string }
   /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
   | ({ t: "purchase" } & PurchaseOffer)
@@ -85,4 +108,6 @@ export type ClientMessage =
   | { t: "click"; id: string }
   /** 스크립트가 받는 키를 눌렀다 */
   | { t: "key"; key: string }
+  /** 질문의 버튼을 눌렀다. choice는 0부터 센 순서 */
+  | { t: "answer"; id: number; choice: number }
   | { t: "purchaseClosed" };

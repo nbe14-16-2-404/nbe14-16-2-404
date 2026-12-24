@@ -1,5 +1,11 @@
 // 게임 위에 글자로 보여 주는 것(제목, 순위표, 화면 글자, 채팅, 알림, 스크립트 콘솔)의 상태.
-import type { PurchaseOffer, ServerMessage, StatRow } from "./messages";
+import type {
+  KeyLabel,
+  PurchaseOffer,
+  Question,
+  ServerMessage,
+  StatRow,
+} from "./messages";
 
 const MAX_CHAT_LINES = 8;
 const MAX_LOG_LINES = 200;
@@ -20,6 +26,10 @@ export type HudState = {
   rows: StatRow[];
   /** 스크립트가 player.screenText로 정한 글자. 없으면 빈 문자열 */
   screenText: string;
+  /** 답을 기다리는 질문(player.ask). 없으면 null */
+  question: Question | null;
+  /** 스크립트가 설명을 적은 키 (players.onKey, players.setKeyLabel) */
+  keyLabels: KeyLabel[];
   chat: { key: number; name: string; text: string }[];
   toasts: { key: number; text: string }[];
   logs: { key: number; level: string; text: string }[];
@@ -38,6 +48,8 @@ export type HudAction =
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
   | { t: "closePurchase" }
+  /** 질문에 답했다. 그사이 새 질문이 왔으면 새 질문은 남긴다 */
+  | { t: "closeQuestion"; id: number }
   | ServerMessage;
 
 export const initialHud: HudState = {
@@ -50,6 +62,8 @@ export const initialHud: HudState = {
   myId: "",
   rows: [],
   screenText: "",
+  question: null,
+  keyLabels: [],
   chat: [],
   toasts: [],
   logs: [],
@@ -104,6 +118,10 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       };
     case "closePurchase":
       return { ...state, purchase: null };
+    case "closeQuestion":
+      return state.question?.id === action.id
+        ? { ...state, question: null }
+        : state;
     case "init":
       return {
         ...state,
@@ -111,12 +129,19 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
         title: action.title,
         dimension: action.dimension,
         myId: action.you,
+        keyLabels: action.keyLabels ?? [],
       };
+    case "tick":
+      return action.keyLabels
+        ? { ...state, keyLabels: action.keyLabels }
+        : state;
     case "stats":
       return { ...state, rows: action.rows };
     case "screenText":
       // 빈칸만 있으면 빈 상자가 보이므로 없는 것으로 본다
       return { ...state, screenText: action.text.trim() ? action.text : "" };
+    case "question":
+      return { ...state, question: action.question };
     case "msg":
       return {
         ...state,

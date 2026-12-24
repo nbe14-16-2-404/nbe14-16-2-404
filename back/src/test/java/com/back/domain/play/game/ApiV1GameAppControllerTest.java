@@ -143,15 +143,19 @@ class ApiV1GameAppControllerTest {
     @DisplayName("만들기: 바닥판과 스폰이 있는 초안으로 시작하고 공개 목록에는 없다")
     @WithUserDetails("user2")
     void create() throws Exception {
-        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
+        String created = mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content("""
                         {"title": " 새 게임 ", "dimension": "2d"}"""))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.resultCode").value("201-1"))
                 .andExpect(jsonPath("$.data.title").value("새 게임"))
                 .andExpect(jsonPath("$.data.dimension").value("2d"))
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
-                .andExpect(jsonPath("$.data.maxPlayers").value(12));
+                .andExpect(jsonPath("$.data.maxPlayers").value(12))
+                .andReturn().getResponse().getContentAsString();
 
+        // 바닥판만 잠긴 채로 시작한다
+        mvc.perform(get(URL + "/" + JsonPath.<Integer>read(created, "$.data.id") + "/draft"))
+                .andExpect(jsonPath("$.data.place.parts[*].locked", contains(true, false)));
         mvc.perform(get(URL)).andExpect(jsonPath("$.data.content[?(@.title == '새 게임')]").isEmpty());
         mvc.perform(get(URL + "/mine")).andExpect(jsonPath("$.data.content.length()").value(1));
     }
@@ -202,7 +206,8 @@ class ApiV1GameAppControllerTest {
         mvc.perform(get(URL + "/" + gameId + "/draft"))
                 .andExpect(jsonPath("$.data.place.script").value(original.place().script))
                 .andExpect(jsonPath("$.data.place.parts.length()").value(original.place().parts.size()))
-                .andExpect(jsonPath("$.data.allowedHosts[0]").value("kdict.korean.go.kr"))
+                // 끝말잇기는 사전을 korean API로 확인해서 허용 도메인이 없다
+                .andExpect(jsonPath("$.data.allowedHosts.length()").value(0))
                 .andExpect(jsonPath("$.data.scriptError").doesNotExist());
 
         save("print(1);").andExpect(status().isOk());
