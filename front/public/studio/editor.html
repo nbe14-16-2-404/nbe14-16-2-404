@@ -336,6 +336,7 @@ workspace.create({ name, position, size, color, transparency, canCollide })
 
 part.position = [x, y, z]  // size, color, transparency, canCollide, name 도
 part.onTouched((player, part) => { })
+part.onTouchEnded((player, part) => { })  // 벗어나면. 게임을 나가도 실행
 part.onClicked((player, part) => { })  // 마우스로 클릭. 너무 멀면 안 됨
 part.destroy()
 

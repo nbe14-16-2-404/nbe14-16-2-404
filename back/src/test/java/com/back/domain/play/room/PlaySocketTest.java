@@ -1047,6 +1047,83 @@ class PlaySocketTest {
         assertThat(a.nextText()).isEqualTo("닿음 1");
     }
 
+    @Test
+    @DisplayName("닿음 끝: 지나가거나 순간이동하거나 블록이 옮겨져 떨어지면 알린다. 제자리 순간이동과 블록 삭제는 알리지 않는다")
+    void touchEnded() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  const add = (name, dx) => {
+                    const part = workspace.create({ name, position: [x + dx, y, z], size: [0.2, 1, 1], canCollide: false });
+                    part.onTouched((p) => p.message('닿음 ' + name));
+                    part.onTouchEnded((p) => p.message('끝 ' + name));
+                    return part;
+                  };
+                  add('선', 5);
+                  add('발판', 15);
+                  const plate = add('판', 40);
+                  const commands = {
+                    제자리: () => player.teleport(player.position),
+                    순간이동: () => player.teleport([x + 40, y, z]),
+                    치우기: () => { plate.position = [x + 60, y, z]; },
+                    되돌리기: () => { plate.position = [x + 40, y, z]; },
+                    지우기: () => plate.destroy(),
+                    확인: () => player.message('확인'),
+                  };
+                  players.onChat((p, text) => commands[text]());
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+        Thread.sleep(1000); // 한꺼번에 움직일 수 있는 거리가 쌓이게 기다린다
+
+        sendPosition(a, init.path("n").asInt(), start, new double[] {10, 0}); // 한 틱에 지나간다
+        assertThat(a.nextText()).isEqualTo("닿음 선");
+        assertThat(a.nextText()).isEqualTo("끝 선");
+        sendPosition(a, init.path("n").asInt(), start, new double[] {15, 0});
+        assertThat(a.nextText()).isEqualTo("닿음 발판");
+
+        a.chat("제자리");
+        a.chat("순간이동");
+        assertThat(List.of(a.nextText(), a.nextText())).containsExactly("닿음 판", "끝 발판");
+        a.chat("치우기");
+        assertThat(a.nextText()).isEqualTo("끝 판");
+        a.chat("되돌리기");
+        assertThat(a.nextText()).isEqualTo("닿음 판");
+        a.chat("지우기");
+        a.chat("확인");
+        assertThat(a.nextText()).isEqualTo("확인");
+    }
+
+    @Test
+    @DisplayName("닿음 끝: 나간 사람이 닿아 있던 블록은 onLeave 보다 먼저 그 사람 몫만 알린다")
+    void touchEndedOnLeave() throws Exception {
+        long id = publishScript("""
+                let plate;
+                players.onJoin((player) => {
+                  player.setStat('점수', 7);
+                  if (plate) return;
+                  plate = workspace.create({ position: player.position, size: [1, 1, 1], canCollide: false });
+                  plate.onTouched((p) => broadcast('닿음 ' + p.name));
+                  plate.onTouchEnded((p) => {
+                    p.setStat('점수', p.getStat('점수') + 1);
+                    broadcast('끝 ' + p.name + ' ' + p.getStat('점수'));
+                  });
+                });
+                players.onLeave((player) => broadcast('퇴장 ' + player.name));
+                """);
+        Client a = join(id, "하준");
+        assertThat(a.nextText()).isEqualTo("닿음 하준");
+        Client b = join(id, "서연");
+        assertThat(a.nextText()).isEqualTo("닿음 서연");
+
+        b.session.close();
+        assertThat(a.nextText()).isEqualTo("끝 서연 8");
+        assertThat(a.nextText()).isEqualTo("퇴장 서연");
+    }
+
     private void sendPosition(Client client, int n, double[] start, double[] move) throws Exception {
         double[] pos = {start[0] + move[0], start[1] + move[1], start[2]};
         client.send(Map.of("t", "pos", "n", n, "p", pos, "r", 0));

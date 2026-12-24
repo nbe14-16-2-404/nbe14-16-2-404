@@ -341,6 +341,8 @@ public class Room implements HostApi.Target {
             if (memberId != null) presentMembers.computeIfPresent(memberId, (member, count) -> count == 1 ? null : count - 1);
             broadcast(mapper.createObjectNode().put("t", "leave").put("id", p.id));
             statsDirty = true;
+            // leave 뒤에는 스크립트가 이 플레이어를 모르므로 먼저 알린다
+            for (String partId : p.touching) dispatchTouch("touchEnded", p, partId);
             dispatch("leave", mapper.createObjectNode().put("id", p.id));
         }
         closeIfEmpty();
@@ -551,7 +553,7 @@ public class Room implements HostApi.Target {
         }
     }
 
-    /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에만 touch 이벤트를 보낸다 (로블록스 Touched 와 같음). */
+    /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에 touch, 떨어진 순간에 touchEnded 이벤트를 보낸다 (로블록스 Touched, TouchEnded 와 같음). */
     private void detectTouches() {
         for (PlayerState p : new ArrayList<>(players.values())) {
             // 지난 틱부터 지나온 블록을 처음 닿은 순서로, 그다음에 움직이지 않았는데 닿은 블록(블록이 다가온 경우)
@@ -562,17 +564,23 @@ public class Room implements HostApi.Target {
             }
             p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
 
-            Set<String> notified = new HashSet<>(p.touching);
+            Set<String> notified = new LinkedHashSet<>(p.touching);
             int seq = p.seq;
             for (String partId : touchedAt.keySet().stream().sorted(Comparator.comparing(touchedAt::get)).toList()) {
                 // 앞의 블록이 순간이동시켰으면 그 뒤의 길은 가지 않은 것이다
                 if (p.seq != seq || !players.containsKey(p.id)) break;
-                if (notified.add(partId)) dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
+                if (notified.add(partId)) dispatchTouch("touch", p, partId);
             }
             // 이미 알린 블록과 계속 닿아 있으면 다시 알리지 않는다. 밟은 블록 위로 순간이동시켜도 끝없이 되풀이되지 않게, 옮겨 간 자리에서 본다
-            notified.removeIf(id -> !parts.containsKey(id) || !overlaps(p.pos, parts.get(id), TOUCH_MARGIN));
+            List<String> ended = notified.stream().filter(id -> !parts.containsKey(id) || !overlaps(p.pos, parts.get(id), TOUCH_MARGIN)).toList();
+            ended.forEach(notified::remove);
             p.touching = notified;
+            for (String partId : ended) dispatchTouch("touchEnded", p, partId);
         }
+    }
+
+    private void dispatchTouch(String type, PlayerState p, String partId) {
+        dispatch(type, mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
     }
 
     private static boolean overlaps(double[] center, Part part, double margin) {
@@ -824,7 +832,6 @@ public class Room implements HostApi.Target {
         p.seq++;
         p.pos = pos.clone();
         p.path.reset(p.pos);
-        p.touching.clear();
         p.move.reset(now());
         ObjectNode m = mapper.createObjectNode();
         m.put("t", "teleport");
@@ -980,6 +987,7 @@ public class Room implements HostApi.Target {
         long nextClickAt = Long.MIN_VALUE;
         /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
         int missedPings;
+        /** touch 를 보냈고 아직 touchEnded 를 보내지 않은 블록. 순간이동해도 비우지 않아야 다음 틱에 끝을 알린다 */
         Set<String> touching = new HashSet<>();
         Map<String, JsonNode> stats = new LinkedHashMap<>();
         /** 가진 이 게임 상품의 코드 */

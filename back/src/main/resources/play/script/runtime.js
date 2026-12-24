@@ -9,6 +9,7 @@
 // 로블록스와 비교
 //  - workspace.find('Lava')        ≈ workspace:FindFirstChild("Lava")
 //  - part.onTouched(fn)            ≈ part.Touched:Connect(fn)
+//  - part.onTouchEnded(fn)         ≈ part.TouchEnded:Connect(fn)
 //  - part.onClicked(fn)            ≈ ClickDetector 를 넣고 MouseClick:Connect(fn)
 //  - players.onJoin(fn)            ≈ Players.PlayerAdded:Connect(fn)
 //  - after(sec, fn) / every(sec, fn) ≈ task.delay / while true do task.wait() end
@@ -122,6 +123,7 @@
   const partData = new Map();     // id -> 서버와 같은 내용의 일반 객체 (읽기용 사본)
   const partObjs = new Map();     // id -> Part 래퍼 (회원이 받는 객체)
   const touchHandlers = new Map(); // id -> [fn]
+  const touchEndedHandlers = new Map(); // id -> [fn]
   const clickHandlers = new Map(); // id -> [fn]
 
   const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && isFinite(x));
@@ -145,6 +147,13 @@
       if (!touchHandlers.has(this.id)) touchHandlers.set(this.id, []);
       touchHandlers.get(this.id).push(fn);
     }
+    /** 닿아 있던 플레이어가 이 블록에서 벗어나면 (player, part). 순간이동하거나 게임을 나가도 실행된다 */
+    onTouchEnded(fn) {
+      if (typeof fn !== 'function') throw new TypeError('onTouchEnded 에는 함수를 넘겨야 합니다');
+      data(this);
+      if (!touchEndedHandlers.has(this.id)) touchEndedHandlers.set(this.id, []);
+      touchEndedHandlers.get(this.id).push(fn);
+    }
     /** 플레이어가 이 블록을 마우스로 클릭하면 (player, part). 너무 멀리 있으면 클릭되지 않는다 */
     onClicked(fn) {
       if (typeof fn !== 'function') throw new TypeError('onClicked 에는 함수를 넘겨야 합니다');
@@ -160,6 +169,7 @@
       partData.delete(this.id);
       partObjs.delete(this.id);
       touchHandlers.delete(this.id);
+      touchEndedHandlers.delete(this.id);
       clickHandlers.delete(this.id);
       host.destroyPart(this.id);
     }
@@ -465,9 +475,10 @@
         break;
       }
       case 'touch':
+      case 'touchEnded':
       case 'click': {
         const p = playerObjs.get(e.playerId);
-        const fns = (type === 'touch' ? touchHandlers : clickHandlers).get(e.partId);
+        const fns = ({ touch: touchHandlers, touchEnded: touchEndedHandlers, click: clickHandlers })[type].get(e.partId);
         if (!p || !fns) break;
         const part = wrapPart(e.partId);
         for (const fn of fns.slice()) {
