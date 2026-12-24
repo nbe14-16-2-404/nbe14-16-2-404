@@ -293,6 +293,8 @@ player.respawn()
 player.message('텍스트')
 player.setStat('코인', 3) / player.getStat('코인')
 player.teleport([x, y, z])
+player.walkSpeed = 30  // 걷는 속도 0~50, 처음 16
+player.jumpPower = 40  // 뛰는 힘 0~60, 처음 22
 players.onChat((player, text) => { })
 part.text = '전광판\n두 번째 줄'
 

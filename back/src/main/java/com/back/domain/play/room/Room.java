@@ -11,6 +11,7 @@ import java.io.IOException;
 import com.back.domain.play.vocabulary.PlayVocabularyService;
 import com.back.domain.shop.product.entity.Product;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -59,11 +60,13 @@ public class Room implements HostApi.Target {
     static final int TICK_MS = 50;
     /** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 클라이언트 engine.js 의 PLAYER_HALF 와 같아야 한다 */
     static final double[] PLAYER_HALF = {1, 2, 1};
-    /** 위치 검사용 최대 속도 (걷기·낙하를 넉넉히 덮는 값) */
-    static final double MAX_SPEED = 90;
+    /** 위치 검사용 최대 속도. 가장 빠르게 걸으면서(50) 가장 빠르게 떨어질 때(80)의 94.4보다 커야 한다 */
+    static final double MAX_SPEED = 95;
     /** 네트워크 지연으로 위치가 조금 늦게·몰려 오는 것을 받아 주는 여유 거리 */
     static final double MOVE_SLACK = 3;
     static final double VOID_Y = -80;
+    /** 이만큼 떨어져 있어도 닿은 것으로 본다. 벽에 막힌 캐릭터는 벽과 겹치지 않기 때문이다 */
+    static final double TOUCH_MARGIN = 0.15;
     static final int MAX_PARTS = 3000;
     /** 순위표 값(문자열)의 최대 글자 수. 바뀔 때마다 모두에게 보내므로 짧아야 한다 */
     static final int MAX_STAT_CHARS = 50;
@@ -293,6 +296,7 @@ public class Room implements HostApi.Target {
         p.color = String.format("#%06x", java.awt.Color.HSBtoRGB(ThreadLocalRandom.current().nextFloat(), 0.55f, 0.9f) & 0xffffff);
         p.outbox = new Outbox(raw);
         p.pos = spawnPosition();
+        p.path.reset(p.pos);
         p.move.reset(now());
         players.put(p.id, p);
         playerBySession.put(raw.getId(), p.id);
@@ -425,6 +429,7 @@ public class Room implements HostApi.Target {
             return;
         }
         p.pos = np;
+        p.path.add(np);
         p.yaw = m.path("r").asDouble(0);
     }
 
@@ -508,6 +513,11 @@ public class Room implements HostApi.Target {
         }
         broadcast(msg);
 
+        for (PlayerState p : players.values()) {
+            if (p.newMovement == null) continue;
+            send(p, p.newMovement);
+            p.newMovement = null;
+        }
         if (statsDirty) {
             statsDirty = false;
             ObjectNode stats = mapper.createObjectNode();
@@ -544,16 +554,24 @@ public class Room implements HostApi.Target {
     /** 캐릭터 상자와 블록 상자가 겹치기 시작한 순간에만 touch 이벤트를 보낸다 (로블록스 Touched 와 같음). */
     private void detectTouches() {
         for (PlayerState p : new ArrayList<>(players.values())) {
-            Set<String> now = new HashSet<>();
+            // 지난 틱부터 지나온 블록을 처음 닿은 순서로, 그다음에 움직이지 않았는데 닿은 블록(블록이 다가온 경우)
+            Map<String, Double> touchedAt = new LinkedHashMap<>();
             for (Part part : parts.values()) {
-                if (overlaps(p.pos, part, 0.15)) now.add(part.id);
+                double at = p.path.firstTouch(part, PLAYER_HALF, TOUCH_MARGIN);
+                if (at < Double.POSITIVE_INFINITY || overlaps(p.pos, part, TOUCH_MARGIN)) touchedAt.put(part.id, at);
             }
-            for (String partId : now) {
-                if (!p.touching.contains(partId) && players.containsKey(p.id)) {
-                    dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
-                }
+            p.path.reset(p.pos); // 아래에서 스크립트가 순간이동시킬 수 있으므로 먼저 비운다
+
+            Set<String> notified = new HashSet<>(p.touching);
+            int seq = p.seq;
+            for (String partId : touchedAt.keySet().stream().sorted(Comparator.comparing(touchedAt::get)).toList()) {
+                // 앞의 블록이 순간이동시켰으면 그 뒤의 길은 가지 않은 것이다
+                if (p.seq != seq || !players.containsKey(p.id)) break;
+                if (notified.add(partId)) dispatch("touch", mapper.createObjectNode().put("playerId", p.id).put("partId", partId));
             }
-            p.touching = now;
+            // 이미 알린 블록과 계속 닿아 있으면 다시 알리지 않는다. 밟은 블록 위로 순간이동시켜도 끝없이 되풀이되지 않게, 옮겨 간 자리에서 본다
+            notified.removeIf(id -> !parts.containsKey(id) || !overlaps(p.pos, parts.get(id), TOUCH_MARGIN));
+            p.touching = notified;
         }
     }
 
@@ -626,6 +644,13 @@ public class Room implements HostApi.Target {
     public void respawn(String playerId) {
         PlayerState p = players.get(playerId);
         if (p != null) teleport(p, spawnPosition());
+    }
+
+    /** 한 번에 여러 번 바꿔도 메시지는 하나만 가게, 다음 틱에 마지막 값을 보낸다 */
+    @Override
+    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
+        PlayerState p = players.get(playerId);
+        if (p != null) p.newMovement = mapper.createObjectNode().put("t", "movement").put("walkSpeed", walkSpeed).put("jumpPower", jumpPower);
     }
 
     @Override
@@ -798,6 +823,7 @@ public class Room implements HostApi.Target {
     private void teleport(PlayerState p, double[] pos) {
         p.seq++;
         p.pos = pos.clone();
+        p.path.reset(p.pos);
         p.touching.clear();
         p.move.reset(now());
         ObjectNode m = mapper.createObjectNode();
@@ -942,12 +968,15 @@ public class Room implements HostApi.Target {
         String color;
         Outbox outbox;
         double[] pos;
+        final MovePath path = new MovePath();
         double yaw;
         /** 텔레포트 번호. 클라이언트가 보낸 위치의 n 과 다르면 옛 위치라서 버린다 */
         int seq;
         /** 이동 검사. 입장·텔레포트 때 초기화하고, 위치 메시지마다 움직인 거리만큼 쓴다 */
         final MoveBudget move = new MoveBudget(MAX_SPEED, MOVE_SLACK);
         long lastChatAt;
+        /** 아직 화면에 보내지 않은 속도 바꾸기 메시지. 없으면 null */
+        ObjectNode newMovement;
         long nextClickAt = Long.MIN_VALUE;
         /** 답을 받지 못한 ping 수. 무엇이든 받으면 0 으로 되돌린다 */
         int missedPings;

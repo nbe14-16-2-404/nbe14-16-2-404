@@ -31,6 +31,9 @@ public final class HostApi {
 
         void respawn(String playerId);
 
+        /** 이 플레이어의 걷는 속도와 뛰어오르는 힘. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
+        void setMovement(String playerId, double walkSpeed, double jumpPower);
+
         void message(String playerId, String text);
 
         void broadcast(String text);
@@ -115,6 +118,11 @@ public final class HostApi {
     @HostAccess.Export
     public void respawn(String playerId) {
         target.respawn(playerId);
+    }
+
+    @HostAccess.Export
+    public void setMovement(String playerId, double walkSpeed, double jumpPower) {
+        target.setMovement(playerId, walkSpeed, jumpPower);
     }
 
     @HostAccess.Export

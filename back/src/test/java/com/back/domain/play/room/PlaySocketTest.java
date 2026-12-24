@@ -924,6 +924,135 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("속도 바꾸기: 그 플레이어에게만 마지막 값을 한 번 보내고, 가장 빠르게 걷고 뛰어도 서버가 되돌리지 않는다")
+    void movement() throws Exception {
+        long id = publishScript("""
+                players.onChat((player) => {
+                  player.walkSpeed = 10;
+                  player.walkSpeed = 50;
+                  player.jumpPower = 60;
+                  players.all().find((other) => other !== player).message('확인');
+                });
+                """);
+        Client a = join(id, "하준");
+        Client b = join(id, "서연");
+        JsonNode init = a.next("init");
+        b.next("init");
+
+        a.send(Map.of("t", "chat", "text", "빠르게"));
+        JsonNode movement = a.next("movement");
+        assertThat(movement.path("walkSpeed").asDouble()).isEqualTo(50);
+        assertThat(movement.path("jumpPower").asDouble()).isEqualTo(60);
+
+        // 화면처럼 0.05초마다 위치를 보낸다. 텔레포트가 오지 않으면 받아들인 것이다
+        double[] pos = {0, 0, 0};
+        for (JsonNode player : init.path("players"))
+            if (player.path("id").asString().equals(init.path("you").asString()))
+                for (int i = 0; i < 3; i++) pos[i] = player.path("p").get(i).asDouble();
+        for (int i = 0; i < 12; i++) {
+            Thread.sleep(50);
+            pos[0] += 50 * 0.05;
+            pos[1] += 60 * 0.05;
+            a.send(Map.of("t", "pos", "n", init.path("n").asInt(), "p", pos, "r", 0));
+        }
+        Thread.sleep(150);
+        assertThat(a.messages).extracting(m -> m.path("t").asString()).contains("tick").doesNotContain("teleport", "movement");
+        assertThat(b.messages).extracting(m -> m.path("t").asString()).contains("msg").doesNotContain("movement");
+    }
+
+    @Test
+    @DisplayName("속도 바꾸기: 다시 연결하면 처음 값에서 시작하고, onJoin 에서 정한 값을 새 연결에 다시 보낸다")
+    void movementAfterReconnect() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  player.message(player.walkSpeed + ' ' + player.jumpPower);
+                  player.walkSpeed = 30;
+                });
+                players.onChat((player) => { player.jumpPower = 60; });
+                """);
+        Client before = join(id, "하준");
+        before.next("movement");
+        before.send(Map.of("t", "chat", "text", "높이"));
+        assertThat(before.next("movement").path("jumpPower").asDouble()).isEqualTo(60);
+
+        // 신호 없이 끊기면 옛 연결이 방에 남은 채로 다시 들어온다
+        Client after = join(id, "하준");
+        assertThat(after.nextText()).isEqualTo("16 22");
+        JsonNode movement = after.next("movement");
+        assertThat(movement.path("walkSpeed").asDouble()).isEqualTo(30);
+        assertThat(movement.path("jumpPower").asDouble()).isEqualTo(22);
+    }
+
+    @Test
+    @DisplayName("닿음: 한 틱 사이에 지나친 얇은 블록은 닿은 것이고, 뛰어넘은 블록과 순간이동으로 건너뛴 블록은 아니다. 지나간 순서대로 알린다")
+    void touchWhilePassing() throws Exception {
+        long id = publishScript("""
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  const add = (name, dx) => workspace.create({ name, position: [x + dx, y, z], size: [0.2, 1, 1], canCollide: false })
+                    .onTouched((p, part) => {
+                      p.message(part.name);
+                      if (name === '문') p.teleport([x + 60, y, z]);
+                    });
+                  add('문 뒤의 용암', 37); // 맵에는 먼저 놓였지만 나중에 지나간다
+                  add('선', 5);
+                  add('용암', 20);
+                  add('문', 35);
+                  add('건너뜀', 50);
+                  add('끝', 65);
+                });
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+        Thread.sleep(1000); // 한꺼번에 움직일 수 있는 거리가 쌓이게 기다린다
+
+        // 위치가 몰려 와서 한 틱에 모두 처리되는 경우. {가로, 높이}
+        double[][] moves = {{10, 0}, {10, 8}, {30, 8}, {30, 0}, {40, 0}};
+        for (double[] move : moves) sendPosition(a, init.path("n").asInt(), start, move);
+        assertThat(a.nextText()).isEqualTo("선");
+        assertThat(a.nextText()).isEqualTo("문");
+
+        int n = a.next("teleport").path("n").asInt();
+        Thread.sleep(200);
+        sendPosition(a, n, start, new double[] {70, 0});
+        assertThat(a.nextText()).isEqualTo("끝");
+    }
+
+    @Test
+    @DisplayName("닿음: 밟은 블록 위로 순간이동시켜도 계속 닿아 있는 것이라 한 번만 알린다")
+    void touchTeleportsOntoSamePart() throws Exception {
+        long id = publishScript("""
+                let count = 0;
+                players.onJoin((player) => {
+                  const [x, y, z] = player.position;
+                  workspace.create({ position: [x + 5, y, z], size: [2, 1, 1], canCollide: false }).onTouched((p, part) => {
+                    count++;
+                    p.teleport(part.position);
+                  });
+                });
+                players.onChat((player) => player.message('닿음 ' + count));
+                """);
+        Client a = join(id, "하준");
+        JsonNode init = a.next("init");
+        double[] start = new double[3];
+        for (int i = 0; i < 3; i++) start[i] = init.path("players").get(0).path("p").get(i).asDouble();
+
+        Thread.sleep(200); // 한꺼번에 움직일 수 있는 거리가 쌓이게 기다린다
+        sendPosition(a, init.path("n").asInt(), start, new double[] {3.5, 0});
+        a.next("teleport");
+        Thread.sleep(Room.TICK_MS * 4);
+        a.send(Map.of("t", "chat", "text", "몇 번?"));
+        assertThat(a.nextText()).isEqualTo("닿음 1");
+    }
+
+    private void sendPosition(Client client, int n, double[] start, double[] move) throws Exception {
+        double[] pos = {start[0] + move[0], start[1] + move[1], start[2]};
+        client.send(Map.of("t", "pos", "n", n, "p", pos, "r", 0));
+    }
+
+    @Test
     @DisplayName("블록 클릭: 스크립트가 클릭을 받는 블록만 화면에 알리고, 받지 않는 블록·먼 블록은 무시한다")
     void clickPart() throws Exception {
         long id = publishScript("""
@@ -1816,7 +1945,7 @@ class PlaySocketTest {
             send(Map.of("t", "chat", "text", text));
         }
 
-        void send(Map<String, String> message) throws Exception {
+        void send(Map<String, ?> message) throws Exception {
             session.sendMessage(new TextMessage(mapper.writeValueAsString(message)));
         }
 
