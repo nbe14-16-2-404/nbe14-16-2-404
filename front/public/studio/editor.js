@@ -10,6 +10,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 import * as api from "./api.js";
+import {
+  MAX_PARTS,
+  PARTS_TYPE,
+  hasOverlap,
+  placeParts,
+  readParts,
+} from "./clipboard.js";
 import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
@@ -286,6 +293,8 @@ function select(ids) {
 
 /** 그냥 클릭하면 그 블록만, Shift 를 누르고 클릭하면 고른 것에 더하거나 뺀다 */
 function pick(id, { shiftKey }) {
+  // 탐색기를 클릭해도 골라 둔 글자는 풀리지 않는다. 남아 있으면 Ctrl+C 가 블록이 아니라 그 글자를 복사한다
+  getSelection().removeAllRanges();
   if (!shiftKey) return select([id]);
   const next = new Set(selected);
   if (!next.delete(id)) next.add(id);
@@ -415,22 +424,78 @@ function addPart(kind) {
   recordEdit();
 }
 
-function duplicate() {
-  if (!selected.size || gizmo.dragging) return;
-  // 고른 순서가 아니라 탐색기에 보이는 순서로 복제한다
-  const sources = [...view.parts.values()].filter((p) => selected.has(p.id));
-  const distance = copyDistance(sources);
-  const copies = sources.map((source) => {
-    const copy = structuredClone(source);
+/** 고른 순서가 아니라 탐색기에 보이는 순서 */
+const partsToCopy = () =>
+  [...view.parts.values()].filter((p) => selected.has(p.id));
+
+function addCopies(copies) {
+  for (const copy of copies) {
     copy.id = newId();
-    copy.position[0] += distance;
     upsert(copy);
-    return copy.id;
-  });
-  select(copies);
+  }
+  select(copies.map((copy) => copy.id));
   markDirty();
   recordEdit();
 }
+
+function duplicate() {
+  if (!selected.size || gizmo.dragging) return;
+  const copies = structuredClone(partsToCopy());
+  const distance = copyDistance(copies);
+  for (const copy of copies) copy.position[0] += distance;
+  addCopies(copies);
+}
+
+/** 복사·붙여넣기가 맵의 블록에 대한 것인지. 입력칸이나 코드 편집기에 있거나 글자를 골랐으면 브라우저에 맡긴다 */
+function isClipboardForMap() {
+  const el = document.activeElement;
+  return (
+    !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) &&
+    !isTextField(el) &&
+    getSelection().isCollapsed &&
+    !$("lost-draft").open &&
+    canEditMap()
+  );
+}
+
+// 키가 아니라 브라우저의 복사·붙여넣기 이벤트를 쓴다. 권한을 묻지 않고 다른 탭과 주고받을 수 있고, 한글 입력 상태에서도 온다
+addEventListener("copy", (e) => {
+  if (!selected.size || !isClipboardForMap()) return;
+  e.preventDefault();
+  e.clipboardData.setData(PARTS_TYPE, JSON.stringify(partsToCopy()));
+});
+
+// 코드 편집기는 붙여넣기를 직접 처리하므로 그보다 먼저(capture) 받는다
+addEventListener(
+  "paste",
+  (e) => {
+    const parts = readParts(e.clipboardData.getData(PARTS_TYPE));
+    if (!parts) return;
+    // 입력칸이나 코드 편집기에서도 막는다. 붙일 글자가 없어서, 그냥 두면 골라 둔 글자만 지워진다
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isClipboardForMap()) return;
+    const total = view.parts.size + parts.length;
+    if (total > MAX_PARTS) {
+      setStatus(
+        `붙여넣지 못함: 블록은 ${MAX_PARTS}개까지 놓을 수 있는데 ${total}개가 됩니다`,
+        "error",
+      );
+      return;
+    }
+    if (!placeParts(parts, view.parts.values(), dimension)) {
+      setStatus(
+        "붙여넣지 못함: 옆으로 옮긴 자리가 맵의 범위를 넘습니다",
+        "error",
+      );
+      return;
+    }
+    addCopies(parts);
+    if (dimension === "2d" && hasOverlap(parts))
+      setStatus("저장 안 됨 · 2D라 z를 0으로 맞추면서 겹친 블록이 있습니다");
+  },
+  { capture: true },
+);
 
 function remove() {
   if (!selected.size) return;
@@ -451,19 +516,19 @@ function updateHistoryButtons() {
   $("redo").disabled = !mapHistory.canRedo;
 }
 
-/** 코드를 크게 보는 동안에는 맵이 가려져 있어, 되돌려도 무엇이 바뀌었는지 알 수 없다 */
-function canMoveHistory() {
+/** 코드를 크게 보는 동안에는 맵이 가려져 있어, 되돌리거나 붙여 넣어도 무엇이 바뀌었는지 알 수 없다 */
+function canEditMap() {
   return !gizmo.dragging && !document.body.classList.contains("max-script");
 }
 
 function undo() {
-  if (!canMoveHistory()) return;
+  if (!canEditMap()) return;
   recordEdit(); // 속성 칸에서 고치던 것이 남아 있으면 그것부터 되돌린다
   restore(mapHistory.undo());
 }
 
 function redo() {
-  if (!canMoveHistory()) return;
+  if (!canEditMap()) return;
   recordEdit();
   restore(mapHistory.redo());
 }
