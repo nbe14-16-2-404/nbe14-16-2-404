@@ -53,7 +53,7 @@ public class StdictDictionaryService implements DictionaryService, AutoCloseable
     private static final int RANDOM_PAGE_COUNT = 4;
     // DB에 그 글자로 시작하는 단어가 이만큼 있으면 사전 API를 부르지 않는다.
     // 다 받으면 50개쯤이지만 동음이의어 따위가 빠지므로 그보다 낮게 둔다. 너무 높으면 서버를 띄울 때마다 같은 글자를 다시 받는다.
-    private static final int ENOUGH_CANDIDATES = 30;
+    static final int ENOUGH_CANDIDATES = 30;
     // 사전이 장애여도 DB에 이만큼 있으면 503-1 대신 DB 후보로 답한다.
     // 1개만 있어도 답하게 하지 않는 이유: 후보가 너무 적으면 봇이 낼 단어가 없어서, 사전 장애 때문에 봇이 진다.
     private static final int FALLBACK_CANDIDATES = 10;
