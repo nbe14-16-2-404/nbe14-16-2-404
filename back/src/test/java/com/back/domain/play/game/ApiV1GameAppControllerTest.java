@@ -326,6 +326,27 @@ class ApiV1GameAppControllerTest {
         assertThat(gameAppService.loadPlace(gameId, 1).script).isEqualTo("print('v1');");
     }
 
+    ResultActions publishFrom(String savedAt) throws Exception {
+        return mvc.perform(post(URL + "/" + gameId + "/publish").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"baseSavedAt\": \"%s\"}".formatted(savedAt)));
+    }
+
+    @Test
+    @DisplayName("발행: 저장한 뒤 다른 곳에서 또 저장했으면 409-11이고 발행 버전이 그대로다. 지금 초안의 savedAt이면 발행된다")
+    @WithUserDetails("user1")
+    void publishConflict() throws Exception {
+        String mine = savedAt(save("print('내 것');"));
+        publishFrom(mine).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(1));
+
+        String other = savedAt(save("print('다른 탭');"));
+        publishFrom(mine)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.resultCode").value("409-11"));
+        mvc.perform(get(URL + "/" + gameId)).andExpect(jsonPath("$.data.publishedVersion").value(1));
+
+        publishFrom(other).andExpect(status().isOk()).andExpect(jsonPath("$.data.publishedVersion").value(2));
+    }
+
     @Test
     @DisplayName("발행한 버전: 주인은 목록과 그때의 내용을 볼 수 있다. 초안은 목록에 없고, 버전 0과 없는 버전은 404-1")
     @WithUserDetails("user1")

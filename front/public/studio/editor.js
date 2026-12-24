@@ -637,7 +637,16 @@ async function saveAndPublish() {
     );
     return;
   }
-  const r = await api.publish();
+  // 방금 저장한 그 초안만 발행한다. 그사이 다른 곳에서 저장했으면 보지 못한 내용이 공개되기 때문이다
+  const r = await api.publish(draft.savedAt);
+  if (r.error?.resultCode === "409-11") {
+    // 다시 누르면 저장부터 하므로, 덮어쓸지는 거기서 묻는다
+    setStatus(
+      "발행 안 됨: 그사이 이 게임이 또 저장됐습니다(다른 탭이나 컴퓨터 등). 새 탭에서 열어 확인하거나 다시 발행해 주세요",
+      "error",
+    );
+    return;
+  }
   if (r.error) {
     setStatus("발행 실패: " + r.error.msg, "error");
     return;

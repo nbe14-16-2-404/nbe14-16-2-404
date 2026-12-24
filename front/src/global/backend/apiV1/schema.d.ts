@@ -262,7 +262,7 @@ export interface paths {
         put?: never;
         /**
          * 발행
-         * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4
+         * @description 초안을 새 공개 버전으로 복사한다. 문법 오류 400-9, 주인이 아니면 403-3, 비공개 처리된 게임 403-4, baseSavedAt이 지금 초안의 savedAt과 다르면(다른 곳에서 먼저 저장했으면) 409-11. 본문은 보내지 않아도 된다
          */
         post: operations["publish"];
         delete?: never;
@@ -1198,6 +1198,13 @@ export interface components {
             msg: string;
             data: components["schemas"]["GameTurnCreateResBody"];
         };
+        GamePublishReqBody: {
+            /**
+             * Format: date-time
+             * @description 발행하려는 초안의 savedAt. 비우면 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다
+             */
+            baseSavedAt?: string | null;
+        };
         GameCreateReqBody: {
             title: string;
             description?: string;
@@ -2063,7 +2070,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GamePublishReqBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
