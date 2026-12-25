@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 
 import { useEffect, useReducer, useRef, useState } from "react";
 
-import { gameAppUrl, getPublicGame } from "@/domain/gameApp/api";
+import { gameAppUrl, gameListUrl, getPublicGame } from "@/domain/gameApp/api";
 import {
   issuePlayTicket,
   normalizeRoomCode,
@@ -28,6 +28,9 @@ import { loginUrl } from "@/global/auth/nextPath";
 
 const HUD_BUTTON =
   "rounded border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-100";
+
+// 발행 전, 제작자가 내림, 운영자가 비공개로 바꿈, 없는 번호가 모두 404로 와서 가릴 수 없다.
+const GONE_MSG = "공개가 중단됐거나 없는 게임이에요.";
 
 // 회원이 만든 게임을 하는 화면. /play/3은 발행본, /play/3?draft=1은 만드는 중인 초안(테스트 플레이)이다.
 // /play/3?room={방 ID}는 같이 하기로, 친구가 있는 그 방에 들어간다.
@@ -97,7 +100,7 @@ export default function PlayPage() {
 
       // 주소의 게임 번호가 잘못됨(예: /play/abc)
       if (!Number.isInteger(gameId))
-        return dispatch({ t: "fail", reason: "게임을 찾을 수 없어요." });
+        return dispatch({ t: "fail", reason: GONE_MSG, isGone: true });
 
       // 초안은 공개 상세에 없으므로 건너뛴다. 주인인지는 입장권을 줄 때 서버가 확인한다.
       if (!draft) {
@@ -107,7 +110,12 @@ export default function PlayPage() {
         if (!game.ok)
           return isTemporary(game.resultCode)
             ? retryOrFail(game.msg)
-            : dispatch({ t: "fail", reason: game.msg });
+            : dispatch({
+                t: "fail",
+                ...(game.resultCode?.startsWith("404")
+                  ? { reason: GONE_MSG, isGone: true }
+                  : { reason: game.msg }),
+              });
         const { title, official } = game.data;
         dispatch({ t: "game", title, official });
       }
@@ -214,12 +222,23 @@ export default function PlayPage() {
         <>
           {/* 화면 글자와 질문은 가운데 1/3을 쓴다. 떠 있으면 순위표는 오른쪽 1/3 안에서 스크롤한다 */}
           <div
-            className={`absolute top-3 right-3 max-h-1/2 overflow-auto rounded-lg ${hud.screenText || hud.question ? "max-w-[calc(100%/3-1.25rem)]" : "max-w-1/2"}`}
+            className={`absolute top-3 right-3 max-h-1/2 overflow-auto rounded-lg ${hud.screenText || hud.question || hud.isScriptStopped ? "max-w-[calc(100%/3-1.25rem)]" : "max-w-1/2"}`}
           >
             <Leaderboard rows={hud.rows} myId={hud.myId} />
           </div>
 
           <div className="pointer-events-none absolute inset-x-0 top-16 flex flex-col items-center gap-2">
+            {hud.isScriptStopped && (
+              <p
+                role="alert"
+                className="max-w-1/3 rounded-lg bg-red-800 px-4 py-2 text-center text-white"
+              >
+                {/* 코드나 친구를 따라 들어온 방은 다시 들어가도 같은 방이다. 들어올 때 이미 멈춰 있었으면 새 방도 멈췄을 수 있다 */}
+                {roomCode || roomId || hud.isStoppedOnJoin
+                  ? "게임이 오류로 멈췄어요. 이 방에서는 더 진행되지 않아요."
+                  : "게임이 오류로 멈췄어요. 나갔다가 다시 들어오면 새로 시작해요."}
+              </p>
+            )}
             {/* 매초 바뀔 수 있어서, 화면 낭독기가 계속 읽지 않게 role="status" 밖에 둔다 */}
             {hud.screenText && (
               <p className="max-w-1/3 rounded-lg bg-black/55 px-4 py-2 text-center text-lg font-bold break-words whitespace-pre-wrap text-white">
@@ -309,7 +328,15 @@ export default function PlayPage() {
               로그인
             </Link>
           )}
-          {hud.phase === "failed" && !hud.needsLogin && (
+          {hud.isGone && (
+            <Link
+              href={gameListUrl()}
+              className={`${HUD_BUTTON} pointer-events-auto text-black`}
+            >
+              다른 게임 보기
+            </Link>
+          )}
+          {hud.phase === "failed" && !hud.needsLogin && !hud.isGone && (
             <button
               className={`${HUD_BUTTON} pointer-events-auto text-black`}
               onClick={() => setAttempt((n) => n + 1)}

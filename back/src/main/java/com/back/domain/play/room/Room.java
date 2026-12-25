@@ -150,6 +150,7 @@ public class Room implements HostApi.Target {
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
     private volatile ServerScript script; // shutdown 이 다른 스레드에서 읽는다
+    private volatile boolean stoppedAtFirstJoin; // 방 배정이 다른 스레드에서 읽는다
     private boolean statsDirty;
     private int playerSeq;
     private int partSeq;
@@ -326,6 +327,7 @@ public class Room implements HostApi.Target {
         ObjectNode e = mapper.createObjectNode().put("id", p.id).put("memberId", memberId).put("name", p.name).put("color", p.color);
         owned.forEach(e.putArray("owned")::add);
         dispatch("join", e);
+        if (playerSeq == 1 && isScriptStopped()) stoppedAtFirstJoin = true;
     }
 
     /** 방에 들어온 플레이어가 처음 받는, 지금 방의 모든 것 */
@@ -338,6 +340,7 @@ public class Room implements HostApi.Target {
         init.put("draft", draft);
         init.put("dimension", dimension);
         init.put("skyColor", skyColor);
+        init.put("scriptStopped", isScriptStopped());
         ArrayNode partList = init.putArray("parts");
         for (Part part : parts.values()) partList.add(messages.part(part));
         clickableParts.forEach(init.putArray("clickable")::add);
@@ -961,8 +964,22 @@ public class Room implements HostApi.Target {
 
     // ------------------------------------------------------------------ 도우미
 
+    /** 스크립트가 완전히 멈춰 게임이 더 진행되지 않는지. 아무 스레드에서나 불러도 된다 */
+    boolean isScriptStopped() {
+        ServerScript s = script;
+        return s != null && s.isDead();
+    }
+
+    /** 시작하다가, 또는 첫 사람의 입장을 처리하다가 멈췄는지. 이런 게임은 방을 새로 열어도 바로 멈춘다 */
+    boolean isStoppedAtFirstJoin() {
+        return stoppedAtFirstJoin;
+    }
+
     private void dispatch(String type, ObjectNode payload) {
-        if (script != null) script.dispatch(type, payload.toString());
+        if (script == null || isScriptStopped()) return;
+        script.dispatch(type, payload.toString());
+        // 이유는 만든 사람만 본다(log). 플레이하는 사람에게는 멈춘 것만 알린다
+        if (isScriptStopped()) broadcast(mapper.createObjectNode().put("t", "scriptStopped"));
     }
 
     /** 서버가 캐릭터 위치를 정할 때(리스폰, 되돌리기). 번호(seq)를 올려 그 전 위치 보고는 무시하게 한다 */

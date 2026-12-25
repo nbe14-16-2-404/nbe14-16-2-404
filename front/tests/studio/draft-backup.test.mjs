@@ -42,7 +42,7 @@ beforeEach(() => {
       const run = rest.at(-1);
       if (locks.names.has(name)) return run(null); // ifAvailable
       locks.names.add(name);
-      return run({ name });
+      return run({ name }).then(() => locks.names.delete(name));
     },
     query: async () => ({ held: [...locks.names].map((name) => ({ name })) }),
   };
@@ -62,6 +62,44 @@ test("닫힌 탭이 저장하지 못한 편집을 고치던 초안의 시각과 
     content: { title: "점프맵" },
     olderCount: 0,
   });
+});
+
+test("브라우저가 잠금을 늦게 풀어도, 떠난 탭의 편집을 찾는다", async () => {
+  const left = openTab(1);
+  left.write({ title: "처음" }, "t1");
+  left.release();
+  await Promise.resolve();
+
+  // 되살려서 넘겨받은 편집도 떠날 때 놓는다
+  const second = openTab(1);
+  await second.restore(await second.findLost(), {}, () => {});
+  assert.equal(await openTab(1).findLost(), null);
+  second.release();
+  await Promise.resolve();
+
+  assert.equal((await openTab(1).findLost()).content.title, "처음");
+});
+
+test("떠났던 화면이 뒤로 가기로 살아나면 이어서 보관하고, 그사이 넘어간 편집은 건드리지 않는다", async () => {
+  const page = openTab(1);
+  const { key } = page;
+  page.write({ title: "처음" }, "t1");
+  page.release();
+  await Promise.resolve();
+  await page.resume();
+  assert.equal(page.key, key);
+  assert.equal(await openTab(1).findLost(), null); // 다시 고치는 중이다
+
+  page.release();
+  await Promise.resolve();
+  const other = openTab(1);
+  await other.restore(await other.findLost(), {}, () => {});
+  await page.resume();
+  page.write({ title: "살아난 화면" }, "t1");
+
+  assert.notEqual(page.key, key);
+  assert.equal(other.read(key).content.title, "처음");
+  assert.equal(await openTab(1).findLost(), null);
 });
 
 test("다른 탭에서 지금 고치고 있는 편집과 다른 게임의 편집은 찾지 않는다", async () => {

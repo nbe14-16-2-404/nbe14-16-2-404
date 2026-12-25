@@ -59,6 +59,13 @@ import java.util.Set;
 @Slf4j
 public class RoomManager {
 
+    /**
+     * 같은 버전에 열자마자 멈춘 방이 이만큼 있으면 더 열지 않고 그 방에 넣는다.
+     * 시작하거나 들어올 때마다 멈추는 게임은 새 방도 바로 멈추므로, 들어오는 사람마다 방이 하나씩 생기는 것을 막는다.
+     * 플레이하다 멈춘 방은 세지 않는다. 새 방은 정상으로 돌 수 있다.
+     */
+    static final int MAX_ROOMS_STOPPED_AT_FIRST_JOIN = 3;
+
     static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("이 게임이 비공개로 바뀌었습니다");
 
     private final Map<String, Room> rooms = new HashMap<>();
@@ -233,6 +240,7 @@ public class RoomManager {
                 dataStoreService.close(gameAppId, DataStoreScope.LIVE);
                 return existing;
             }
+            closeStoppedPrivateRoom(privateRoomByOwner.get(ownerKey));
             String code = newRoomCode();
             String key = gameAppId + ":v" + version + ":p" + (++roomSeq);
             Room room = openRoom(key, gameApp, version, false, true, place, grant, products, store, DataStoreScope.LIVE);
@@ -247,16 +255,28 @@ public class RoomManager {
      * <p>
      * 지금 발행 버전의 방이면 그 방을 준다. 그사이 다시 발행했더라도 사람이 있으면 수업 중이므로 그 방을 준다.
      * 옛 버전 방이 비어 있으면 null 을 돌려 고친 맵으로 새 방을 열게 한다. 옛 방은 비어 있으므로 정해진 시간 뒤 닫힌다.
+     * 스크립트가 멈춘 방은 사람이 있어도 더 진행되지 않으므로, 새 방을 열어 새 코드를 나눠 줄 수 있게 null 을 돌린다.
      */
     private PrivateRoom findOpenPrivateRoom(String ownerKey, int version) {
         Room room = privateRoomByOwner.get(ownerKey);
-        if (room == null || room.closed) return null;
+        if (room == null || room.closed || room.isScriptStopped()) return null;
         boolean oldVersion = !room.key.startsWith(room.gameAppId() + ":v" + version + ":");
         if (oldVersion && room.seats == 0) return null;
         for (Map.Entry<String, Room> e : privateRooms.entrySet()) {
             if (e.getValue() == room) return new PrivateRoom(room.key, e.getKey());
         }
         return null;
+    }
+
+    /**
+     * 락 안에서만 부른다. 새 방으로 바꿔 줄 멈춘 방이 비어 있으면 바로 닫는다.
+     * 정해진 시간까지 두면, 시작하자마자 멈추는 게임에서 방 만들기를 누를 때마다 방이 쌓인다.
+     */
+    private void closeStoppedPrivateRoom(Room room) {
+        if (room == null || room.closed || !room.isScriptStopped() || room.seats > 0) return;
+        room.closed = true;
+        rooms.remove(room.key);
+        room.shutdown(CloseStatus.NORMAL);
     }
 
     /**
@@ -461,16 +481,26 @@ public class RoomManager {
     /**
      * 락 안에서만 부른다. 같은 버전의 방 중 빈자리가 있는 방을 고른다. 없으면 null
      * <p>
+     * 스크립트가 멈춘 방은 건너뛴다. 넣으면 새로 온 사람도, 나갔다 다시 들어온 사람도 진행되지 않는 방에 갇힌다.
+     * 다만 열자마자 멈춘 방이 MAX_ROOMS_STOPPED_AT_FIRST_JOIN 개가 되면 새로 열지 않고 그 방에 넣는다.
      * 가장 많이 찬 방을 고른다. 사람이 한 방에 모여야 같이 놀 수 있고, 반쯤 빈 방이 여러 개 생기지 않는다.
      */
     private Room findVacantRoom(String keyPrefix, int maxPlayers) {
         Room best = null;
+        Room bestStopped = null;
+        int stoppedCount = 0;
         for (Map.Entry<String, Room> e : rooms.entrySet()) {
             Room room = e.getValue();
-            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.isPrivate() || room.seats >= maxPlayers) continue;
+            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.isPrivate()) continue;
+            boolean full = room.seats >= maxPlayers;
+            if (room.isStoppedAtFirstJoin()) {
+                stoppedCount++;
+                if (!full && (bestStopped == null || room.seats > bestStopped.seats)) bestStopped = room;
+            }
+            if (full || room.isScriptStopped()) continue;
             if (best == null || room.seats > best.seats) best = room;
         }
-        return best;
+        return best == null && stoppedCount >= MAX_ROOMS_STOPPED_AT_FIRST_JOIN ? bestStopped : best;
     }
 
     /**

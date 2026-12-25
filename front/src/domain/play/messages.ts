@@ -50,6 +50,8 @@ export type InitMessage = {
   dimension: "2d" | "3d";
   /** 맵의 배경색. 백엔드가 아직 옛 버전이면 없다 */
   skyColor?: string;
+  /** 이 방의 스크립트가 이미 멈췄는지. 백엔드가 아직 옛 버전이면 없다 */
+  scriptStopped?: boolean;
   parts: Part[];
   /** 스크립트가 클릭을 받는 블록 id */
   clickable: string[];
@@ -112,6 +114,8 @@ export type ServerMessage =
   /** 화면에 띄울 질문. null이면 닫는다 */
   | { t: "question"; question: Question | null }
   | { t: "msg"; text: string }
+  /** 스크립트가 무한 반복 등으로 완전히 멈췄다. 이 방에서는 다시 돌지 않는다 */
+  | { t: "scriptStopped" }
   /** 스크립트가 구매 확인 창을 띄워 달라고 했다. 창을 닫으면 purchaseClosed로 알린다 */
   | ({ t: "purchase" } & PurchaseOffer)
   | { t: "stats"; rows: StatRow[] }

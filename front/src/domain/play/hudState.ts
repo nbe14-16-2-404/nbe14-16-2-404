@@ -18,6 +18,12 @@ export type HudState = {
   failure: string;
   /** 로그인하지 않아서 실패했는지. 로그인 버튼을 보여 준다 */
   needsLogin: boolean;
+  /** 공개된 게임이 아니어서 실패했는지. 다시 연결해도 들어갈 수 없다 */
+  isGone: boolean;
+  /** 이 방의 스크립트가 멈춰 게임이 더 진행되지 않는지 */
+  isScriptStopped: boolean;
+  /** 들어올 때 이미 멈춰 있었는지. 나갔다가 다시 들어와도 멈춘 방일 수 있다 */
+  isStoppedOnJoin: boolean;
   title: string;
   /** 운영자가 만든 공식 게임인지 */
   official: boolean;
@@ -44,7 +50,7 @@ export type HudAction =
   | { t: "start" }
   | { t: "game"; title: string; official: boolean }
   | { t: "reconnect" }
-  | { t: "fail"; reason: string; needsLogin?: boolean }
+  | { t: "fail"; reason: string; needsLogin?: boolean; isGone?: boolean }
   | { t: "removeToast"; key: number }
   | { t: "closeConsole" }
   | { t: "closePurchase" }
@@ -56,6 +62,9 @@ export const initialHud: HudState = {
   phase: "connecting",
   failure: "",
   needsLogin: false,
+  isGone: false,
+  isScriptStopped: false,
+  isStoppedOnJoin: false,
   title: "",
   official: false,
   dimension: "3d",
@@ -98,6 +107,7 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
         phase: "failed",
         failure: action.reason,
         needsLogin: action.needsLogin ?? false,
+        isGone: action.isGone ?? false,
       };
     case "removeToast":
       return {
@@ -130,6 +140,8 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
         dimension: action.dimension,
         myId: action.you,
         keyLabels: action.keyLabels ?? [],
+        isScriptStopped: action.scriptStopped ?? false,
+        isStoppedOnJoin: action.scriptStopped ?? false,
       };
     case "tick":
       return action.keyLabels
@@ -142,6 +154,9 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
       return { ...state, screenText: action.text.trim() ? action.text : "" };
     case "question":
       return { ...state, question: action.question };
+    case "scriptStopped":
+      // 답을 받을 스크립트가 없으므로 질문도 닫는다
+      return { ...state, isScriptStopped: true, question: null };
     case "msg":
       return {
         ...state,

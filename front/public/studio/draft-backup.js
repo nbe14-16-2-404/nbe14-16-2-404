@@ -15,12 +15,40 @@ export class DraftBackup {
     { storage = localStorage, locks = navigator.locks, now = Date.now } = {},
   ) {
     this.prefix = `${PREFIX}${gameId}:`;
-    this.key = this.prefix + now().toString(36) + Math.random().toString(36);
     this.storage = storage;
     this.locks = locks;
     this.now = now;
-    // 탭이 열려 있는 동안 놓지 않는다
-    locks?.request(this.key, () => new Promise(() => {}));
+    this.releases = [];
+    this.open();
+  }
+
+  /** 새 이름을 짓고 이 탭의 것으로 잠근다 */
+  open() {
+    this.key =
+      this.prefix + this.now().toString(36) + Math.random().toString(36);
+    this.locks?.request(this.key, () => this.hold());
+  }
+
+  /** 잡은 잠금을 release 할 때까지 놓지 않는다 */
+  hold() {
+    return new Promise((resolve) => this.releases.push(resolve));
+  }
+
+  /**
+   * 화면을 떠날 때. 브라우저에 맡기면 같은 탭에서 다시 열 때까지 잠금이 남아 있기도 해서,
+   * 방금 떠난 편집을 다른 탭이 고치는 중으로 보고 되살릴지 묻지 않는다.
+   */
+  release() {
+    for (const resolve of this.releases) resolve();
+    this.releases = [];
+  }
+
+  /**
+   * 떠났던 화면이 뒤로 가기로 그대로 살아났을 때. 놓았던 잠금을 다시 잡는다.
+   * 그사이 다른 탭이 이 편집을 넘겨받았으면 그 보관본을 건드리지 않게 새 이름을 쓴다
+   */
+  async resume() {
+    if (!(await this.claim(this.key))) this.open();
   }
 
   /**
@@ -86,7 +114,7 @@ export class DraftBackup {
     return new Promise((resolve) => {
       this.locks.request(key, { ifAvailable: true }, (lock) => {
         resolve(lock !== null);
-        return lock && new Promise(() => {}); // 탭이 열려 있는 동안 놓지 않는다
+        return lock && this.hold();
       });
     });
   }
