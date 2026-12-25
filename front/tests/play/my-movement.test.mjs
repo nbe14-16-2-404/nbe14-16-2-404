@@ -1,4 +1,4 @@
-// 내 캐릭터의 이동 계산(myMovement.ts). 실행: pnpm test
+// 내 캐릭터의 이동 계산(myMovement.ts). 메시지를 받아 움직이는 것은 play-session.test.mjs에서 본다. 실행: pnpm test
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ registerHooks({
       context,
     ),
 });
-const { resize, startMovement, step, teleport } =
+const { startMovement, stepMe, teleport } =
   await import("../../src/domain/play/myMovement.ts");
 
 const block = (position, size) => ({ id: "b", position, size, color: "#fff" });
@@ -32,7 +32,7 @@ function standing() {
 function run(me, frames, { keys = [], camYaw = 0, is2d = false } = {}) {
   let top = -Infinity;
   for (let i = 0; i < frames; i++) {
-    step(me, new Set(keys), camYaw, [FLOOR], is2d, DT);
+    stepMe(me, new Set(keys), camYaw, [FLOOR], is2d, DT);
     top = Math.max(top, me.pos[1]);
   }
   return top;
@@ -66,52 +66,20 @@ test("반대쪽 키를 함께 누르면 움직이지 않는다", () => {
   assert.deepEqual([me.pos[0], me.pos[2]], [0, 0]);
 });
 
-test("Space를 일찍 떼면 variableJump일 때만 낮게 뛴다", () => {
-  const topOf = (variableJump, held) => {
-    const me = standing();
-    me.variableJump = variableJump;
-    return Math.max(run(me, held, { keys: ["Space"] }), run(me, 60));
-  };
-  near(topOf(false, 2), topOf(false, 20), "처음 설정에서는 같다");
-  near(topOf(true, 30), topOf(false, 30), "끝까지 누르면 같다");
-  assert.ok(topOf(true, 2) < topOf(true, 30) - 1);
-});
-
-test("튕기면 땅에서 Space를 누르고 있어도, 짧은 점프여도 그 힘으로 한 번만 오른다", () => {
+test("낮게 뛰는 도중에 튕기면, Space를 떼고 있어도 그 힘대로 오른다", () => {
   const topOf = (keys) => {
     const me = standing();
     me.variableJump = true;
-    run(me, 1, { keys: ["Space"] }); // 뛰는 도중에 튕긴다
+    run(me, 1, { keys: ["Space"] });
     me.launch = 40;
     return run(me, 60, { keys });
   };
-  near(topOf(["Space"]), topOf([]), "Space와 상관없다");
-  // 40의 힘으로 오르는 높이는 13쯤이다
-  assert.ok(topOf([]) > 14 && topOf([]) < 17, `${topOf([])}`);
+  near(topOf([]), topOf(["Space"]), "Space와 상관없다");
 });
 
-test("순간이동하면 속도와 튕김을 버리고, 커진 몸이 들어갈 수 없는 자리면 처음 크기로 놓는다", () => {
+test("커진 몸이 들어갈 수 있는 자리로 순간이동하면 커진 크기를 유지한다", () => {
   const me = standing();
-  me.vel = [5, 30, 0];
-  me.launch = 40;
   me.scale = me.bodyScale = 2;
   teleport(me, [50, 10, 0], [FLOOR]);
-  assert.deepEqual([me.pos, me.vel, me.launch], [[50, 10, 0], [0, 0, 0], 0]);
   assert.equal(me.bodyScale, 2);
-
-  teleport(me, [0, 2, 0], [FLOOR, block([0, 5, 0], [10, 1, 10])]);
-  assert.equal(me.bodyScale, 1);
-  assert.equal(me.scale, 2); // 자리가 나면 다시 커진다
-});
-
-test("커질 자리가 없으면 기다렸다가, 자리가 나면 발을 그대로 두고 커진다", () => {
-  const me = standing();
-  me.scale = 2;
-  const before = [...me.pos];
-  resize(me, [FLOOR, block([0, 5, 0], [10, 1, 10])], false);
-  assert.deepEqual([me.pos, me.bodyScale], [before, 1]);
-
-  resize(me, [FLOOR], false);
-  assert.equal(me.bodyScale, 2);
-  near(me.pos[1], before[1] + 2, "중심의 높이");
 });

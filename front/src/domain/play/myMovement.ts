@@ -54,7 +54,7 @@ export function teleport(me: MyMovement, pos: Vec3, parts: Iterable<Part>) {
 }
 
 /** 스크립트가 정한 크기로 바꾼다. 자리가 없으면 그대로 두고 다음 프레임에 다시 본다 */
-export function resize(me: MyMovement, parts: Iterable<Part>, is2d: boolean) {
+export function resizeMe(me: MyMovement, parts: Iterable<Part>, is2d: boolean) {
   if (me.scale === me.bodyScale) return;
   const pos = placeResized(me.pos, me.bodyScale, me.scale, parts, is2d);
   if (!pos) return;
@@ -68,7 +68,7 @@ export function resize(me: MyMovement, parts: Iterable<Part>, is2d: boolean) {
  * @param camYaw 카메라의 방향. 3D에서는 카메라가 보는 쪽이 앞이다
  * @param solids 부딪히는 블록
  */
-export function step(
+export function stepMe(
   me: MyMovement,
   keys: ReadonlySet<string>,
   camYaw: number,

@@ -969,7 +969,7 @@ public class Room implements HostApi.Target {
     private void teleport(PlayerState p, double[] pos) {
         p.seq++;
         p.pos = pos.clone();
-        // 화면(playSession.ts)과 같은 규칙. 커진 몸이 바닥에 묻힌 채로 재면 바닥 아래의 블록에도 닿는다
+        // 화면(myMovement.ts 의 teleport)과 같은 규칙. 커진 몸이 바닥에 묻힌 채로 재면 바닥 아래의 블록에도 닿는다
         if (p.bodyScale > 1 && parts.values().stream().anyMatch(part -> part.canCollide && overlaps(p.pos, p.half(), part, -STUCK_SLACK))) {
             p.bodyScale = 1;
             changes.playerResized(p.id);

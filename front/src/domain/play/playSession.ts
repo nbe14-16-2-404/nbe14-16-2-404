@@ -31,9 +31,9 @@ import { keyToSend } from "./keyInput";
 import type { ClientMessage, InitMessage, ServerMessage } from "./messages";
 import {
   type MyMovement,
-  resize,
+  resizeMe,
   startMovement,
-  step,
+  stepMe,
   teleport,
 } from "./myMovement";
 import { OtherPlayers } from "./otherPlayers";
@@ -405,11 +405,11 @@ export function startPlaySession(
 
   function moveMe(view: SceneView, me: Me, dt: number) {
     const is2d = view.dimension === "2d";
-    resize(me, view.parts.values(), is2d);
+    resizeMe(me, view.parts.values(), is2d);
     const solids = motion
       ? solidParts(motion, view.parts)
       : [...view.parts.values()];
-    step(me, keys, camYaw, solids, is2d, dt);
+    stepMe(me, keys, camYaw, solids, is2d, dt);
     setAvatarScale(me.avatar, me.bodyScale);
     me.avatar.position.set(...me.pos);
     me.avatar.rotation.y = me.yaw;
