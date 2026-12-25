@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -92,7 +93,7 @@ class ApiV1GameAppControllerTest {
     ResultActions save(String script, String partsJson, String hostsJson) throws Exception {
         return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                 {"title": "용암 탈출 2", "description": "설명", "allowedHosts": %s,
-                 "place": {"dimension": "3d", "script": "%s", "parts": %s}}
+                 "place": {"dimension": "3d", "script": "%s", "parts": %s, "modules": []}}
                 """.formatted(hostsJson, script, partsJson)));
     }
 
@@ -319,7 +320,7 @@ class ApiV1GameAppControllerTest {
     ResultActions saveFrom(String savedAt, String script) throws Exception {
         return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                 {"title": "용암 탈출", "description": "", "allowedHosts": [], "baseSavedAt": "%s",
-                 "place": {"dimension": "3d", "script": "%s", "parts": []}}
+                 "place": {"dimension": "3d", "script": "%s", "parts": [], "modules": []}}
                 """.formatted(savedAt, script)));
     }
 
@@ -348,10 +349,65 @@ class ApiV1GameAppControllerTest {
         save("print(4)").andExpect(status().isOk()).andExpect(jsonPath("$.data.place.script").value("print(4)"));
     }
 
+    @Test
+    @DisplayName("초안 저장: 맵에 script, parts, modules 중 하나라도 빠졌으면 빈 값으로 덮어쓰지 않고 400-1이다. 빈 값을 보내면 저장한다")
+    @WithUserDetails("user1")
+    void placeWithoutField() throws Exception {
+        saveModules("[{\"name\": \"shop\", \"code\": \"return 1;\"}]").andExpect(status().isOk());
+
+        Map<String, String> wrongs = Map.of(
+                "{\"parts\": []}", "맵의 스크립트(script)가 없습니다.",
+                "{\"parts\": [], \"script\": null}", "맵의 스크립트(script)가 없습니다.",
+                "{\"parts\": [], \"code\": \"print(2)\"}", "맵의 스크립트(script)가 없습니다.",
+                "{\"script\": \"print(2)\"}", "맵의 블록 목록(parts)이 없습니다.",
+                "{\"script\": \"print(2)\", \"parts\": null}", "맵의 블록 목록(parts)이 없습니다.",
+                "{\"script\": \"print(2)\", \"parts\": []}", "맵의 모듈 목록(modules)이 없습니다.",
+                "{\"script\": \"print(2)\", \"parts\": [], \"module\": []}", "맵의 모듈 목록(modules)이 없습니다.");
+        for (var wrong : wrongs.entrySet()) {
+            mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                            {"title": "용암 탈출", "description": "", "allowedHosts": [], "place": %s}
+                            """.formatted(wrong.getKey())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"))
+                    .andExpect(jsonPath("$.msg").value(wrong.getValue()));
+        }
+        mvc.perform(get(URL + "/" + gameId + "/draft"))
+                .andExpect(jsonPath("$.data.place.script").value("require('shop');"))
+                .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"))
+                .andExpect(jsonPath("$.data.place.modules[0].name").value("shop"));
+
+        save("", "[]", "[]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.place.script").value(""))
+                .andExpect(jsonPath("$.data.place.parts").isEmpty())
+                .andExpect(jsonPath("$.data.place.modules").isEmpty());
+    }
+
+    @Test
+    @DisplayName("초안 저장: 맵의 dimension이 없거나 2d, 3d가 아니면 400-1이다. 2D 게임이 3D로 바뀌지 않는다")
+    @WithUserDetails("user1")
+    void placeWithWrongDimension() throws Exception {
+        saveDimension("\"dimension\": \"2d\",").andExpect(status().isOk());
+
+        for (String wrong : List.of("", "\"dimension\": null,", "\"dimension\": \"2D\",", "\"dimention\": \"2d\",")) {
+            saveDimension(wrong)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"))
+                    .andExpect(jsonPath("$.msg").value("맵의 차원(dimension)은 2d나 3d여야 합니다."));
+        }
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.dimension").value("2d"));
+    }
+
+    ResultActions saveDimension(String dimensionJson) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "용암 탈출", "description": "", "allowedHosts": [],
+                 "place": {%s "script": "", "parts": [], "modules": []}}
+                """.formatted(dimensionJson)));
+    }
+
     ResultActions saveSky(String skyJson) throws Exception {
         return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                 {"title": "용암 탈출", "description": "", "allowedHosts": [],
-                 "place": {"dimension": "3d", %s "script": "", "parts": [{"id": "p1", "name": "바닥"}]}}
+                 "place": {"dimension": "3d", %s "script": "", "parts": [{"id": "p1", "name": "바닥"}], "modules": []}}
                 """.formatted(skyJson))).andExpect(status().isOk());
     }
 
@@ -574,7 +630,7 @@ class ApiV1GameAppControllerTest {
     ResultActions saveModules(String modulesJson) throws Exception {
         return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                 {"title": "모듈 게임", "description": "", "allowedHosts": [],
-                 "place": {"dimension": "3d", "script": "require('shop');", "parts": [], "modules": %s}}
+                 "place": {"dimension": "3d", "script": "require('shop');", "parts": [{"id": "p1", "name": "바닥"}], "modules": %s}}
                 """.formatted(modulesJson)));
     }
 

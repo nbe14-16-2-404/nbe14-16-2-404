@@ -3,6 +3,7 @@
   "description": "같은 엔진의 2D 모드 예시. 옆에서 보는 카메라로 발판을 오르며 코인을 모읍니다. 파란 발판은 서버 스크립트가 움직입니다.",
   "place": {
     "dimension": "2d",
+    "modules": [],
     "parts": [
       { "id": "ground-l", "name": "Ground", "position": [-20, -0.5, 0], "size": [30, 1, 6], "color": "#5b8c3a" },
       { "id": "spawn", "name": "SpawnLocation", "kind": "Spawn", "position": [-28, 0.25, 0], "size": [4, 0.5, 4], "color": "#dfe6e9" },

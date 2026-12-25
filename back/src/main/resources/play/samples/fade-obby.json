@@ -3,6 +3,7 @@
   "description": "밟으면 사라지는 발판을 건너 초록 골까지! 용암에 닿으면 처음으로 돌아갑니다. 클리어 횟수는 DataStore 에 저장됩니다.",
   "place": {
     "dimension": "3d",
+    "modules": [],
     "parts": [
       { "id": "start", "name": "Start", "position": [0, -0.5, 0], "size": [24, 1, 24], "color": "#5b8c3a" },
       { "id": "spawn", "name": "SpawnLocation", "kind": "Spawn", "position": [0, 0.25, 4], "size": [6, 0.5, 6], "color": "#dfe6e9" },

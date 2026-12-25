@@ -327,15 +327,22 @@ public class GameAppService {
     }
 
     private static void checkLimits(Place place) {
-        if (place.parts != null && place.parts.size() > Place.MAX_PARTS)
+        // 필드 이름을 틀린 요청을 빈 값으로 저장하면, 있던 블록이나 코드가 오류 없이 사라진다
+        if (place.parts == null) throw new ServiceException("400-1", "맵의 블록 목록(parts)이 없습니다.");
+        if (place.script == null) throw new ServiceException("400-1", "맵의 스크립트(script)가 없습니다.");
+        if (place.modules == null) throw new ServiceException("400-1", "맵의 모듈 목록(modules)이 없습니다.");
+        if (!"2d".equals(place.dimension) && !"3d".equals(place.dimension))
+            throw new ServiceException("400-1", "맵의 차원(dimension)은 2d나 3d여야 합니다.");
+
+        if (place.parts.size() > Place.MAX_PARTS)
             throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
 
-        List<ScriptModule> modules = place.modules == null ? List.of() : place.modules;
+        List<ScriptModule> modules = place.modules;
         if (modules.size() > Place.MAX_MODULES)
             throw new ServiceException("400-1", "모듈은 %d개까지 만들 수 있습니다.".formatted(Place.MAX_MODULES));
         checkModules(modules);
 
-        long chars = place.script == null ? 0 : place.script.length();
+        long chars = place.script.length();
         for (ScriptModule module : modules) chars += module.code().length();
         if (chars > Place.MAX_SCRIPT_CHARS)
             throw new ServiceException("400-1", "스크립트는 모듈까지 합쳐 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));

@@ -18,15 +18,17 @@ public class Place {
     /** 배경색을 고르지 않은 맵의 하늘색. front/public/studio/engine.js 의 DEFAULT_SKY_COLOR 와 같아야 한다 */
     public static final String DEFAULT_SKY_COLOR = "#bfe3ff";
 
-    /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
-    public String dimension = "3d";
     /** 맵의 배경(하늘) 색 */
     public String skyColor = DEFAULT_SKY_COLOR;
-    public List<Part> parts = new ArrayList<>();
+
+    // 아래 값들은 기본값을 두지 않는다. 저장 요청에서 빠진 것을 구분해, 있던 내용을 바꾸지 않고 거절한다
+    /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
+    public String dimension;
+    public List<Part> parts;
     /** 서버에서 GraalJS로 실행되는 스크립트(server.js) */
-    public String script = "";
+    public String script;
     /** server.js 가 require 로 불러다 쓰는 모듈. 없으면 빈 목록 */
-    public List<ScriptModule> modules = new ArrayList<>();
+    public List<ScriptModule> modules;
 
     /** 새 게임의 시작 맵: 바닥판 + 스폰 지점 + 인사하는 스크립트 (로블록스의 Baseplate 템플릿) */
     public static Place template(String dimension) {
@@ -50,24 +52,22 @@ public class Place {
 
         Place place = new Place();
         place.dimension = is2d ? "2d" : "3d";
-        place.parts.add(base);
-        place.parts.add(spawn);
+        place.parts = new ArrayList<>(List.of(base, spawn));
         place.script = """
                 // 서버에서 실행되는 스크립트입니다. (GraalJS)
                 players.onJoin((player) => {
                   player.message('어서 오세요, ' + player.name + '님!');
                 });
                 """;
+        place.modules = new ArrayList<>();
         return place;
     }
 
-    /** 에디터에서 온 값을 안전한 범위로 맞춘다. */
+    /** 에디터에서 온 값을 안전한 범위로 맞춘다. dimension, parts, script, modules 는 먼저 확인한 뒤에 부른다 */
     public void normalize() {
-        if (!"2d".equals(dimension)) dimension = "3d";
         if (skyColor == null || !skyColor.matches("#[0-9a-fA-F]{6}")) skyColor = DEFAULT_SKY_COLOR;
-        if (script == null) script = "";
-        modules = modules == null ? new ArrayList<>() : new ArrayList<>(modules);
-        parts = parts == null ? new ArrayList<>() : new ArrayList<>(parts);
+        modules = new ArrayList<>(modules);
+        parts = new ArrayList<>(parts);
         parts.removeIf(part -> part == null);
 
         Set<String> ids = new HashSet<>();
