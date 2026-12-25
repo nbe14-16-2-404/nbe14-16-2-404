@@ -24,6 +24,7 @@ function createView(dimension) {
     meshes: new Map(),
     textPixels: 0,
     renderer: { domElement },
+    lights: { "2d": {}, "3d": {} },
     resize() {},
     dimension,
     ortho,

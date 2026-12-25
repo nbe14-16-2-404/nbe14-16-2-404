@@ -27,6 +27,33 @@ export function createOrthoCamera() {
   return camera;
 }
 
+/** 3D 조명. 해가 위와 옆에서 비춰서 면마다 밝기가 다르다 */
+function createLights3d() {
+  const sun = new THREE.DirectionalLight("#ffffff", 1.6);
+  sun.position.set(30, 60, 20);
+  return new THREE.Group().add(
+    new THREE.HemisphereLight("#ffffff", "#667788", 1.6),
+    sun,
+  );
+}
+
+/**
+ * 2D 조명. 화면을 보는 앞면이 고른 색 그대로 보이게 한다.
+ * HemisphereLight 는 빛이 오는 쪽을 보는 면에 sky 색을, 반대쪽 면에 ground 색을 준다. 빛의 방향에 z가 없으면 앞면은 늘 둘의
+ * 가운데가 되므로, 그 밝기가 1이 되게 맞춘다(three 에서는 세기 π가 1이다). 공과 원기둥은 오른쪽 위가 밝아 입체로 보인다.
+ */
+export function createLights2d() {
+  const sky = new THREE.Color(1, 1, 1);
+  const ground = new THREE.Color(0.5, 0.5, 0.5);
+  const light = new THREE.HemisphereLight(
+    sky,
+    ground,
+    Math.PI / ((sky.r + ground.r) / 2),
+  );
+  light.position.set(1, 2, 0);
+  return light;
+}
+
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 export const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
 /** 상자가 아닌 블록의 모양. 상자처럼 1x1x1 안에 꽉 차게 만들어 size 만큼 늘려 쓴다 */
@@ -49,10 +76,9 @@ export class SceneView {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(background);
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#667788", 1.6));
-    const sun = new THREE.DirectionalLight("#ffffff", 1.6);
-    sun.position.set(30, 60, 20);
-    this.scene.add(sun);
+    /** 화면 방식마다 따로 쓰는 조명. setDimension 이 하나만 켠다 */
+    this.lights = { "2d": createLights2d(), "3d": createLights3d() };
+    this.scene.add(this.lights["2d"], this.lights["3d"]);
 
     this.persp = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
     this.persp.position.set(30, 30, 40);
@@ -79,6 +105,8 @@ export class SceneView {
 
   setDimension(dimension) {
     this.dimension = dimension === "2d" ? "2d" : "3d";
+    this.lights["2d"].visible = this.dimension === "2d";
+    this.lights["3d"].visible = this.dimension === "3d";
     for (const part of this.parts.values()) this.placeMesh(part);
     this.resize();
   }
