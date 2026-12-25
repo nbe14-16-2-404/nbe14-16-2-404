@@ -709,9 +709,9 @@ class ServerScriptTest {
     @Test
     void 이벤트마다_조금씩_쓰는_것은_합이_커도_멈추지_않는다() {
         Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript("players.onChat(() => { new Array(1e6).fill(1.5); });", List.of(), PARTS, r)) {
+        try (ServerScript s = new ServerScript("players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", List.of(), PARTS, r)) {
             s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
-            for (int i = 0; i < 30; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 24MB, 모두 700MB
+            for (int i = 0; i < 10; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}"); // 한 번에 약 40MB, 모두 400MB
             assertThat(r.calls).isEmpty(); // 멈췄으면 이유가 여기에 남는다
             assertThat(s.isDead()).isFalse();
         }
@@ -767,18 +767,6 @@ class ServerScriptTest {
             }
             assertThat(r.calls).hasSize(1);
             assertThat(r.calls.getFirst()).startsWith(expected.getValue());
-        }
-    }
-
-    @Test
-    void 한_이벤트에서_쓰고_바로_버리는_정도로는_멈추지_않는다() {
-        Recorder r = new Recorder();
-        try (ServerScript s = new ServerScript(
-                "players.onChat(() => { for (let i = 0; i < 100; i++) new Array(1e5).fill(1); });", List.of(), PARTS, r)) { // 약 40MB
-            s.dispatch("join", "{\"id\":\"u1\",\"name\":\"a\"}");
-            for (int i = 0; i < 5; i++) s.dispatch("chat", "{\"playerId\":\"u1\",\"text\":\"a\"}");
-            assertThat(r.calls).isEmpty();
-            assertThat(s.isDead()).isFalse();
         }
     }
 

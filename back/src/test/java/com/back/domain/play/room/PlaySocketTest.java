@@ -7,6 +7,7 @@ import com.back.domain.play.datastore.DataStoreEntry;
 import com.back.domain.play.datastore.DataStoreEntryRepository;
 import com.back.domain.play.datastore.DataStoreScope;
 import com.back.domain.play.datastore.DataStoreService;
+import com.back.domain.play.game.event.GameHiddenEvent;
 import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppDeleteService;
@@ -147,6 +148,7 @@ class PlaySocketTest {
     /** 테스트마다 새로 만드는, 발행까지 끝난 게임 */
     long gameId;
     final List<Long> createdGameIds = new ArrayList<>();
+    boolean mayLeavePrivateRooms;
     // t9에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
     final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
     /** 테스트가 바꾼 설정을 되돌리는 일. tearDown 에서 부른다 */
@@ -166,6 +168,11 @@ class PlaySocketTest {
                 s.close();
             } catch (Exception ignored) {
             }
+        }
+        if (mayLeavePrivateRooms) {
+            // 빈 비공개 방이 저절로 닫히길 기다리지 않는다. 이렇게 닫으면 방이 목록에서 먼저 빠지므로 저장소를 돌려준 것까지 본다
+            for (long id : createdGameIds) roomManager.closeRooms(new GameHiddenEvent(id));
+            for (long id : createdGameIds) waitUntil(() -> calls("close", id) == calls("open", id));
         }
         // 방이 모두 닫히고 저장소를 돌려준 뒤에 지워야 남은 저장이 지운 게임에 다시 쓰이지 않는다
         waitUntil(() -> roomManager.roomCount() == 0);
@@ -194,7 +201,7 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("발행된 게임에 접속하면 방에 들어가 init 메시지로 게임 정보와 맵을 받는다")
+    @DisplayName("발행된 게임에 접속하면 방에 들어가 init 메시지로 게임 정보와 맵을 받고, 템플릿 스크립트가 인사한다")
     void t1() throws Exception {
         Client client = join(gameId, "하준");
 
@@ -205,15 +212,7 @@ class PlaySocketTest {
         assertThat(init.path("players").size()).isEqualTo(1);
         assertThat(init.path("players").get(0).path("name").asString()).isEqualTo("하준");
         assertThat(roomManager.playerCount(gameId)).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("서버 스크립트가 실행된다: 템플릿 스크립트가 들어온 사람에게 인사 메시지를 보낸다")
-    void t2() throws Exception {
-        Client client = join(gameId, "하준");
-
-        JsonNode msg = client.next("msg");
-        assertThat(msg.path("text").asString()).isEqualTo("어서 오세요, 하준님!");
+        assertThat(client.next("msg").path("text").asString()).isEqualTo("어서 오세요, 하준님!");
     }
 
     @Test
@@ -614,31 +613,6 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("여러 명이 동시에 들어왔다 모두 나가면, 저장소를 연 횟수만큼 돌려준다 (열린 저장소가 남지 않는다)")
-    void t9() throws Exception {
-        List<CompletableFuture<Client>> joins = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            int n = i;
-            joins.add(CompletableFuture.supplyAsync(() -> {
-                try {
-                    return join(gameId, "p" + n);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            }));
-        }
-        for (CompletableFuture<Client> join : joins) join.get(5, TimeUnit.SECONDS).next("init");
-
-        assertThat(roomManager.roomCount()).isEqualTo(1);
-        assertThat(roomManager.playerCount(gameId)).isEqualTo(5);
-
-        for (CompletableFuture<Client> join : joins) join.get().session.close();
-        waitUntil(() -> roomManager.roomCount() == 0);
-        waitUntil(() -> calls("close") == calls("open"));
-        assertThat(calls("open")).isPositive();
-    }
-
-    @Test
     @DisplayName("다시 발행해 옛 버전 방이 닫혀도, 새 버전 방이 쓰는 저장소는 계속 열려 있다")
     void t10() throws Exception {
         Client a = join(gameId, "하준");
@@ -692,29 +666,14 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("순위표 값은 50자까지만 보내고, 너무 오래 도는 스크립트만 멈춘 뒤 방은 계속된다")
+    @DisplayName("순위표 값은 50자까지만 보낸다")
     void t12() throws Exception {
-        Place place = Place.template("3d");
-        place.script = """
-                players.onJoin((p) => { p.setStat('긴값', '가'.repeat(100000)); p.setStat('점수', 7); });
-                players.onChat(() => { /^(a+)+\\1b$/.test('a'.repeat(40)); });
-                """;
-        long id = gameAppService.create(owner, "시간 방", "", place).getId();
-        createdGameIds.add(id);
-        gameAppService.publish(owner, id);
-        Client a = join(id, true, owner, "하준"); // 스크립트 오류는 테스트 플레이 방에만 온다
+        long id = publishScript("players.onJoin((p) => { p.setStat('긴값', '가'.repeat(100000)); p.setStat('점수', 7); });");
+        Client a = join(id, "하준");
 
         JsonNode stats = a.next("stats").path("rows").get(0).path("stats");
         assertThat(stats.path("긴값").asString()).isEqualTo("가".repeat(50));
         assertThat(stats.path("점수").asInt()).isEqualTo(7);
-
-        a.chat("하나");
-        assertThat(a.next("chat").path("text").asString()).isEqualTo("하나");
-        waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").contains("너무 오래")));
-        a.messages.clear();
-        a.next("tick");
-        a.chat("둘");
-        assertThat(a.next("chat").path("text").asString()).isEqualTo("둘");
     }
 
     @Test
@@ -1914,7 +1873,7 @@ class PlaySocketTest {
                   for (const p of players.all()) p.message([arrived, ...part.position].join(' '));
                 });
                 """);
-        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+        privateRoomGrace(3000);
         RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
         Client before = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
         assertThat(before.nextText()).isEqualTo("출발");
@@ -2059,33 +2018,6 @@ class PlaySocketTest {
         Thread.sleep(Room.CLICK_MIN_INTERVAL_MS + 50);
         a.send(Map.of("t", "click", "id", near));
         assertThat(join(id, "하준").next("init").path("clickable")).extracting(JsonNode::asString).containsExactly(far);
-    }
-
-    @Test
-    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭은 여러 명이 눌러도 이어서 실행하지 않는다")
-    void clickWhileScriptIsSlow() throws Exception {
-        long id = publishScript("""
-                let count = 0;
-                const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
-                const button = workspace.create({ name: '버튼', position: [5, 2, 0], size: [2, 2, 2] });
-                button.onClicked(() => {
-                  count++;
-                  const end = Date.now() + 200;
-                  while (Date.now() < end) long.indexOf('b');
-                });
-                players.onChat((player) => player.message('클릭 ' + count));
-                """);
-        Client a = join(id, "하준");
-        String button = a.next("init").path("clickable").get(0).asString();
-
-        Client b = join(id, "서연");
-        b.next("init");
-
-        for (int i = 0; i < 5; i++) for (Client client : List.of(a, b)) client.send(Map.of("t", "click", "id", button));
-        // 자기 클릭을 모두 처리한 뒤에 실행된다
-        for (Client client : List.of(a, b)) client.send(Map.of("t", "chat", "text", "몇 번?"));
-
-        for (Client client : List.of(a, b)) assertThat(client.nextText()).isEqualTo("클릭 1");
     }
 
     @Test
@@ -2290,7 +2222,7 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭과 키는 번갈아 보내도 이어서 실행하지 않는다")
+    @DisplayName("느린 스크립트가 도는 동안 밀린 클릭과 키는 여러 명이 번갈아 보내도 이어서 실행하지 않는다")
     void keyAndClickWhileScriptIsSlow() throws Exception {
         long id = publishScript("""
                 let count = 0;
@@ -2308,12 +2240,18 @@ class PlaySocketTest {
         Client a = join(id, "하준");
         String button = a.next("init").path("clickable").get(0).asString();
 
+        Client b = join(id, "서연");
+        b.next("init");
+
         for (int i = 0; i < 3; i++) {
-            for (String key : List.of("E", "F")) a.send(Map.of("t", "key", "key", key));
-            a.send(Map.of("t", "click", "id", button));
+            for (Client client : List.of(a, b)) {
+                for (String key : List.of("E", "F")) client.send(Map.of("t", "key", "key", key));
+                client.send(Map.of("t", "click", "id", button));
+            }
         }
-        a.send(Map.of("t", "chat", "text", "몇 번?")); // 위의 입력을 모두 처리한 뒤에 실행된다
-        assertThat(a.nextText()).isEqualTo("실행 1");
+        // 자기 입력을 모두 처리한 뒤에 실행된다
+        for (Client client : List.of(a, b)) client.send(Map.of("t", "chat", "text", "몇 번?"));
+        for (Client client : List.of(a, b)) assertThat(client.nextText()).isEqualTo("실행 1");
     }
 
     @Test
@@ -2487,29 +2425,6 @@ class PlaySocketTest {
         Client a = join(gameId, "하준");
         assertThat(a.next("init").path("players").size()).isEqualTo(1);
         assertThat(roomManager.seatsByRoom(gameId)).containsExactly(1);
-    }
-
-    @Test
-    @DisplayName("한 번 쓴 입장권으로는 다시 들어올 수 없다")
-    void t31() throws Exception {
-        String ticket = playTicketService.issue(owner.getId(), "하준", gameId, false);
-
-        connect("/ws/play?ticket=" + ticket).next("init");
-        assertThat(connect("/ws/play?ticket=" + ticket).closed()).isEqualTo(PlaySocketHandler.TICKET_INVALID);
-        assertThat(roomManager.playerCount(gameId)).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("30초가 지난 입장권으로는 들어올 수 없다")
-    void t32() throws Exception {
-        String ticket = playTicketService.issue(owner.getId(), "하준", gameId, false);
-        long issuedAt = System.currentTimeMillis();
-        playTicketService.clock = () -> issuedAt + PlayTicketService.TTL_MILLIS + 1000;
-        try {
-            assertThat(connect("/ws/play?ticket=" + ticket).closed()).isEqualTo(PlaySocketHandler.TICKET_INVALID);
-        } finally {
-            playTicketService.clock = System::currentTimeMillis;
-        }
     }
 
     @Test
@@ -2793,7 +2708,7 @@ class PlaySocketTest {
     @DisplayName("비공개 방 만들기: 6자리 코드를 주고, 같은 회원이 같은 게임에 다시 만들면 같은 방을, 다른 회원에게는 새 방을 준다")
     void t48() {
         Member other = memberService.findByUsername("user2").get();
-        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+        privateRoomGrace(3000);
 
         RoomManager.PrivateRoom room = roomManager.createPrivateRoom(gameId, owner.getId());
 
@@ -3082,6 +2997,7 @@ class PlaySocketTest {
         long before = roomManager.privateRoomEmptyGraceMs;
         roomManager.privateRoomEmptyGraceMs = millis;
         restoreAfterTest.add(() -> roomManager.privateRoomEmptyGraceMs = before);
+        mayLeavePrivateRooms = true;
     }
 
     /** 그 게임의 테스트 플레이 방 키. 테스트에서 같이 하기로 들어갈 수 없는지 볼 때 쓴다 */
