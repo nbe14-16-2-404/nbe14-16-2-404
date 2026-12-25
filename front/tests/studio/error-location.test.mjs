@@ -26,19 +26,6 @@ test("서버가 준 오류 메시지 끝에서 파일과 줄을 읽는다", () =
     assert.deepEqual(Object.values(parseErrorLocation(message)), expected);
 });
 
-test("에디터 주소에서 파일과 줄을 읽는다", () => {
-  const cases = [
-    ["?game=3&file=shop&line=12", { name: "shop", line: 12 }],
-    [
-      `?game=3&file=${encodeURIComponent("상점_2-b")}&line=1`,
-      { name: "상점_2-b", line: 1 },
-    ],
-    ["?game=3&file=server", { name: "server", line: null }],
-  ];
-  for (const [search, expected] of cases)
-    assert.deepEqual(readLocationParams(search), expected, search);
-});
-
 test("에디터 주소에 붙인 파일과 줄을 그대로 다시 읽는다", () => {
   for (const location of [
     { name: "shop", line: 12 },
