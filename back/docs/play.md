@@ -362,6 +362,7 @@ enemy.onTouched((player, part, side) => {
 | 25 | `map-clipboard.js`, `row-dialog.js` | 브라우저의 복사·붙여넣기 이벤트를 맵에 잇기. 줄지어 복제하는 창 |
 | 26 | `lost-draft.js` | 저장하지 못하고 닫힌 편집을 되살릴지 묻기 |
 | 27 | `secrets.js` | 비밀키 등록과 목록 |
+| 28 | `game-file.js` | 게임을 파일로 내보내고 불러오기 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 
