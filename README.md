@@ -1,19 +1,43 @@
-# 어의없네
+<!-- 보는 사람의 GitHub 테마가 어두우면 source, 아니면 img가 보인다 -->
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="mascot/brand/logo/logo-meaning-dark.png">
+    <img src="mascot/brand/logo/logo-meaning.png" alt="어의없네 - 어의(語義): 말의 뜻" width="520">
+  </picture>
+</h1>
 
-> **"어의없게 지지 마세요"**
-> 끝말잇기로 시작해, 직접 만든 게임을 함께 즐기는 게임 플랫폼
+<p align="center">
+  <b>"어의없게 지지 마세요"</b><br>
+  끝말잇기로 시작해, 직접 만든 게임을 함께 즐기는 게임 플랫폼
+</p>
 
-프로그래머스 백엔드 데브코스 2차 팀 프로젝트 · 팀 **404** · 2026.12.17 ~ 2027.01.11
+<p align="center">
+  <a href="https://nbe14-16-2-404.vercel.app"><img src="https://img.shields.io/badge/%EC%A7%80%EA%B8%88%20%ED%94%8C%EB%A0%88%EC%9D%B4%ED%95%98%EA%B8%B0-C02026?style=for-the-badge&logo=vercel&logoColor=white" alt="지금 플레이하기"></a><br>
+  <sub>쉬고 있던 서버가 깨어나느라 첫 접속은 1~2분 걸릴 수 있어요</sub>
+</p>
 
-| 구분 | 배포 주소 |
-|---|---|
-| FE (Vercel) | https://nbe14-16-2-404.vercel.app |
-| BE (Render) | https://eouieopne-back.onrender.com |
+<p align="center">
+  <img src="https://img.shields.io/badge/Java%2025-437291?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25">
+  <img src="https://img.shields.io/badge/Spring%20Boot%204.2-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 4.2">
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Next.js%2016-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16">
+  <img src="https://img.shields.io/badge/React%2019-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19">
+  <img src="https://img.shields.io/badge/Three.js-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js">
+</p>
+
+<p align="center">
+  <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-back.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-back.yml/badge.svg" alt="백엔드 CI"></a>
+  <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-front.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-front.yml/badge.svg" alt="프론트엔드 CI"></a>
+</p>
+
+<p align="center">
+  프로그래머스 백엔드 데브코스 14기 16회차 2차 팀 프로젝트 · 팀 <b>404</b> · 2026.12.17 ~ 2027.01.11
+</p>
 
 ## 소개
 
 "어이없네"를 "어의없네"로 쓰는 것처럼, 우리는 생각보다 단어 뜻을 정확히 모르고 지나칩니다.
-그런데 **어의(語義)** 는 "단어의 뜻"이라는 진짜 단어입니다.
+그런데 **어의(語義)** 는 "말의 뜻"이라는 진짜 단어입니다.
 
 **어의없네**는 표준국어대사전으로 단어를 검증하는 **봇과의 1:1 끝말잇기**에서 출발했습니다.
 지금은 회원이 브라우저에서 **게임을 직접 만들어 발행하고**, 다른 회원과 **실시간으로 함께 플레이하는** 플랫폼입니다.
@@ -73,17 +97,17 @@ flowchart LR
 
 ## 기술 스택
 
-| 구분 | 기술 |
-|---|---|
-| Backend | Java 25, Spring Boot 4.2, Spring Security, JWT(jjwt), OAuth2 (카카오·구글·네이버), Spring Data JPA |
-| 실시간 | WebSocket (게임 방), STOMP (친구 온라인 표시·DM) |
-| 스크립트 실행 | GraalJS (GraalVM Polyglot) |
-| Database | H2 (개발·테스트), PostgreSQL – Supabase (운영) |
-| API 문서 | springdoc-openapi (Swagger UI) |
-| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, openapi-fetch |
-| 게임 화면·에디터 | Three.js, Monaco Editor |
-| 외부 API | 국립국어원 표준국어대사전 Open API |
-| Deploy | Render (BE), Vercel (FE), GitHub Actions (CI/CD) |
+| 구분 | 기술 | 쓰임 |
+|---|---|---|
+| **Backend** | ![Java 25](https://img.shields.io/badge/Java%2025-437291?style=flat-square&logo=openjdk&logoColor=white) ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot%204.2-6DB33F?style=flat-square&logo=springboot&logoColor=white) ![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F?style=flat-square&logo=springsecurity&logoColor=white) ![Spring Data JPA](https://img.shields.io/badge/Spring%20Data%20JPA-6DB33F?style=flat-square&logo=spring&logoColor=white) | 로그인은 JWT(jjwt), OAuth2 (카카오·구글·네이버) |
+| **실시간** | ![WebSocket](https://img.shields.io/badge/WebSocket-010101?style=flat-square) ![STOMP](https://img.shields.io/badge/STOMP-555555?style=flat-square) | WebSocket은 게임 방, STOMP는 친구 온라인 표시·DM |
+| **스크립트 실행** | ![GraalJS](https://img.shields.io/badge/GraalJS-F29111?style=flat-square) | 회원이 만든 스크립트를 GraalVM Polyglot 샌드박스에서 실행 |
+| **Database** | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white) ![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?style=flat-square&logo=supabase&logoColor=white) ![H2](https://img.shields.io/badge/H2-09476B?style=flat-square) | 운영은 PostgreSQL(Supabase), 개발·테스트는 H2 |
+| **Frontend** | ![Next.js 16](https://img.shields.io/badge/Next.js%2016-000000?style=flat-square&logo=nextdotjs&logoColor=white) ![React 19](https://img.shields.io/badge/React%2019-20232A?style=flat-square&logo=react&logoColor=61DAFB) ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white) ![Tailwind CSS 4](https://img.shields.io/badge/Tailwind%20CSS%204-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white) | API 호출은 openapi-fetch |
+| **게임 화면·에디터** | ![Three.js](https://img.shields.io/badge/Three.js-000000?style=flat-square&logo=threedotjs&logoColor=white) ![Monaco Editor](https://img.shields.io/badge/Monaco%20Editor-0065A9?style=flat-square) | 2D/3D 게임 화면, 스크립트 편집기 |
+| **API 문서** | ![Swagger UI](https://img.shields.io/badge/Swagger%20UI-85EA2D?style=flat-square&logo=swagger&logoColor=black) | springdoc-openapi |
+| **Deploy** | ![Render](https://img.shields.io/badge/Render-000000?style=flat-square&logo=render&logoColor=white) ![Vercel](https://img.shields.io/badge/Vercel-000000?style=flat-square&logo=vercel&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white) | Render(BE), Vercel(FE), GitHub Actions(CI/CD) |
+| **외부 API** | ![표준국어대사전](https://img.shields.io/badge/표준국어대사전-C02026?style=flat-square) | 국립국어원 Open API |
 
 ## 시스템 구성도
 
@@ -120,6 +144,13 @@ flowchart TB
 - **API 요청은 프론트를 거칩니다.** 로그인 쿠키가 `SameSite=Strict`라서, 브라우저에 같은 사이트로 보이도록 Next.js가 백엔드로 넘깁니다.
 - **웹소켓은 백엔드에 바로 연결합니다.** 이때는 쿠키 대신 API로 미리 받은 일회용 입장권으로 회원을 확인합니다.
 - REST API, 실시간 서버, 샌드박스는 **하나의 Spring Boot 앱** 안에서 함께 실행됩니다.
+
+### 배포 주소
+
+| 구분 | 배포 주소 |
+|---|---|
+| 🎮 서비스 (Vercel) | https://nbe14-16-2-404.vercel.app |
+| ⚙️ API 서버 (Render) | https://eouieopne-back.onrender.com |
 
 ## 프로젝트 구조
 

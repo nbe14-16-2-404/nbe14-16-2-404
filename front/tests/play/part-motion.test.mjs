@@ -9,6 +9,7 @@ import {
   moveWithParts,
   partUnder,
   push,
+  solidParts,
 } from "../../src/domain/play/partMotion.ts";
 
 const part = (id, position, size = [4, 1, 4], more = {}) => ({
@@ -186,6 +187,144 @@ test("걸으며 뛰는 중에 올라온 발판에 닿아도 발판 끝으로 튀
           assert.ok(farthest < 0.1, `${label}: ${farthest}`);
           assert.ok(Math.abs(feet) < 0.01, `${label}: ${feet}`);
         }
+});
+
+/** 블록 하나가 정해진 대로 움직이는 동안 바닥에서 걷거나 뛴다. 프레임마다의 자리를 돌려준다 */
+function walkUnder({ size, at, walk = 0, jumpAt = [], lockZ = false, still }) {
+  const block = (sec) => part("a", at(sec), size);
+  const floor = part("floor", [0, -0.5, 0], [100, 1, 100]);
+  const { view, motion } = start(...[block(0), floor, still].filter(Boolean));
+  const pos = [0, 2.0001, 0];
+  const vel = [walk, 0, 0];
+  let grounded = true;
+  const path = [];
+  for (let i = 0; i < 240; i++) {
+    const now = (i * 1000) / 60;
+    if (i % 3 === 0) motion.update(block((i + 3) / 60), now);
+    moveWithParts(pos, grounded, motion, view.parts, now, lockZ);
+    if (jumpAt.includes(i)) vel[1] = 22;
+    vel[0] = walk;
+    vel[1] -= 1;
+    const solids = solidParts(motion, view.parts);
+    grounded = moveAndCollide(pos, vel, 1 / 60, solids, lockZ);
+    path.push([...pos]);
+  }
+  return { path, motion };
+}
+const farthestStep = (path) =>
+  Math.max(...path.slice(1).map((p, i) => Math.abs(p[0] - path[i][0])));
+
+test("내려온 천장에 눌리면 튀거나 올라가지 않고 통과하며, 천장이 떠나면 다시 부딪힌다", () => {
+  // 6에서 0.5까지 내려왔다가 다시 6으로 올라간다
+  const at = (sec) => [0, 0.5 + Math.abs(sec - 1.5) * 3.7, 0];
+  for (const lockZ of [false, true])
+    for (const walk of [0, 4]) {
+      const size = [40, 1, 40];
+      const { path, motion } = walkUnder({ size, at, walk, lockZ });
+      const label = `${lockZ ? "2D" : "3D"}, 걷는 속도 ${walk}`;
+      assert.ok(farthestStep(path) < 0.1, `${label}: ${farthestStep(path)}`);
+      for (const [, y] of path)
+        assert.ok(Math.abs(y - 2) < 0.01, `${label}: ${y}`);
+      assert.equal(motion.pressing.size, 0, label);
+    }
+});
+
+test("발판을 타고 올라가 고정된 천장에 눌려도 튀거나 천장 위로 올라가지 않는다", () => {
+  const ceiling = part("ceiling", [0, 9, 0], [40, 1, 40]); // 아랫면 8.5
+  const at = (sec) => [0, Math.min(7, -0.5 + sec * 3), 0];
+  for (const lockZ of [false, true])
+    for (const walk of [0, 4]) {
+      const size = [40, 1, 40];
+      const { path } = walkUnder({ size, at, walk, lockZ, still: ceiling });
+      const label = `${lockZ ? "2D" : "3D"}, 걷는 속도 ${walk}`;
+      assert.ok(farthestStep(path) < 0.1, `${label}: ${farthestStep(path)}`);
+      const top = Math.max(...path.map(([, y]) => y));
+      assert.ok(top > 6 && top < 6.51, `${label}: ${top}`); // 천장에 머리가 닿는 높이
+      assert.equal(path.at(-1)[1].toFixed(2), "2.00", label); // 발판을 통과해 바닥으로 떨어진다
+    }
+});
+
+/** 내려가는 발판(폭 20)의 서버 윗면으로 순간이동해 walk로 걷는다. 발판에서 본 마지막 자리와 한 번에 옆으로 간 최대 거리 */
+function teleportOntoLift({ speed, walk, lockZ }) {
+  const lift = (sec) => part("a", [0, 60 - speed * sec, 0], [20, 1, 20]);
+  const { view, motion } = start(lift(0));
+  const pos = [0, 100, 0];
+  const vel = [0, 0, 0];
+  let grounded = false;
+  const path = [];
+  for (let i = 0; i < 90; i++) {
+    const now = (i * 1000) / 60;
+    if (i % 3 === 0) motion.update(lift(i / 60), now);
+    // 화면의 발판은 서버보다 늦어 이보다 위에 있다
+    if (i === 60) pos[1] = lift(1).position[1] + 0.5 + 2;
+    if (i >= 60) path.push([...pos]);
+    moveWithParts(pos, grounded, motion, view.parts, now, lockZ);
+    if (i < 60) continue;
+    vel[0] = walk;
+    vel[1] -= 1;
+    const solids = solidParts(motion, view.parts);
+    grounded = moveAndCollide(pos, vel, 1 / 60, solids, lockZ);
+  }
+  path.push([...pos]);
+  return {
+    height: pos[1] - view.parts.get("a").position[1],
+    step: farthestStep(path),
+  };
+}
+
+test("내려가는 발판 위로 순간이동하면 화면의 발판에 살짝 파묻혀도, 걷고 있어도 발판 위에 선다", () => {
+  for (const speed of [1, 3, 6])
+    for (const walk of [0, 4, -16])
+      for (const lockZ of [false, true]) {
+        const { height, step } = teleportOntoLift({ speed, walk, lockZ });
+        const label = `속도 ${speed}, 걷기 ${walk}, ${lockZ ? "2D" : "3D"}`;
+        assert.ok(Math.abs(height - 2.5) < 0.1, `${label}: ${height}`);
+        assert.ok(step < 0.3, `${label}: ${step}`);
+      }
+});
+
+test("순간이동한 자리의 머리 위가 막혀 있으면 막은 블록 속으로 올리지 않는다", () => {
+  const lift = part("a", [0, 5, 0], [20, 1, 20]); // 윗면 5.5. 위에 서려면 높이 4가 필요하다
+  const ceiling = part("b", [0, 9.4, 0], [20, 1, 20]); // 아랫면 8.9
+  const { view, motion } = start(lift, ceiling);
+  const pos = [0, 7.1, 0];
+  moveWithParts(pos, false, motion, view.parts, 0, false);
+  assert.deepEqual(pos, [0, 7.1, 0]);
+});
+
+test("조금씩 올라가며 옆에서 미는 블록과 벽 사이에서 뛰어도 튀지 않는다", () => {
+  const wall = part("wall", [-4, 4, 0], [5, 3, 40]); // 오른쪽 면이 -1.5
+  const at = (sec) => [Math.max(4, 8 - sec * 3), 4 + sec * 0.3, 0];
+  const jumpAt = [100, 140, 180];
+  for (const walk of [0, 4, -4]) {
+    const size = [8, 3, 40];
+    const { path } = walkUnder({ size, at, walk, jumpAt, still: wall });
+    assert.ok(farthestStep(path) < 0.3, `${walk}: ${farthestStep(path)}`);
+    for (const [, y] of path) assert.ok(y > 1.99, `${walk}: ${y}`);
+  }
+});
+
+test("벽과 벽 사이에 끼어도 벽 꼭대기로 올라가거나 뒤의 벽을 뚫지 않는다", () => {
+  const back = part("back", [-2, 10, 0], [1, 20, 40]); // 오른쪽 면이 -1.5
+  const at = (sec) => [Math.max(-0.5, 5 - sec * 3), 10, 0];
+  for (const walk of [0, 4, -4]) {
+    const { path, motion } = walkUnder({
+      size: [1, 20, 40],
+      at,
+      walk,
+      still: back,
+    });
+    assert.ok(
+      path.every(([, y]) => y < 2.01),
+      `걷는 속도 ${walk}`,
+    );
+    assert.ok(
+      path.every(([x]) => x > -0.51),
+      `걷는 속도 ${walk}`,
+    );
+    // 벽 쪽으로 걸으면 빠져나가고, 아니면 낀 채로 있다
+    assert.equal(motion.pressing.size, walk > 0 ? 0 : 1, `걷는 속도 ${walk}`);
+  }
 });
 
 test("걸으며 뛰는 중에 내려온 천장에 머리가 닿아도 옆으로 튀지 않는다", () => {

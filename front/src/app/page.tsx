@@ -133,13 +133,22 @@ export default function Page() {
         <h2 className={SECTION_TITLE_CLASS}>주목할 게임</h2>
         <Link
           href="/games"
-          className="flex flex-col gap-1 rounded-lg border border-gray-300 bg-gray-100 p-6 hover:border-gray-700"
+          className="flex items-end gap-4 overflow-hidden rounded-lg border border-[#e0a800] bg-[#ffc83d] px-6 pt-4 hover:border-gray-700"
         >
-          <span className="font-bold">봇과 끝말잇기</span>
-          <span className="text-sm text-gray-500">
-            기다림 없이 봇과 1:1. 표준국어대사전으로 검증하고, 마음에 드는
-            단어는 단어장에 저장해요.
+          <span className="flex flex-1 flex-col gap-1 self-center pb-4">
+            <span className="text-lg font-bold">세종 봇과 끝말잇기</span>
+            <span className="text-sm text-gray-800">
+              기다림 없이 봇과 1:1. 표준국어대사전으로 검증하고, 마음에 드는
+              단어는 단어장에 저장해요.
+            </span>
           </span>
+          <img
+            src="/brand/sejong-bust.png"
+            alt=""
+            width={287}
+            height={360}
+            className="h-32 w-auto shrink-0"
+          />
         </Link>
       </section>
     </div>

@@ -40,7 +40,13 @@ import type {
   Vec3,
 } from "./messages";
 import { MoveGuess } from "./moveGuess";
-import { Follower, PartMotion, moveWithParts, ridingOf } from "./partMotion";
+import {
+  Follower,
+  PartMotion,
+  moveWithParts,
+  ridingOf,
+  solidParts,
+} from "./partMotion";
 import { halfOf, isStuck, liftOf, placeResized } from "./playerSize";
 import { isRejected, watchSilence } from "./reconnect";
 
@@ -559,7 +565,7 @@ export function startPlaySession(
       me.pos,
       me.vel,
       dt,
-      [...view.parts.values()],
+      motion ? solidParts(motion, view.parts) : [...view.parts.values()],
       is2d,
       halfOf(me.bodyScale),
     );
