@@ -324,13 +324,33 @@ function pixelsOf(texture) {
   return texture.image.width * texture.image.height;
 }
 
+// 글자 그림 한 장의 픽셀 수와 한 변의 길이. 폭이 512면 세로가 가로의 두 배일 때까지 이 안에 든다
+const TEXT_PIXELS = 512 * 1024;
+const TEXT_MAX_SIDE = 2048;
+
+/**
+ * 글자 그림의 폭과 높이. 비율이 블록 면과 다르면 면에 붙일 때 글자가 찌그러지므로, 길쭉한 블록에서도 비율을 지킨다.
+ * 평범한 블록은 폭을 512로 한다.
+ */
+export function textCanvasSize(w, h) {
+  const ratio = h / w;
+  // 길쭉하면 폭 512로는 그림이 너무 커지고, 납작하면 높이가 모자라 글자가 흐려진다
+  const height = Math.max(
+    48,
+    Math.min(512 * ratio, Math.sqrt(TEXT_PIXELS * ratio)),
+  );
+  const shrink = Math.min(1, TEXT_MAX_SIDE / Math.max(height, height / ratio));
+  return [height / ratio, height].map((v) =>
+    Math.max(1, Math.round(v * shrink)),
+  );
+}
+
 /** 블록 면 비율에 맞춘 캔버스에 글자를 가운데 정렬로 그린다. 배경은 블록 색, 글자색은 밝기에 따라 흑/백 */
 function makeTextTexture(text, bg, w, h, scale) {
-  const W = 512;
-  const H = Math.max(48, Math.min(1024, Math.round((W * h) / w)));
+  const [W, H] = textCanvasSize(w, h);
   const canvas = document.createElement("canvas");
-  canvas.width = W * scale;
-  canvas.height = Math.round(H * scale);
+  canvas.width = Math.max(1, Math.round(W * scale));
+  canvas.height = Math.max(1, Math.round(H * scale));
   const ctx = canvas.getContext("2d");
   ctx.scale(scale, scale);
   ctx.fillStyle = bg;
@@ -345,9 +365,9 @@ function makeTextTexture(text, bg, w, h, scale) {
   ctx.font = font(100);
   const widest = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
   const byHeight = H / (lines.length * 1.3);
-  // 폭에 맞추느라 10px보다 작아지지는 않게 한다. 줄이 많을 때는 더 작아져도 모두 넣는다
-  const byWidth = Math.max(10, (100 * W * 0.92) / widest);
-  const size = Math.floor(Math.min(byHeight, byWidth));
+  // 폭에 맞추느라 폭의 1/50보다 작아지지는 않게 한다. 줄이 많을 때는 더 작아져도 모두 넣는다
+  const byWidth = Math.max(W / 50, (100 * W * 0.92) / widest);
+  const size = Math.max(1, Math.floor(Math.min(byHeight, byWidth)));
   ctx.font = font(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
