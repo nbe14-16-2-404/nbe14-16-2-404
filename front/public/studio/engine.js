@@ -345,6 +345,17 @@ export function textCanvasSize(w, h) {
   );
 }
 
+/**
+ * 글자 그림(W x H)에 그릴 글자 크기(px). 좁은 블록은 폭이 수십 px 뿐이라 정수로 내리면 눈에 띄게 작아져 소수를 그대로 쓴다.
+ * @param widest 100px 로 썼을 때 가장 긴 줄의 폭
+ */
+export function textSize(W, H, lineCount, widest) {
+  const byHeight = H / (lineCount * 1.3);
+  // 폭에 맞추느라 폭의 1/50보다 작아지지는 않게 한다. 줄이 많을 때는 더 작아져도 모두 넣는다
+  const byWidth = Math.max(W / 50, (100 * W * 0.92) / widest);
+  return Math.max(1, Math.min(byHeight, byWidth));
+}
+
 /** 블록 면 비율에 맞춘 캔버스에 글자를 가운데 정렬로 그린다. 배경은 블록 색, 글자색은 밝기에 따라 흑/백 */
 function makeTextTexture(text, bg, w, h, scale) {
   const [W, H] = textCanvasSize(w, h);
@@ -364,10 +375,7 @@ function makeTextTexture(text, bg, w, h, scale) {
   // 글자 폭은 크기에 비례하므로 한 번만 재서 계산한다. 크기를 바꿔 가며 재면 블록이 많을 때 몇십 초가 걸린다
   ctx.font = font(100);
   const widest = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
-  const byHeight = H / (lines.length * 1.3);
-  // 폭에 맞추느라 폭의 1/50보다 작아지지는 않게 한다. 줄이 많을 때는 더 작아져도 모두 넣는다
-  const byWidth = Math.max(W / 50, (100 * W * 0.92) / widest);
-  const size = Math.max(1, Math.floor(Math.min(byHeight, byWidth)));
+  const size = textSize(W, H, lines.length, widest);
   ctx.font = font(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
