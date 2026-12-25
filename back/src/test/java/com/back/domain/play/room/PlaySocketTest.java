@@ -403,11 +403,11 @@ class PlaySocketTest {
     }
 
     @Test
-    @DisplayName("외부 요청의 응답과 오류가 스크립트로 돌아오고, 한꺼번에 많이 보내도 정해진 수까지만 나가며, 끝난 뒤에는 다시 보낼 수 있다")
+    @DisplayName("외부 요청은 옵션 그대로 나가고 응답과 오류가 스크립트로 돌아온다. 한꺼번에 많이 보내도 정해진 수까지만 나가며, 끝난 뒤에는 다시 보낼 수 있다")
     void t110() throws Exception {
-        AtomicInteger sent = new AtomicInteger();
+        List<String> sentOptions = Collections.synchronizedList(new ArrayList<>());
         doAnswer(call -> {
-            sent.incrementAndGet();
+            sentOptions.add(call.getArgument(2));
             Consumer<HttpGateway.Result> done = call.getArgument(3);
             // 진짜 관문처럼 방의 loop 가 아닌 스레드에서 결과를 준다
             Thread.ofVirtual().start(() -> done.accept(new HttpGateway.Result(null, """
@@ -417,7 +417,7 @@ class PlaySocketTest {
         Place place = Place.template("3d");
         place.script = """
                 players.onJoin(async (p) => {
-                  const ok = await http.fetch('https://ok.example.com');
+                  const ok = await http.fetch('https://ok.example.com', { method: 'POST', headers: { 'X-Test': '1' }, body: { word: '사과' } });
                   p.message([ok.status, ok.headers['content-type'], ok.json().n].join(' '));
                   await http.fetch('https://blocked.example.com').catch((e) => p.message(e.message));
                   const all = await Promise.allSettled(Array.from({ length: 100 }, () => http.fetch('https://ok.example.com')));
@@ -435,7 +435,9 @@ class PlaySocketTest {
         assertThat(client.next("msg").path("text").asString()).startsWith("허용되지 않은 도메인입니다: blocked.example.com");
         // 한꺼번에 보낸 100개 중 10개(한 방이 동시에 보낼 수 있는 수)만 나가고 90개는 거절된다
         assertThat(client.next("msg").path("text").asString()).isEqualTo("90 true");
-        assertThat(sent.get()).isEqualTo(1 + 10 + 1);
+        assertThat(sentOptions).hasSize(1 + 10 + 1);
+        assertThat(sentOptions.getFirst()).isEqualTo("""
+                {"method":"POST","headers":{"X-Test":"1"},"body":{"word":"사과"}}""");
     }
 
     @Test
