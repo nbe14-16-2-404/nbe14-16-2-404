@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
   fileNameOf,
+  hostWarning,
   readGame,
   writeGame,
 } from "../../public/studio/game-file.js";
@@ -55,6 +56,8 @@ test("게임 파일이 아니거나 내용이 잘못되면 이유를 알려 준�
     [readWith({ parts: [null] }), /잘못된 블록/],
     [readWith({ parts: Array(2001).fill(part("a")) }), /2000개/],
     [readWith({ modules: {} }), /모듈이 잘못된/],
+    [readGame(writeGame({ ...game, allowedHosts: [1] })), /허용 도메인/],
+    [readGame(writeGame({ ...game, allowedHosts: ["a.com\n안전"] })), /도메인/],
     [readWith(withModule("shop", undefined)), /코드가 없는 모듈/],
     [readWith(withModule("server", "")), /모듈 server/],
   ]) {
@@ -75,6 +78,20 @@ test("id가 겹치거나 없는 블록은 새로 매겨 모두 남기고, 범위
   assert.ok(parts.every((p) => p.id));
   assert.deepEqual(parts[2].position, [5000, 0, 0]);
   assert.equal(parts[2].color, "#a3a3a3");
+});
+
+test("배경색이 색이 아니면 기본 배경색을 쓰도록 비운다", () => {
+  for (const skyColor of [["#ffffff"], { toString: 1 }, "red", undefined])
+    assert.equal(readWith({ skyColor }).content.place.skyColor, undefined);
+});
+
+test("요청을 보낼 곳이 있는 파일이면 비밀키를 보낼 수 있는 주소를 보여 준다", () => {
+  assert.equal(hostWarning([]), "");
+  assert.match(
+    hostWarning(["a.com", "b.com"]),
+    /비밀키[^]*- a\.com\n- b\.com\n$/,
+  );
+  assert.match(hostWarning(Array(12).fill("a.com")), /그 밖에 2개/);
 });
 
 test("파일 이름에 쓸 수 없는 글자를 바꾼다", () => {

@@ -1,6 +1,6 @@
 // 게임을 파일 하나로 내보내고 불러오기. 파일의 내용을 만들고 확인하는 부분과, 버튼을 잇는 부분이 있다.
 // 비밀키, 상품, 저장값은 화면에 있는 편집 내용이 아니라서 파일에 들어가지 않는다.
-import { MAX_PARTS, cleanPart, isVector } from "./clipboard.js";
+import { MAX_PARTS, cleanPart, isColor, isVector } from "./clipboard.js";
 import { checkModuleName } from "./script-files.js";
 
 const $ = (id) => document.getElementById(id);
@@ -42,23 +42,30 @@ export function readGame(json) {
   if (!parts.every((p) => isVector(p?.position) && isVector(p.size)))
     return { error: "자리나 크기가 잘못된 블록이 있습니다." };
 
+  // 공백이나 줄바꿈이 든 글은 불러올지 묻는 창의 안내처럼 보이게 꾸밀 수 있다
+  const allowedHosts = file.allowedHosts ?? [];
+  if (
+    !Array.isArray(allowedHosts) ||
+    !allowedHosts.every(
+      (host) => typeof host === "string" && /^\S+$/.test(host),
+    )
+  )
+    return { error: "허용 도메인이 잘못된 파일입니다." };
+
   const modules = readModules(place.modules);
   if (modules.error) return modules;
 
   const text = (value, max) =>
     typeof value === "string" ? value.slice(0, max) : "";
-  const hosts = Array.isArray(file.allowedHosts) ? file.allowedHosts : [];
   const dimension = place.dimension === "2d" ? "2d" : "3d";
   return {
     content: {
       title: text(file.title, 40),
       description: text(file.description, 500),
-      allowedHosts: hosts.filter((host) => typeof host === "string"),
+      allowedHosts,
       place: {
         dimension,
-        skyColor: /^#[0-9a-f]{6}$/i.test(place.skyColor)
-          ? place.skyColor
-          : undefined,
+        skyColor: isColor(place.skyColor) ? place.skyColor : undefined,
         parts: readParts(parts, dimension),
         script: place.script,
         modules: modules.list,
@@ -100,6 +107,25 @@ function readParts(parts, dimension) {
     ids.add(clean.id);
     return clean;
   });
+}
+
+const MAX_SHOWN_HOSTS = 10;
+
+/**
+ * 불러올지 물을 때 덧붙일 말. 허용 도메인은 파일을 만든 사람이 정하는데, 이 게임의 비밀키는 불러온 뒤에도 남아 있다.
+ * 그래서 남이 준 스크립트가 비밀키를 자기 주소로 보낼 수 있다. 요청을 보낼 곳이 없는 파일이면 빈 글
+ */
+export function hostWarning(allowedHosts) {
+  if (!allowedHosts.length) return "";
+  const rest = allowedHosts.length - MAX_SHOWN_HOSTS;
+  return (
+    "\n주의: 이 파일의 스크립트는 이 게임에 등록된 비밀키를 아래 주소로 보낼 수 있습니다. 모르는 주소가 있으면 불러오지 마세요.\n" +
+    allowedHosts
+      .slice(0, MAX_SHOWN_HOSTS)
+      .map((host) => `- ${host.slice(0, 100)}\n`)
+      .join("") +
+    (rest > 0 ? `- 그 밖에 ${rest}개\n` : "")
+  );
 }
 
 /** 게임 이름으로 만든 파일 이름. 윈도우에서 쓸 수 없는 글자는 _ 로 바꾼다 */

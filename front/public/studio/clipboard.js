@@ -17,6 +17,9 @@ const round = (v) => Math.round(v * 100) / 100;
 export const isVector = (v) =>
   Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 
+export const isColor = (v) =>
+  typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+
 /** 아는 값만 골라 서버(Part.normalize)와 같은 범위로 맞춘다. id 는 붙여 넣을 때 새로 매기고, 바로 자리를 잡을 수 있게 잠금은 푼다 */
 export function cleanPart(part) {
   const { name, kind, shape, position, size, color } = part;
@@ -28,10 +31,7 @@ export function cleanPart(part) {
     shape: ["Ball", "Cylinder"].includes(shape) ? shape : "Block",
     position: position.map(clampPosition),
     size: size.map(clampSize),
-    color:
-      typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
-        ? color
-        : "#a3a3a3",
+    color: isColor(color) ? color : "#a3a3a3",
     transparency: Number.isFinite(transparency) ? clamp(transparency, 0, 1) : 0,
     layer: Number.isFinite(layer) ? clampLayer(layer) : 0,
     canCollide: canCollide !== false,
