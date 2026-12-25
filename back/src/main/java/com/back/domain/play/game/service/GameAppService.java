@@ -333,7 +333,7 @@ public class GameAppService {
         List<ScriptModule> modules = place.modules == null ? List.of() : place.modules;
         if (modules.size() > Place.MAX_MODULES)
             throw new ServiceException("400-1", "모듈은 %d개까지 만들 수 있습니다.".formatted(Place.MAX_MODULES));
-        checkModuleNames(modules);
+        checkModules(modules);
 
         long chars = place.script == null ? 0 : place.script.length();
         for (ScriptModule module : modules) chars += module.code().length();
@@ -341,7 +341,7 @@ public class GameAppService {
             throw new ServiceException("400-1", "스크립트는 모듈까지 합쳐 %d자까지 쓸 수 있습니다.".formatted(Place.MAX_SCRIPT_CHARS));
     }
 
-    private static void checkModuleNames(List<ScriptModule> modules) {
+    private static void checkModules(List<ScriptModule> modules) {
         Set<String> names = new HashSet<>();
         for (ScriptModule module : modules) {
             if (module == null || !module.hasValidName())
@@ -349,6 +349,9 @@ public class GameAppService {
             // 대소문자만 다른 이름은 잘못 부르기 쉬워서 같은 이름으로 본다
             if (!names.add(module.name().toLowerCase(Locale.ROOT)))
                 throw new ServiceException("400-1", "같은 이름의 모듈이 있습니다: " + module.name());
+            // 필드 이름을 틀린 요청을 빈 모듈로 저장하면, 게임을 열어 봐야 코드가 사라진 것을 안다
+            if (module.code() == null)
+                throw new ServiceException("400-1", "모듈의 코드(code)가 없습니다: " + module.name());
         }
     }
 
