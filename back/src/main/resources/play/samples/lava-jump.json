@@ -3,6 +3,7 @@
   "description": "용암 위의 발판을 뛰어넘어 GOAL까지! 용암에 닿으면 체크포인트로 돌아가요. 걸린 시간을 재고 최고 기록을 남기는 3D 게임 예시입니다.",
   "place": {
     "dimension": "3d",
+    "modules": [],
     "parts": [
       { "id": "start", "name": "Start", "position": [0, -0.5, 4], "size": [20, 1, 16], "color": "#5b8c3a" },
       { "id": "spawn", "name": "SpawnLocation", "kind": "Spawn", "position": [0, 0.25, 7], "size": [6, 0.5, 4], "color": "#dfe6e9" },

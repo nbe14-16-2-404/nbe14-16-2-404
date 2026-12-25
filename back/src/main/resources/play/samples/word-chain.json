@@ -5,6 +5,7 @@
   "scriptFile": "word-chain.server.js",
   "place": {
     "dimension": "3d",
+    "modules": [],
     "parts": [
       {
         "id": "lobby",
