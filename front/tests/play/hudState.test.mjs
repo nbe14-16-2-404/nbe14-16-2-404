@@ -57,10 +57,20 @@ test("스크립트가 멈추면 질문을 닫고 계속 알리며, 다시 들어
 
   const stopped = hudReducer(asked, { t: "scriptStopped" });
   assert.equal(stopped.isScriptStopped, true);
+  assert.equal(stopped.isStoppedOnJoin, false);
   assert.equal(stopped.question, null);
 
   const late = hudReducer(initialHud, { ...init, scriptStopped: true });
   assert.equal(late.isScriptStopped, true);
+  assert.equal(late.isStoppedOnJoin, true);
   // 옛 백엔드는 scriptStopped를 보내지 않는다
   assert.equal(hudReducer(late, init).isScriptStopped, false);
+});
+
+test("없는 게임이라 실패한 것은 다시 연결하면 지운다", () => {
+  const gone = hudReducer(initialHud, { t: "fail", reason: "", isGone: true });
+  assert.equal(gone.isGone, true);
+  assert.equal(hudReducer(gone, { t: "start" }).isGone, false);
+  // 다른 이유로 실패하면 다시 연결할 수 있다
+  assert.equal(hudReducer(gone, { t: "fail", reason: "" }).isGone, false);
 });

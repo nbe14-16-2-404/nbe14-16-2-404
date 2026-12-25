@@ -22,6 +22,8 @@ export type HudState = {
   isGone: boolean;
   /** 이 방의 스크립트가 멈춰 게임이 더 진행되지 않는지 */
   isScriptStopped: boolean;
+  /** 들어올 때 이미 멈춰 있었는지. 나갔다가 다시 들어와도 멈춘 방일 수 있다 */
+  isStoppedOnJoin: boolean;
   title: string;
   /** 운영자가 만든 공식 게임인지 */
   official: boolean;
@@ -62,6 +64,7 @@ export const initialHud: HudState = {
   needsLogin: false,
   isGone: false,
   isScriptStopped: false,
+  isStoppedOnJoin: false,
   title: "",
   official: false,
   dimension: "3d",
@@ -138,6 +141,7 @@ export function hudReducer(state: HudState, action: HudAction): HudState {
         myId: action.you,
         keyLabels: action.keyLabels ?? [],
         isScriptStopped: action.scriptStopped ?? false,
+        isStoppedOnJoin: action.scriptStopped ?? false,
       };
     case "tick":
       return action.keyLabels

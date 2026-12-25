@@ -100,7 +100,7 @@ export default function PlayPage() {
 
       // 주소의 게임 번호가 잘못됨(예: /play/abc)
       if (!Number.isInteger(gameId))
-        return dispatch({ t: "fail", reason: "게임을 찾을 수 없어요." });
+        return dispatch({ t: "fail", reason: GONE_MSG, isGone: true });
 
       // 초안은 공개 상세에 없으므로 건너뛴다. 주인인지는 입장권을 줄 때 서버가 확인한다.
       if (!draft) {
@@ -233,8 +233,8 @@ export default function PlayPage() {
                 role="alert"
                 className="max-w-1/3 rounded-lg bg-red-800 px-4 py-2 text-center text-white"
               >
-                {/* 코드나 친구를 따라 들어온 방은 다시 들어가도 같은 방이다 */}
-                {roomCode || roomId
+                {/* 코드나 친구를 따라 들어온 방은 다시 들어가도 같은 방이다. 들어올 때 이미 멈춰 있었으면 새 방도 멈췄을 수 있다 */}
+                {roomCode || roomId || hud.isStoppedOnJoin
                   ? "게임이 오류로 멈췄어요. 이 방에서는 더 진행되지 않아요."
                   : "게임이 오류로 멈췄어요. 나갔다가 다시 들어오면 새로 시작해요."}
               </p>

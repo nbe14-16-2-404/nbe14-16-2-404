@@ -59,6 +59,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -2833,7 +2834,8 @@ class PlaySocketTest {
         a.chat("멈춰");
         a.next("scriptStopped");
         b.next("scriptStopped");
-        assertThat(a.messages).noneMatch(m -> m.path("t").asString().equals("log")); // 이유는 공개 방에 보내지 않는다
+        // 이유는 공개 방에 보내지 않는다. next 가 앞의 메시지를 꺼내므로 받은 것 전체에서 찾는다
+        assertThat(a.received.toArray(String[]::new)).isNotEmpty().noneMatch(m -> mapper.readTree(m).path("t").asString().equals("log"));
 
         Client late = join(id, false, guest, "서연");
         JsonNode init = late.next("init");
@@ -2851,6 +2853,37 @@ class PlaySocketTest {
         c.next("scriptStopped");
         Client d = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
         assertThat(d.next("init").path("scriptStopped").asBoolean()).isTrue();
+
+        // 만든 사람이 다시 만들면 사람이 남아 있어도 새 방을 준다. 멈춘 방의 사람은 내보내지 않는다
+        RoomManager.PrivateRoom newRoom = roomManager.createPrivateRoom(id, owner.getId());
+        assertThat(newRoom.roomId()).isNotEqualTo(room.roomId());
+        assertThat(d.closeStatus).isNotDone();
+        assertThat(roomManager.createPrivateRoom(id, owner.getId())).isEqualTo(newRoom);
+    }
+
+    @Test
+    @DisplayName("시작하자마자 멈추는 게임은 정해진 수까지만 새 방을 열고 그 뒤로는 멈춘 방에 넣는다. 비공개 방은 다시 만들면 앞의 빈 방을 닫는다")
+    void scriptStoppedOnStart() throws Exception {
+        long id = publishScript("while (true) {}");
+        for (int i = 0; i < RoomManager.MAX_STOPPED_ROOMS + 2; i++)
+            assertThat(join(id, "p" + i).next("init").path("scriptStopped").asBoolean()).isTrue();
+        assertThat(roomManager.seatsByRoom(id)).hasSize(RoomManager.MAX_STOPPED_ROOMS);
+        assertThat(roomManager.playerCount(id)).isEqualTo(RoomManager.MAX_STOPPED_ROOMS + 2);
+
+        privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
+        int before = roomManager.roomCount(id);
+        Set<String> codes = new HashSet<>();
+        for (int i = 0; i < 3; i++) {
+            RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
+            codes.add(room.code());
+            assertThat(roomManager.roomCount(id)).isEqualTo(before + 1); // 앞의 빈 방은 기다리지 않고 닫는다
+            // 스크립트가 멈춘 뒤에 다시 만든다
+            Client client = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
+            client.next("init");
+            client.session.close();
+            waitUntil(() -> roomManager.playerCount(id) == RoomManager.MAX_STOPPED_ROOMS + 2);
+        }
+        assertThat(codes).hasSize(3);
     }
 
     @Test
