@@ -79,6 +79,30 @@ class PlayVocabularyFailureTest {
         return new DictionaryEntry("code-" + name, name, "뜻", "명사", null, null);
     }
 
+    /**
+     * 명사 확인 두 개가 사전 자리를 모두 잡고 있게 한다. dictionary 를 열면 끝난다
+     * <p>
+     * 가짜 응답을 모두 정한 뒤에 부른다. 다른 스레드가 wordService 를 부르는 동안 when(...)을 쓰면
+     * 응답이 그 호출에 등록돼, 기다려야 할 확인이 바로 끝나고 자리가 빈다.
+     */
+    List<CompletableFuture<PlayVocabularyService.NounCheck>> occupyDictionary(long gameId) {
+        List<String> words = List.of("가람", "나래");
+        for (String word : words) {
+            when(wordService.findNoun(word)).thenAnswer(call -> {
+                dictionary.await();
+                return Optional.empty();
+            });
+        }
+        List<CompletableFuture<PlayVocabularyService.NounCheck>> checks = new ArrayList<>();
+        for (String word : words) {
+            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+            service.checkNoun(gameId, word, result::complete);
+            checks.add(result);
+        }
+        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        return checks;
+    }
+
     PlayVocabularyService.NounCheck checkNoun(long gameId, String word) throws Exception {
         CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
         service.checkNoun(gameId, word, result::complete);
@@ -247,19 +271,7 @@ class PlayVocabularyFailureTest {
     @DisplayName("한 게임이 사전 자리를 다 잡고 있어도 다른 게임은 정해진 시간만 기다리고 이유를 받는다. 기다리다 실패하면 하루 한도를 쓰지 않는다")
     void dictionaryWait() throws Exception {
         service.dictionaryWaitMs = 200;
-        for (String word : List.of("가람", "나래")) {
-            when(wordService.findNoun(word)).thenAnswer(call -> {
-                dictionary.await();
-                return Optional.empty();
-            });
-        }
-        List<CompletableFuture<PlayVocabularyService.NounCheck>> slow = new ArrayList<>();
-        for (String word : List.of("가람", "나래")) {
-            CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
-            service.checkNoun(1, word, result::complete);
-            slow.add(result);
-        }
-        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        var slow = occupyDictionary(1);
 
         long start = System.nanoTime();
         assertThat(checkNoun(2, "다솜").error()).contains("밀려");
@@ -290,14 +302,7 @@ class PlayVocabularyFailureTest {
     @DisplayName("단어 고르기도 사전 자리를 함께 쓰고, 자리가 나지 않으면 정해진 시간 뒤 이유를 받는다")
     void randomNounWait() throws Exception {
         service.dictionaryWaitMs = 200;
-        for (String word : List.of("가람", "나래")) {
-            when(wordService.findNoun(word)).thenAnswer(call -> {
-                dictionary.await();
-                return Optional.empty();
-            });
-            service.checkNoun(1, word, result -> { });
-        }
-        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        occupyDictionary(1);
 
         assertThat(randomNoun(2, '가').error()).contains("밀려");
         verify(wordService, never()).findNounsStartingWith('가');
@@ -337,14 +342,7 @@ class PlayVocabularyFailureTest {
 
         // 사전 자리를 얻지 못할 때: 다른 확인 두 개가 자리를 잡고 있다 (하루 한도 3번 중 2번을 쓴다)
         service.dictionaryWaitMs = 200;
-        for (String word : List.of("가람", "나래")) {
-            when(wordService.findNoun(word)).thenAnswer(call -> {
-                dictionary.await();
-                return Optional.empty();
-            });
-            service.checkNoun(2, word, result -> { });
-        }
-        verify(wordService, timeout(1000).times(2)).findNoun(anyString());
+        occupyDictionary(2);
         assertThat(randomNoun(1, '가').word()).isIn(saved);
         dictionary.countDown();
 
