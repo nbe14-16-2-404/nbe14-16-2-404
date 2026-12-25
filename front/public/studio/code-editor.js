@@ -126,11 +126,22 @@ export async function mountCodeEditor(target) {
       loadApiTypes(),
     ]);
     monaco = loaded;
+    addEventListener("unhandledrejection", ignoreCanceled);
     setupLanguage(apiTypes);
     create();
   } catch (e) {
     console.warn("코드 편집기를 불러오지 못해 기본 입력칸을 씁니다.", e);
   }
+}
+
+/**
+ * 커서가 있는 단어를 강조하려고 기다리던 중에 파일을 바꾸면 Monaco 가 그 작업을 취소하는데, 취소를 받아 주는 곳이 없어 콘솔에
+ * 오류로 남는다. 취소는 잘못된 것이 아니므로 그것만 막고, 다른 오류는 그대로 둔다.
+ */
+export function ignoreCanceled(event) {
+  // Monaco 의 CancellationError 는 이름과 내용이 모두 "Canceled" 다
+  const { name, message } = event.reason ?? {};
+  if (name === "Canceled" && message === "Canceled") event.preventDefault();
 }
 
 /** 기본 입력칸(Monaco 를 못 불러왔을 때): Tab 은 들여쓰기 */
