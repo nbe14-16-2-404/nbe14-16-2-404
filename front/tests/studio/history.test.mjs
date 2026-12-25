@@ -28,7 +28,9 @@ beforeEach(() => {
 
 test("바뀐 것이 없으면 기록하지 않는다. 기본값이 채워지기만 한 것도 같게 본다", () => {
   history.record("3d", [part("a")]);
-  history.record("3d", [{ ...part("a"), text: "", canCollide: true }]);
+  history.record("3d", [
+    { ...part("a"), text: "", canCollide: true, locked: false },
+  ]);
   assert.equal(history.canUndo, false);
   assert.equal(history.undo(), null);
 });
@@ -38,6 +40,20 @@ test("되돌리고 다시 실행한다", () => {
   assert.equal(history.undo().changed[0].position[0], 0);
   assert.equal(history.redo().changed[0].position[0], 1);
   assert.equal(history.canRedo, false);
+});
+
+test("잠근 것도 되돌린다", () => {
+  history.record("3d", [{ ...part("a"), locked: true }]);
+  assert.equal(history.undo().changed[0].locked, false);
+  assert.equal(history.redo().changed[0].locked, true);
+});
+
+test("그리는 순서도 되돌린다. 값이 없던 블록에 0이 채워진 것은 편집이 아니다", () => {
+  history.record("3d", [{ ...part("a"), layer: 0 }]);
+  assert.equal(history.canUndo, false);
+  history.record("3d", [{ ...part("a"), layer: 2 }]);
+  assert.equal(history.undo().changed[0].layer, 0);
+  assert.equal(history.redo().changed[0].layer, 2);
 });
 
 test("되돌린 뒤 새로 편집하면 다시 실행할 것이 사라진다", () => {
@@ -64,6 +80,17 @@ test("삭제를 되돌리면 그 블록만 다시 그리고, 순서는 원래대
 test("2D/3D 전환도 되돌린다", () => {
   history.record("2d", [part("a")]);
   assert.equal(history.undo().dimension, "3d");
+});
+
+test("배경색도 되돌리고, 색만 바뀌면 블록은 다시 그리지 않는다", () => {
+  history = new MapHistory("3d", [part("a")], "#bfe3ff");
+  history.record("3d", [part("a")], null, "#bfe3ff");
+  assert.equal(history.canUndo, false);
+  history.record("3d", [part("a")], null, "#101030");
+  const undone = history.undo();
+  assert.equal(undone.skyColor, "#bfe3ff");
+  assert.deepEqual(undone.changed, []);
+  assert.equal(history.redo().skyColor, "#101030");
 });
 
 test("같은 칸을 1초 안에 이어서 바꾸면 한 단계로 묶고, 앞의 기록은 남는다", () => {

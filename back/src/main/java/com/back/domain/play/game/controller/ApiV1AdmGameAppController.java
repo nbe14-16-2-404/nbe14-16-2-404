@@ -30,7 +30,7 @@ public class ApiV1AdmGameAppController {
 
     @GetMapping
     @Transactional(readOnly = true)
-    @Operation(summary = "게임 목록", description = "hidden=false면 공개 중인 게임, true면 비공개 처리한 게임. 발행 전 게임은 나오지 않는다.")
+    @Operation(summary = "게임 목록", description = "hidden=false면 공개 중인 게임, true면 비공개 처리한 게임. 발행 전 게임과 제작자가 공개를 내린 게임은 나오지 않는다. 비공개 게임의 publishedAt이 null이면 제작자가 먼저 공개를 내린 것이라, 비공개를 풀어도 공개되지 않는다.")
     public RsData<PageDto<GameAppDto>> getItems(
             @RequestParam(defaultValue = "false") boolean hidden,
             @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
@@ -43,16 +43,27 @@ public class ApiV1AdmGameAppController {
         return new RsData<>("200-1", "게임 목록입니다.", new PageDto<>(games.map(GameAppDto::new)));
     }
 
+    @GetMapping("/unpublished")
+    @Transactional(readOnly = true)
+    @Operation(summary = "제작자가 공개를 내린 게임 목록", description = "제작자가 언제든 다시 공개할 수 있다. 막으려면 비공개로 바꾼다.")
+    public RsData<PageDto<GameAppDto>> getUnpublishedItems(
+            @RequestParam(defaultValue = "1") @Min(1) @Max(1000) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int pageSize
+    ) {
+        return new RsData<>("200-1", "제작자가 공개를 내린 게임 목록입니다.",
+                new PageDto<>(gameAppService.findUnpublishedPage(page, pageSize).map(GameAppDto::new)));
+    }
+
     @PostMapping("/{id}/hide")
     @Transactional
-    @Operation(summary = "게임 비공개 처리", description = "목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다.")
+    @Operation(summary = "게임 비공개 처리", description = "목록·상세에서 빠지고 다시 발행할 수 없다. 열려 있는 방도 닫힌다. 처리되지 않은 신고는 처리됨으로 바뀐다.")
     public RsData<GameAppDto> hide(@PathVariable long id) {
         return new RsData<>("200-1", "게임을 비공개로 바꿨습니다.", new GameAppDto(gameAppService.hide(id)));
     }
 
     @PostMapping("/{id}/unhide")
     @Transactional
-    @Operation(summary = "게임 비공개 해제", description = "마지막으로 발행한 버전이 다시 공개된다. 발행한 적이 없으면 발행 전으로 돌아간다.")
+    @Operation(summary = "게임 비공개 해제", description = "마지막으로 발행한 버전이 다시 공개된다. 제작자가 공개를 내려 둔 게임이면 공개되지 않고 내린 상태로 돌아간다.")
     public RsData<GameAppDto> unhide(@PathVariable long id) {
         return new RsData<>("200-1", "게임의 비공개를 풀었습니다.", new GameAppDto(gameAppService.unhide(id)));
     }

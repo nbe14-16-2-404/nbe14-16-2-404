@@ -1,68 +1,198 @@
-# 어의없네
+<!-- 보는 사람의 GitHub 테마가 어두우면 source, 아니면 img가 보인다 -->
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="mascot/brand/logo/logo-meaning-dark.png">
+    <img src="mascot/brand/logo/logo-meaning.png" alt="어의없네 - 어의(語義): 말의 뜻" width="520">
+  </picture>
+</h1>
 
-> **"어의없게 지지 마세요"**
-> 봇과 끝말잇기하면 단어장이 저절로 쌓이는 어휘 게임
+<p align="center">
+  <b>"어의없게 지지 마세요"</b><br>
+  끝말잇기로 시작해, 직접 만든 게임을 함께 즐기는 게임 플랫폼
+</p>
 
-프로그래머스 백엔드 데브코스 2차 팀 프로젝트 · 팀 **404** · 2026.12.17 ~ 2027.01.11
+<p align="center">
+  <a href="https://nbe14-16-2-404.vercel.app"><img src="https://img.shields.io/badge/%EC%A7%80%EA%B8%88%20%ED%94%8C%EB%A0%88%EC%9D%B4%ED%95%98%EA%B8%B0-C02026?style=for-the-badge&logo=vercel&logoColor=white" alt="지금 플레이하기"></a><br>
+  <sub>쉬고 있던 서버가 깨어나느라 첫 접속은 1~2분 걸릴 수 있어요</sub>
+</p>
 
-| 구분 | 배포 주소 |
-|---|---|
-| FE (Vercel) | https://nbe14-16-2-404.vercel.app |
-| BE (Render) | https://eouieopne-back.onrender.com |
+<p align="center">
+  <img src="https://img.shields.io/badge/Java%2025-437291?style=flat-square&logo=openjdk&logoColor=white" alt="Java 25">
+  <img src="https://img.shields.io/badge/Spring%20Boot%204.2-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 4.2">
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Next.js%2016-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16">
+  <img src="https://img.shields.io/badge/React%2019-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19">
+  <img src="https://img.shields.io/badge/Three.js-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js">
+</p>
+
+<p align="center">
+  <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-back.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-back.yml/badge.svg" alt="백엔드 CI"></a>
+  <a href="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-front.yml"><img src="https://github.com/nbe14-16-2-404/nbe14-16-2-404/actions/workflows/ci-front.yml/badge.svg" alt="프론트엔드 CI"></a>
+</p>
+
+<p align="center">
+  프로그래머스 백엔드 데브코스 14기 16회차 2차 팀 프로젝트 · 팀 <b>404</b> · 2026.12.17 ~ 2027.01.11
+</p>
 
 ## 소개
 
 "어이없네"를 "어의없네"로 쓰는 것처럼, 우리는 생각보다 단어 뜻을 정확히 모르고 지나칩니다.
-그런데 **어의(語義)** 는 "단어의 뜻"이라는 진짜 단어입니다.
+그런데 **어의(語義)** 는 "말의 뜻"이라는 진짜 단어입니다.
 
-**어의없네**는 표준국어대사전으로 단어를 검증하는 **봇과 1:1 끝말잇기**를 하는 서비스입니다.
-상대를 기다릴 필요 없이 짧은 틈에도 바로 한 판 할 수 있고,
-게임에서 만난 단어는 뜻과 함께 단어장에 자동으로 쌓여 놀다 보면 어휘력이 늘어 있습니다.
+**어의없네**는 표준국어대사전으로 단어를 검증하는 **봇과의 1:1 끝말잇기**에서 출발했습니다.
+지금은 회원이 브라우저에서 **게임을 직접 만들어 발행하고**, 다른 회원과 **실시간으로 함께 플레이하는** 플랫폼입니다.
 
-### 차별점
-- **대결 = 학습**: 대전에서 만난 단어가 단어장에 자동으로 저장됩니다.
-- **대기 없는 대전**: 상대를 기다리지 않고 봇과 바로 시작합니다.
-- **표준 사전 기반 검증**: 국립국어원 사전으로 검증해서 "이게 단어야?" 논쟁이 없습니다.
+### 할 수 있는 것
+- **플레이**: 봇과 끝말잇기를 하거나, 다른 회원이 만든 게임에 들어가 함께 놉니다.
+- **제작**: 설치 없이 웹 에디터에서 맵을 꾸미고 JavaScript로 규칙을 짜서 발행합니다.
+- **학습**: 게임에서 만난 단어를 뜻과 함께 단어장에 저장합니다. 직접 만든 게임에서도 단어장, 두음법칙, 초성 기능을 쓸 수 있습니다.
 
-## 주요 기능 (MVP)
+## 주요 기능
+
+### 게임 플랫폼
 
 | 기능 | 설명 | 게스트 | 회원 |
 |---|---|:---:|:---:|
-| 단어 대전 | 봇과 끝말잇기 시작·기권, 단어 제출 → 규칙·사전 검증 → 봇 응답, 승패 판정 | ✅ | ✅ |
-| 단어장 | 대전 단어 자동 저장, 조회·추가·삭제, 암기 상태 변경 | ❌ | ✅ |
+| 게임 둘러보기 | 공개 게임 목록·상세, 이름 검색, 지금 플레이 중인 인원 | ✅ | ✅ |
+| 게임 플레이 | 웹소켓 방에서 실시간 멀티플레이, 빈자리가 있는 방에 자동 배정, 방 코드로 들어가는 비공개 방 | ❌ | ✅ |
+| 게임 제작 | 2D/3D 맵 편집, 서버 스크립트, 템플릿, 테스트 플레이, 발행과 버전 관리, 공개 내리기 | ❌ | ✅ |
+| 친구 / DM | 친구 요청·수락, 온라인 표시, 친구와 실시간 1:1 DM, 친구가 있는 방으로 같이 하기 | ❌ | ✅ |
+| 상점 / 지갑 | 어의코인으로 상품 구매, 인벤토리, 거래 내역. 제작자는 자기 게임에 상품 등록 | ❌ | ✅ |
+
+> 어의코인은 운영자가 지급합니다. 실제 돈으로 충전하거나 정산하는 기능은 없습니다.
+
+### 끝말잇기와 단어장
+
+| 기능 | 설명 | 게스트 | 회원 |
+|---|---|:---:|:---:|
+| 봇 대전 | 난이도 선택, 단어 제출 → 규칙·사전 검증 → 봇 응답, 승패 판정 | ✅ | ✅ |
+| 단어장 | 대전에서 만난 단어를 골라 저장, 검색해서 직접 추가, 암기 상태 변경 | ❌ | ✅ |
 | 전적 / 랭킹 | 내 전적·승률 조회, 전체 회원 랭킹 | ❌ | ✅ |
 
-> 로그인 없이 **게스트**로 바로 플레이할 수 있습니다. 단, 게스트 게임은 전적·단어장에 저장되지 않고 랭킹에 반영되지 않습니다.
+> 게스트 대전은 전적과 랭킹에 반영되지 않습니다.
 > 로그인: 아이디/비밀번호, 소셜 로그인 (카카오·구글·네이버)
 
-### 끝말잇기 규칙
-- 앞 단어의 끝 글자로 시작해야 합니다.
+**끝말잇기 규칙**
+- 앞 단어의 끝 글자로 시작해야 합니다. 두음법칙도 인정합니다. (예: 력 → 역)
 - 두 글자 이상의 **명사**만 인정합니다. (표준국어대사전 기준)
 - 이미 나온 단어는 다시 쓸 수 없습니다.
-- 단어를 잇지 못하거나 기권하면 패배합니다.
+- 20초 안에 단어를 잇지 못하거나 기권하면 패배합니다.
 
-### 이번 범위에서 제외한 기능
-실시간 사람 대전 · 단어 퀴즈 · 다국어 지원 · 모바일 앱 (반응형 웹으로 대체)
+## 게임이 만들어지는 과정
+
+```mermaid
+flowchart LR
+    A["템플릿·빈 맵"] --> B["맵 편집·<br/>스크립트 작성"]
+    B --> C["테스트 플레이"]
+    C --> D["발행"]
+    D --> E["다른 회원이<br/>플레이"]
+    E -. "오류 확인 후 수정" .-> B
+```
+
+- **초안과 발행본을 나눕니다.** 만드는 중인 내용은 발행하기 전까지 플레이어에게 보이지 않습니다.
+- **스크립트는 서버의 샌드박스(GraalJS)에서 실행합니다.** 실행량과 메모리를 제한합니다.
+- **게임 데이터를 저장할 수 있습니다.** 스크립트의 `datastore`로 최고 기록 같은 값을 남깁니다.
+
+설계 이유와 코드 읽는 순서는 [게임 제작 백엔드 설명](back/docs/play.md)에 있습니다.
 
 ## 기술 스택
 
-| 구분 | 기술 |
+| 구분 | 기술 | 쓰임 |
+|---|---|---|
+| **Backend** | ![Java 25](https://img.shields.io/badge/Java%2025-437291?style=flat-square&logo=openjdk&logoColor=white) ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot%204.2-6DB33F?style=flat-square&logo=springboot&logoColor=white) ![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F?style=flat-square&logo=springsecurity&logoColor=white) ![Spring Data JPA](https://img.shields.io/badge/Spring%20Data%20JPA-6DB33F?style=flat-square&logo=spring&logoColor=white) | 로그인은 JWT(jjwt), OAuth2 (카카오·구글·네이버) |
+| **실시간** | ![WebSocket](https://img.shields.io/badge/WebSocket-010101?style=flat-square) ![STOMP](https://img.shields.io/badge/STOMP-555555?style=flat-square) | WebSocket은 게임 방, STOMP는 친구 온라인 표시·DM |
+| **스크립트 실행** | ![GraalJS](https://img.shields.io/badge/GraalJS-F29111?style=flat-square) | 회원이 만든 스크립트를 GraalVM Polyglot 샌드박스에서 실행 |
+| **Database** | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white) ![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?style=flat-square&logo=supabase&logoColor=white) ![H2](https://img.shields.io/badge/H2-09476B?style=flat-square) | 운영은 PostgreSQL(Supabase), 개발·테스트는 H2 |
+| **Frontend** | ![Next.js 16](https://img.shields.io/badge/Next.js%2016-000000?style=flat-square&logo=nextdotjs&logoColor=white) ![React 19](https://img.shields.io/badge/React%2019-20232A?style=flat-square&logo=react&logoColor=61DAFB) ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white) ![Tailwind CSS 4](https://img.shields.io/badge/Tailwind%20CSS%204-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white) | API 호출은 openapi-fetch |
+| **게임 화면·에디터** | ![Three.js](https://img.shields.io/badge/Three.js-000000?style=flat-square&logo=threedotjs&logoColor=white) ![Monaco Editor](https://img.shields.io/badge/Monaco%20Editor-0065A9?style=flat-square) | 2D/3D 게임 화면, 스크립트 편집기 |
+| **API 문서** | ![Swagger UI](https://img.shields.io/badge/Swagger%20UI-85EA2D?style=flat-square&logo=swagger&logoColor=black) | springdoc-openapi |
+| **Deploy** | ![Render](https://img.shields.io/badge/Render-000000?style=flat-square&logo=render&logoColor=white) ![Vercel](https://img.shields.io/badge/Vercel-000000?style=flat-square&logo=vercel&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white) | Render(BE), Vercel(FE), GitHub Actions(CI/CD) |
+| **외부 API** | ![표준국어대사전](https://img.shields.io/badge/표준국어대사전-C02026?style=flat-square) | 국립국어원 Open API |
+
+## 시스템 구성도
+
+```mermaid
+flowchart TB
+    User["브라우저"]
+
+    subgraph Vercel
+        FE["Next.js<br/>화면·게임 에디터"]
+    end
+
+    subgraph Render["Render (Singapore)"]
+        API["Spring Boot<br/>REST API·로그인"]
+        RT["실시간 서버<br/>게임 방·온라인 표시·DM"]
+        JS["GraalJS 샌드박스<br/>회원 스크립트 실행"]
+    end
+
+    DB[("PostgreSQL<br/>Supabase")]
+    Dict["표준국어대사전<br/>Open API"]
+    Social["소셜 로그인<br/>카카오·구글·네이버"]
+    Ext["제작자가 허용한<br/>외부 API"]
+
+    User -- "HTTPS" --> FE
+    FE -- "API 요청 전달 (rewrites)" --> API
+    User -- "WebSocket·STOMP (일회용 입장권)" --> RT
+    RT <--> JS
+    API --> DB
+    RT --> DB
+    API --> Dict
+    API --> Social
+    JS --> Ext
+```
+
+- **API 요청은 프론트를 거칩니다.** 로그인 쿠키가 `SameSite=Strict`라서, 브라우저에 같은 사이트로 보이도록 Next.js가 백엔드로 넘깁니다.
+- **웹소켓은 백엔드에 바로 연결합니다.** 이때는 쿠키 대신 API로 미리 받은 일회용 입장권으로 회원을 확인합니다.
+- REST API, 실시간 서버, 샌드박스는 **하나의 Spring Boot 앱** 안에서 함께 실행됩니다.
+
+### 배포 주소
+
+| 구분 | 배포 주소 |
 |---|---|
-| Backend | Java 25, Spring Boot 4.2, Spring Security, JWT(jjwt), OAuth2 (카카오·구글·네이버), Spring Data JPA |
-| Database | H2 (개발·테스트), PostgreSQL – Supabase (운영) |
-| API 문서 | springdoc-openapi (Swagger UI) |
-| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, openapi-fetch |
-| 외부 API | 국립국어원 표준국어대사전 Open API |
-| Deploy | Render (BE), Vercel (FE), GitHub Actions (CI/CD) |
+| 🎮 서비스 (Vercel) | https://nbe14-16-2-404.vercel.app |
+| ⚙️ API 서버 (Render) | https://eouieopne-back.onrender.com |
 
 ## 프로젝트 구조
 
 ```
 .
-├── back/    # Spring Boot API 서버 (localhost:8080)
-├── front/   # Next.js 웹 클라이언트 (localhost:3000)
-└── mcp/     # Claude로 게임을 만드는 로컬 MCP 서버 (mcp/README.md)
+├── .github/workflows/         # CI(백·프론트)와 백엔드 배포
+├── back/                      # Spring Boot API 서버 (localhost:8080)
+│   ├── docs/play.md           # 게임 제작 백엔드 설명
+│   ├── src/test/              # 백엔드 테스트
+│   └── src/main/
+│       ├── java/com/back/
+│       │   ├── domain/        # 기능별 코드
+│       │   │   ├── game/      # 봇과 끝말잇기 대전
+│       │   │   ├── word/      # 사전 검증, 단어 검색
+│       │   │   ├── vocabulary/  # 단어장
+│       │   │   ├── play/      # 게임 플랫폼
+│       │   │   │   ├── game/        # 게임 만들기·저장·발행, 템플릿
+│       │   │   │   ├── room/        # 실시간 방 서버 (웹소켓)
+│       │   │   │   ├── script/      # 회원 스크립트 샌드박스
+│       │   │   │   ├── datastore/   # 게임별 저장값
+│       │   │   │   ├── http/, secret/            # 외부 호출 관문, 비밀키 암호화
+│       │   │   │   ├── playcount/, scripterror/  # 플레이 횟수, 스크립트 오류 모음
+│       │   │   │   └── vocabulary/  # 게임에서 단어장에 저장
+│       │   │   ├── shop/, wallet/          # 상품·구매, 어의코인
+│       │   │   ├── friend/, dm/, presence/ # 친구, DM, 온라인 표시
+│       │   │   └── member/, home/          # 회원·전적·랭킹, 서버 첫 화면
+│       │   ├── global/        # 보안, 예외 처리, 공통 응답
+│       │   └── standard/      # 공용 유틸
+│       └── resources/play/    # 게임 템플릿, 스크립트 런타임
+├── front/                     # Next.js 웹 클라이언트 (localhost:3000)
+│   ├── public/studio/         # 게임 에디터
+│   ├── src/
+│   │   ├── app/               # 화면 (주소별 페이지)
+│   │   ├── domain/            # 기능별 컴포넌트와 API 호출
+│   │   └── global/            # 로그인 상태, API 클라이언트
+│   └── tests/
+├── mcp/                       # Claude로 게임을 만드는 로컬 MCP 서버 (mcp/README.md)
+├── research/                  # 조사 자료
+└── roblox-clone-demo/         # 게임 플랫폼의 바탕이 된 초기 데모
 ```
+
+기능 폴더는 대부분 `controller → service → repository → entity`로 역할을 나누고, 요청·응답 모양은 `dto`에 둡니다.
 
 ## 실행 방법
 
@@ -121,9 +251,16 @@ http://localhost:3000 에서 확인합니다.
 
 ### 4. 테스트
 
+백엔드와 프론트엔드를 각각 실행합니다. 두 명령 모두 저장소 루트에서 시작합니다.
+
 ```sh
 cd back
-./gradlew test
+./gradlew test           # Windows: gradlew.bat test
+```
+
+```sh
+cd front
+pnpm test
 ```
 
 ### API 타입 갱신 (백엔드 API를 바꾼 경우)
@@ -177,94 +314,6 @@ Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다
 - **Vercel 환경변수에 아래 두 값을 꼭 넣어야 합니다.** 저장소에 커밋된 `front/.env`에는 로컬 주소(`localhost`)가 들어 있어서, Vercel에 값이 없으면 빌드는 성공하지만 운영 프론트가 `localhost`를 부릅니다. Vercel 환경변수가 `front/.env`보다 우선합니다.
   - `NEXT_PUBLIC_API_BASE_URL=https://eouieopne-back.onrender.com` (프록시가 넘겨 줄 백엔드 주소)
   - `NEXT_PUBLIC_FRONTEND_BASE_URL=https://nbe14-16-2-404.vercel.app` (소셜 로그인 후 돌아올 주소)
-
-## API 응답과 에러 코드
-
-모든 API는 같은 형식(`RsData`)으로 응답합니다. 성공과 실패 모두 같아요.
-
-```json
-{ "resultCode": "409-2", "msg": "'사과'은(는) 이미 단어장에 있습니다.", "data": null }
-```
-
-- `resultCode`는 `HTTP 상태-번호` 형식이고, 응답의 HTTP 상태는 앞자리와 같습니다.
-- 프론트는 분기할 때 `resultCode`를 보고, 사용자에게는 `msg`를 그대로 보여 줘도 됩니다.
-- 새 코드를 만들면 이 표에 한 줄 추가해 주세요.
-
-| resultCode | 뜻 | 대표 상황 |
-| --- | --- | --- |
-| 200-1 | 성공 | 조회, 수정, 삭제, 로그인 |
-| 201-1 | 생성됨 | 가입, 대전 시작, 단어장 추가 |
-| 400-1 | 입력값이 올바르지 않음 | 검증 실패(`필드-규칙-메시지` 형식, 여러 개면 줄바꿈), 본문 형식 오류, 타입 불일치, 필수 파라미터·헤더 누락, 소셜 아이디 형식으로 가입 |
-| 400-2 | 끝말이 이어지지 않음 | 앞 단어의 끝 글자(두음법칙 포함)로 시작하지 않는 단어 |
-| 400-3 | 이미 사용한 단어 | 이번 대전에서 나온 단어를 다시 냄 |
-| 400-4 | 글자 수 부족 | 최소 글자 수보다 짧은 단어 |
-| 400-5 | 쓸 수 없는 단어 | 한글 음절이 아님, 사전에 없거나 명사가 아님 |
-| 400-6 | 이미 끝난 대전 | 끝난 대전에 단어 제출·항복 |
-| 400-7 | 제한 시간 지남 | 턴 제한 시간(20초)과 여유 시간(2초)이 지난 뒤 단어 제출. 대전은 끝나지 않으며, 화면이 시간 초과 API로 패배 처리 |
-| 400-9 | 스크립트 문법 오류 | 문법 오류가 있는 서버 스크립트로 게임 발행 |
-| 401-1 | 로그인 필요 | 비로그인으로 회원 전용 API 호출, 없는 아이디, 비밀번호 불일치 |
-| 401-2 | 인증 헤더 형식 오류 | `Authorization` 헤더가 `Bearer` 형식이 아님 |
-| 401-3 | API 키 무효 | 로그아웃·다른 기기 로그인으로 무효가 된 키 (쿠키면 서버가 지움) |
-| 403-1 | 권한 없음 | 관리자 전용 API, 컨트롤러·서비스에서 던진 권한 예외 |
-| 403-2 | 본인 것이 아님 | 다른 사람의 대전, 다른 회원의 단어장 단어 |
-| 403-3 | 게임 주인이 아님 | 다른 회원이 만든 게임의 초안 조회·저장·발행·비밀키 변경 |
-| 403-4 | 비공개 처리된 게임 | 운영자가 비공개로 바꾼 게임을 발행 |
-| 403-5 | 친구가 있는 방이 아님 | 같이 하기 입장권을 받을 때, 그 방에 지금 내 친구가 없음 (친구가 아니거나 이미 나감) |
-| 403-6 | 자기 상품 구매 | 제작자가 자기 게임의 상품을 구매 |
-| 404-1 | 데이터 없음 | 없는 id로 조회 |
-| 404-2 | 경로 없음 | 없는 URL. 단 `/api/` 아래는 로그인하지 않으면 경로 확인 전에 401-1이 먼저 나감 |
-| 405-1 | 지원하지 않는 메서드 | 경로는 있지만 HTTP 메서드가 다름 |
-| 409-1 | 아이디 중복 | 이미 있는 아이디로 가입 (동시 가입 포함) |
-| 409-2 | 단어장 중복 | 이미 단어장에 있는 단어를 추가 |
-| 409-7 | 방이 꽉 참 | 같이 하기·비공개 방 입장권을 받을 때, 그 방의 인원이 다 참 |
-| 409-8 | 삭제할 수 없는 게임 | 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중인 게임을 삭제 |
-| 409-9 | 멱등성 키 재사용 | 다른 상품을 살 때 쓴 `Idempotency-Key`로 구매 |
-| 409-10 | 이미 가진 상품 | 전에 산 상품을 다시 구매 |
-| 4xx-1 | 그 밖의 요청 오류 | 지원하지 않는 Content-Type(415) 등. 앞자리는 실제 HTTP 상태 |
-| 500-1 | 서버 오류 | 처리하지 못한 예외. 원인은 서버 로그에만 남김 |
-| 503-1 | 사전 서비스 장애 | 표준국어대사전 Open API에 연결할 수 없거나 응답을 읽을 수 없음. 단어가 틀린 것이 아니므로 잠시 후 다시 시도 |
-| 503-2 | 암호화 키 없음 | 서버에 `CUSTOM__PLAY__SECRET_ENCRYPTION_KEY`가 없어 게임 비밀키를 저장할 수 없음 |
-
-## 협업 규칙
-
-### 브랜치 전략
-
-```
-main  ← 발표·배포용. 마일스톤마다 dev에서 병합
- └ dev  ← 개발 통합 브랜치 (기본 브랜치, PR 대상)
-    └ feature/#이슈번호-기능명   예) feature/#3-bot-game
-```
-
-- `main`, `dev`에는 직접 push할 수 없습니다. **반드시 PR**로 병합합니다.
-- PR은 **팀원 1명 이상 승인** 후 병합합니다.
-
-### 작업 흐름
-
-```sh
-git switch dev && git pull                 # 1. 최신 dev 받기
-git switch -c feature/#3-bot-game          # 2. 기능 브랜치 만들기
-# ... 작업 & 커밋 ...
-git push -u origin feature/#3-bot-game     # 3. 원격에 올리기
-# 4. GitHub에서 PR 생성 (base: dev) → 리뷰 승인 → Merge
-```
-
-### 커밋 메시지
-
-`타입: 내용` 형식으로 작성합니다.
-
-| 타입 | 용도 |
-|---|---|
-| `feat` | 새 기능 |
-| `fix` | 버그 수정 |
-| `refactor` | 동작 변경 없는 코드 개선 |
-| `test` | 테스트 추가·수정 |
-| `docs` | 문서 |
-| `chore` | 빌드, 설정 등 기타 |
-
-예) `feat: 봇 응답 단어 선택 로직 추가`
-
-> Jira 티켓과 연결하려면 브랜치명·커밋 메시지·PR 제목 중 한 곳에 이슈 키(예: `WORD-1`)를 넣습니다.
-> PR을 열면 티켓이 "진행 중"으로, 병합하면 "완료"로 자동 이동합니다.
 
 ## 참고
 

@@ -70,6 +70,19 @@ class PlayVocabularyServiceTest {
         return result.get(10, TimeUnit.SECONDS);
     }
 
+    /** 실제로 쓰는 비동기 경로로 사전 명사인지 확인하고 결과를 기다린다 */
+    PlayVocabularyService.NounCheck checkNoun(long gameId, String word) throws Exception {
+        CompletableFuture<PlayVocabularyService.NounCheck> result = new CompletableFuture<>();
+        service.checkNoun(gameId, word, result::complete);
+        return result.get(10, TimeUnit.SECONDS);
+    }
+
+    PlayVocabularyService.RandomNoun randomNoun(long gameId, char firstChar, int maxLength) throws Exception {
+        CompletableFuture<PlayVocabularyService.RandomNoun> result = new CompletableFuture<>();
+        service.randomNoun(gameId, firstChar, maxLength, result::complete);
+        return result.get(10, TimeUnit.SECONDS);
+    }
+
     @Test
     @DisplayName("회원은 저장되고, 같은 단어를 또 저장해도 성공이며 한 번만 남는다")
     void member() throws Exception {
@@ -100,5 +113,40 @@ class PlayVocabularyServiceTest {
         for (int i = 0; i < PlayVocabularyService.MAX_SAVES_PER_MINUTE; i++) save(2, member.getId(), "apple");
         assertThat(save(2, member.getId(), WORD)).hasValueSatisfying(r -> assertThat(r).contains("한도"));
         assertThat(save(3, member.getId(), WORD)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사전에 있는 명사는 true, 사전에 없거나 한글이 아니거나 한 글자면 false")
+    void noun() throws Exception {
+        assertThat(checkNoun(4, WORD)).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
+        assertThat(checkNoun(4, " " + WORD + " ")).isEqualTo(new PlayVocabularyService.NounCheck(true, null));
+        assertThat(checkNoun(4, "뷁뷁뷁")).isEqualTo(new PlayVocabularyService.NounCheck(false, null));
+        assertThat(checkNoun(4, "apple")).isEqualTo(new PlayVocabularyService.NounCheck(false, null));
+        assertThat(checkNoun(4, "사")).isEqualTo(new PlayVocabularyService.NounCheck(false, null));
+    }
+
+    @Test
+    @DisplayName("명사 확인이 한 게임의 분당 한도를 넘으면 이유를 주고, 다른 게임과 단어장 저장에는 영향이 없다")
+    void nounLimit() throws Exception {
+        for (int i = 0; i < PlayVocabularyService.MAX_NOUN_CHECKS_PER_MINUTE; i++) checkNoun(5, "apple");
+        assertThat(checkNoun(5, WORD).error()).contains("한도");
+        assertThat(checkNoun(6, WORD).noun()).isTrue();
+        assertThat(save(5, member.getId(), WORD)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("단어 고르기: 그 글자로 시작하는 사전 명사를 고르고, 없거나 글자 수를 넘으면 null")
+    void randomNoun() throws Exception {
+        assertThat(randomNoun(8, '과', 100)).isEqualTo(new PlayVocabularyService.RandomNoun("과자", null));
+        assertThat(randomNoun(8, '과', 1)).isEqualTo(new PlayVocabularyService.RandomNoun(null, null));
+        assertThat(randomNoun(8, '뷁', 100)).isEqualTo(new PlayVocabularyService.RandomNoun(null, null));
+    }
+
+    @Test
+    @DisplayName("단어 고르기는 명사 확인과 분당 한도를 함께 쓴다")
+    void randomNounLimit() throws Exception {
+        for (int i = 0; i < PlayVocabularyService.MAX_NOUN_CHECKS_PER_MINUTE; i++) checkNoun(9, "apple");
+        assertThat(randomNoun(9, '과', 100).error()).contains("한도");
+        assertThat(randomNoun(10, '과', 100).word()).isEqualTo("과자");
     }
 }

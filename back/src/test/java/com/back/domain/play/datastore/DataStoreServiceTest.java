@@ -236,6 +236,99 @@ class DataStoreServiceTest {
     }
 
     @Test
+    @DisplayName("방이 열려 있을 때 비우면 그 방에서도 사라지고 옛 값이 다시 저장되지 않는다. 다른 구분의 값은 그대로다")
+    void clearsWhileOpen() {
+        service.open(GAME, LIVE).set("live", "1");
+        service.close(GAME, LIVE);
+        DataStore store = service.open(GAME, DRAFT);
+        store.set("old", "1");
+        assertThat(service.findAll(GAME, DRAFT)).isEqualTo(Map.of("old", "1")); // 아직 DB에 쓰기 전이어도 보인다
+
+        service.clear(GAME, DRAFT);
+        assertThat(store.get("old")).isNull();
+        store.set("new", "2"); // 비운 뒤 저장한 값은 남는다
+        service.close(GAME, DRAFT);
+
+        assertThat(service.findAll(GAME, DRAFT)).isEqualTo(Map.of("new", "2"));
+        assertThat(service.findAll(GAME, LIVE)).isEqualTo(Map.of("live", "1"));
+
+        service.clear(GAME, DRAFT); // 닫혀 있을 때
+        assertThat(service.findAll(GAME, DRAFT)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("DB에 저장하는 중에 비우면, 저장이 끝나길 기다렸다가 그 값까지 지운다")
+    void clearWaitsForWrite() throws Exception {
+        CountDownLatch saving = new CountDownLatch(1);
+        CountDownLatch dbBack = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        DataStoreService service = serviceWithTx(() -> {
+            if (!first.getAndSet(false)) return; // 지우는 쪽은 붙잡지 않는다
+            saving.countDown();
+            dbBack.await();
+        });
+        service.open(GAME, DRAFT).set("k", "1");
+        saving.await();
+
+        CompletableFuture<Void> clearing;
+        try {
+            clearing = CompletableFuture.runAsync(() -> service.clear(GAME, DRAFT));
+            assertThatThrownBy(() -> clearing.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+        } finally {
+            dbBack.countDown();
+        }
+
+        clearing.get(5, TimeUnit.SECONDS);
+        service.close(GAME, DRAFT);
+        assertThat(repository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("닫힌 저장소를 비우는 중에도 방은 기다리지 않고 열리고, 비운 뒤에는 그 방에 옛 값이 남지 않는다")
+    void openWhileClearing() throws Exception {
+        service.open(GAME, DRAFT).set("old", "1");
+        service.close(GAME, DRAFT);
+        CountDownLatch deleting = new CountDownLatch(1);
+        CountDownLatch dbBack = new CountDownLatch(1);
+        DataStoreService service = serviceWithTx(() -> {
+            deleting.countDown();
+            dbBack.await();
+        });
+
+        CompletableFuture<Void> clearing = CompletableFuture.runAsync(() -> service.clear(GAME, DRAFT));
+        DataStore store;
+        try {
+            assertThat(deleting.await(5, TimeUnit.SECONDS)).isTrue();
+            store = CompletableFuture.supplyAsync(() -> service.open(GAME, DRAFT)).get(5, TimeUnit.SECONDS);
+        } finally {
+            dbBack.countDown();
+        }
+        clearing.get(5, TimeUnit.SECONDS);
+
+        assertThat(store.get("old")).isNull();
+        store.set("new", "2");
+        service.close(GAME, DRAFT);
+        assertThat(service.findAll(GAME, DRAFT)).isEqualTo(Map.of("new", "2"));
+    }
+
+    @Test
+    @DisplayName("DB에서 지우지 못하면 메모리의 값도 그대로 두고, 저장하지 않은 값을 잃지 않는다")
+    void clearFailureKeepsValues() {
+        List<Map<String, String>> written = new ArrayList<>();
+        DataStore store = new DataStore(Map.of("a", "1"), written::add, task -> {
+        });
+        store.set("b", "2");
+
+        assertThatThrownBy(() -> store.clear(() -> {
+            throw new IllegalStateException("DB 끊김");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(store.entries()).isEqualTo(Map.of("a", "1", "b", "2"));
+        store.flush();
+        assertThat(written).containsExactly(Map.of("b", "2"));
+    }
+
+    @Test
     @DisplayName("한도를 넘으면 이유를 돌려주고 저장하지 않는다")
     void limits() {
         DataStore store = new DataStore(Map.of(), batch -> { }, Runnable::run);

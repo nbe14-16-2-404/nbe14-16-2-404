@@ -17,17 +17,18 @@ export function focusCode() {
 }
 
 /**
- * 줄 번호를 코드에서 몇 번째 글자인지로 바꾼다. 들여쓰기 다음 글자를 가리키고, 줄이 모자라면 마지막 줄로 한다.
+ * 줄 번호를 코드에서 몇 번째 글자인지로 바꾼다. 줄이 모자라면 마지막 줄로 한다.
+ * @param index 그 줄에서 몇 번째 글자인지(0부터). 안 주면 들여쓰기 다음 글자
  * @returns { offset, found } found 는 그 줄이 있었는지
  */
-export function lineToOffset(code, line) {
+export function lineToOffset(code, line, index) {
   const lines = code.split("\n");
   const target = Math.min(line, lines.length);
   const before = lines
     .slice(0, target - 1)
     .reduce((n, l) => n + l.length + 1, 0);
   const indent = Math.max(lines[target - 1].search(/\S/), 0);
-  return { offset: before + indent, found: target === line };
+  return { offset: before + (index ?? indent), found: target === line };
 }
 
 /** 몇 번째 글자인지를 Monaco 의 줄과 칸(1부터)으로 바꾼다 */
@@ -38,24 +39,45 @@ export function offsetToPosition(code, offset) {
 
 /**
  * 지금 열린 파일의 그 줄로 커서를 옮긴다. 줄이 모자라면 마지막 줄로 간다.
+ * @param {{ index: number, length: number }} [match] 그 줄에서 선택할 글자들
  * @returns 그 줄이 있었는지
  */
-export function goToLine(line) {
+export function goToLine(line, match) {
   const input = textarea || document.getElementById("script");
-  const { offset, found } = lineToOffset(input.value, line);
+  const { offset, found } = lineToOffset(input.value, line, match?.index);
+  const end = offset + (match?.length ?? 0);
   const position = offsetToPosition(input.value, offset);
   if (editor) {
-    editor.setPosition(position);
-    editor.revealLineInCenter(position.lineNumber);
+    const endPosition = offsetToPosition(input.value, end);
+    const range = monaco.Range.fromPositions(position, endPosition);
+    editor.setSelection(range);
+    editor.revealRangeInCenter(range); // 긴 줄이면 옆으로도 스크롤한다
   } else {
-    input.setSelectionRange(offset, offset);
+    input.setSelectionRange(offset, end);
     // 입력칸은 커서가 있는 곳으로 저절로 스크롤되지 않는다
     const lineHeight = input.scrollHeight / input.value.split("\n").length;
     input.scrollTop =
       lineHeight * (position.lineNumber - 1) - input.clientHeight / 2;
-    input.scrollLeft = 0;
+    input.scrollLeft = match ? scrollLeftFor(input, offset, end) : 0;
   }
   return found;
+}
+
+/** 입력칸에서 start~end 글자가 보이는 가로 스크롤 위치. 맨 왼쪽에서도 보이면 0 */
+function scrollLeftFor(input, start, end) {
+  const style = getComputedStyle(input);
+  const context = document.createElement("canvas").getContext("2d");
+  context.font = style.font; // 한글은 영문보다 넓어서 글자 수로는 계산할 수 없다
+  const lineStart = input.value.lastIndexOf("\n", start - 1) + 1;
+  const widthTo = (offset) => {
+    const text = input.value.slice(lineStart, offset);
+    return context.measureText(
+      text.replaceAll("\t", " ".repeat(Number(style.tabSize))),
+    ).width;
+  };
+  return widthTo(end) < input.clientWidth - 20 // 안쪽 여백
+    ? 0
+    : widthTo(start) - input.clientWidth / 2;
 }
 
 export function setCodeFontSize(px) {
@@ -97,6 +119,7 @@ function showInEditor() {
 /** showFile 로 처음 파일을 정한 뒤에 부른다 */
 export async function mountCodeEditor(target) {
   textarea = target;
+  textarea.addEventListener("keydown", indentWithTab);
   try {
     const [loaded, apiTypes] = await Promise.all([
       loadMonaco(),
@@ -108,6 +131,16 @@ export async function mountCodeEditor(target) {
   } catch (e) {
     console.warn("코드 편집기를 불러오지 못해 기본 입력칸을 씁니다.", e);
   }
+}
+
+/** 기본 입력칸(Monaco 를 못 불러왔을 때): Tab 은 들여쓰기 */
+function indentWithTab(e) {
+  if (e.key !== "Tab") return;
+  e.preventDefault();
+  const ta = e.target;
+  const s = ta.selectionStart;
+  ta.setRangeText("  ", s, ta.selectionEnd, "end");
+  ta.dispatchEvent(new Event("input"));
 }
 
 async function loadApiTypes() {

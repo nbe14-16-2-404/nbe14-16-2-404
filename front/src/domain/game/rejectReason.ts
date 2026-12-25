@@ -23,7 +23,7 @@ export const UNKNOWN_REJECT_REASON: RejectReason = {
 // 대전이 이미 끝났을 때의 resultCode. 대전 화면은 이 코드를 받으면 대전을 다시 불러 결과 화면으로 바꾼다.
 export const GAME_ALREADY_FINISHED = "400-6";
 
-// resultCode별 제목. 서버 README의 에러 코드 표와 맞춘다.
+// resultCode별 제목. 팀 노션의 에러 코드 표와 맞춘다.
 const TITLES: Record<string, string> = {
   "400-1": EMPTY_WORD_REASON.title,
   "400-2": "앞 글자가 이어지지 않아요",

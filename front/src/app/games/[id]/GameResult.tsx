@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import type { GameDto, GameTurnDto } from "@/domain/game/api";
+import BotFace from "@/domain/game/components/BotFace";
 import SaveWordButton from "@/domain/vocabulary/components/SaveWordButton";
 import useSavedWordIds from "@/domain/vocabulary/hooks/useSavedWordIds";
 
@@ -59,7 +60,7 @@ export default function GameResult({ game, turns }: Props) {
                 className="flex items-center gap-2 rounded border p-2"
               >
                 <span className="w-8 shrink-0 text-center text-xs text-gray-500">
-                  {turn.playerType === "BOT" ? "🤖" : "나"}
+                  {turn.playerType === "BOT" ? <BotFace /> : "나"}
                 </span>
                 <div className="min-w-0 flex-grow">
                   <div className="font-bold">{turn.word.name}</div>

@@ -10,6 +10,7 @@ import {
   submitWord,
 } from "@/domain/game/api";
 import BattleScene3D from "@/domain/game/components/BattleScene3D";
+import BotFace from "@/domain/game/components/BotFace";
 import WordInputForm from "@/domain/game/components/WordInputForm";
 import useViewMode, { setViewMode } from "@/domain/game/hooks/useViewMode";
 import { formatNextChars } from "@/domain/game/nextChars";
@@ -375,7 +376,10 @@ export default function GamePage() {
           turn.playerType === "BOT" ? (
             <div key={turn.turnNumber} className="flex items-center gap-2">
               <div className="max-w-[70%] rounded bg-gray-100 p-2">
-                <div>🤖 {turn.word.name}</div>
+                <div className="flex items-center gap-2">
+                  <BotFace />
+                  {turn.word.name}
+                </div>
                 <div className="truncate text-sm text-gray-500">
                   {turn.word.meaning}
                 </div>

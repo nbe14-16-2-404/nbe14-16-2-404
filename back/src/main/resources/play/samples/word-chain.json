@@ -1,9 +1,7 @@
 {
   "title": "끝말잇기 아레나",
   "description": "채팅으로 하는 끝말잇기. 차례인 사람 발판이 초록색, 시간 안에 못 이으면 발판이 사라져 용암으로! 혼자면 봇과 대결.",
-  "allowedHosts": [
-    "kdict.korean.go.kr"
-  ],
+  "allowedHosts": [],
   "scriptFile": "word-chain.server.js",
   "place": {
     "dimension": "3d",
@@ -185,4 +183,4 @@
     ],
     "script": ""
   }
-}
+}

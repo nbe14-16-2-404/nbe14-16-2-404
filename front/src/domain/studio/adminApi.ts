@@ -15,6 +15,15 @@ export function getGamesForAdmin(
   );
 }
 
+// GET /api/v1/adm/game-apps/unpublished — 제작자가 공개를 내린 게임
+export function getUnpublishedGamesForAdmin(page: number, pageSize: number) {
+  return call<GameAppPage>(() =>
+    client.GET("/api/v1/adm/game-apps/unpublished", {
+      params: { query: { page, pageSize } },
+    }),
+  );
+}
+
 // POST /api/v1/adm/game-apps/{id}/hide
 export function hideGame(id: number) {
   return call<GameAppDto>(() =>

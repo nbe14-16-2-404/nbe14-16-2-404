@@ -15,6 +15,7 @@ import com.back.domain.play.game.repository.GameAppRepository;
 import com.back.domain.play.game.repository.GameVersionRepository;
 import com.back.domain.play.game.sample.GameSample;
 import com.back.domain.play.game.sample.GameSampleService;
+import com.back.domain.play.report.GameReportRepository;
 import com.back.domain.play.script.ServerScript;
 import com.back.global.exception.ServiceException;
 import lombok.RequiredArgsConstructor;
@@ -47,15 +48,27 @@ public class GameAppService {
     private final GameAppRepository gameAppRepository;
     private final GameVersionRepository gameVersionRepository;
     private final GameSampleService gameSampleService;
+    private final GameReportRepository gameReportRepository;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public Page<GameApp> findPublishedPage(int page, int pageSize) {
-        return gameAppRepository.findByStatus(
-                GameAppStatus.PUBLISHED,
-                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "publishedAt", "id"))
-        );
+        return gameAppRepository.findByStatus(GameAppStatus.PUBLISHED, latestPublishedFirst(page, pageSize));
+    }
+
+    /** 이름에 검색어가 들어간 공개 게임. 앞뒤 공백은 무시하고, 검색어가 비었으면 전체를 준다. */
+    @Transactional(readOnly = true)
+    public Page<GameApp> searchPublishedPage(String kw, int page, int pageSize) {
+        String title = kw.replace("\0", "").strip(); // PostgreSQL은 \0이 든 글자를 받으면 오류를 낸다
+        if (title.isEmpty()) return findPublishedPage(page, pageSize);
+
+        return gameAppRepository.findByStatusAndTitleContainingIgnoreCase(
+                GameAppStatus.PUBLISHED, title, latestPublishedFirst(page, pageSize));
+    }
+
+    private static PageRequest latestPublishedFirst(int page, int pageSize) {
+        return PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "publishedAt", "id"));
     }
 
     @Transactional(readOnly = true)
@@ -84,7 +97,7 @@ public class GameAppService {
         GameApp gameApp = gameAppRepository.save(new GameApp(owner, title.strip(), description.strip(), place.dimension));
         gameVersionRepository.save(new GameVersion(
                 gameApp, GameVersion.DRAFT, gameApp.getTitle(), gameApp.getDescription(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules)));
         return gameApp;
     }
@@ -95,6 +108,31 @@ public class GameAppService {
         GameSample sample = gameSampleService.findTemplate(template);
         return create(owner, title, description.isBlank() ? sample.description() : description,
                 sample.allowedHosts(), sample.place());
+    }
+
+    /**
+     * 내 게임의 초안을 복사해 새 초안을 만든다. 상품·비밀키·저장값·발행한 버전은 복사하지 않는다.
+     * 비공개 처리된 게임은 403-4. 버튼 한 번으로 같은 게임을 다시 공개하지 못하게 한다.
+     */
+    @Transactional
+    public GameApp duplicate(Member actor, long id) {
+        // 저장이나 비공개 처리와 겹치면 반쯤 바뀐 초안이나 막 숨겨진 게임이 복사될 수 있어, 발행처럼 잠그고 읽는다
+        GameApp original = gameAppRepository.findWithLockById(id).get();
+        original.checkOwner(actor);
+        if (original.getStatus() == GameAppStatus.HIDDEN)
+            throw new ServiceException("403-4", "운영자가 비공개로 바꾼 게임은 복제할 수 없습니다.");
+
+        GameVersion draft = findVersion(id, GameVersion.DRAFT);
+        return create(original.getOwner(), copyTitle(draft.getTitle()), draft.getDescription(),
+                draft.getAllowedHosts(), toPlace(draft));
+    }
+
+    /** 제목이 길면 뒤를 잘라 " 복사본"까지 40자에 맞춘다. */
+    private static String copyTitle(String title) {
+        String suffix = " 복사본";
+        int end = Math.min(title.length(), GameApp.MAX_TITLE_CHARS - suffix.length());
+        if (Character.isHighSurrogate(title.charAt(end - 1))) end--; // 이모지를 반으로 자르지 않는다
+        return title.substring(0, end) + suffix;
     }
 
     @Transactional(readOnly = true)
@@ -120,35 +158,71 @@ public class GameAppService {
         return toDraftDto(gameApp, findVersion(id, version));
     }
 
-    /** 스크립트에 문법 오류가 있어도 저장은 하고, 오류를 함께 돌려준다. (쓰던 코드를 잃지 않게) */
+    /**
+     * 스크립트에 문법 오류가 있어도 저장은 하고, 오류를 함께 돌려준다. (쓰던 코드를 잃지 않게)
+     *
+     * @param baseSavedAt 고치기 시작한 초안의 savedAt. 지금 초안과 다르면 다른 곳에서 먼저 저장한 것이라 409-11. null이면 덮어쓴다
+     */
     @Transactional
-    public GameDraftDto saveDraft(Member actor, long id, String title, String description, List<String> allowedHosts, Place place) {
+    public GameDraftDto saveDraft(Member actor, long id, String title, String description, List<String> allowedHosts,
+                                  Place place, LocalDateTime baseSavedAt) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.checkOwner(actor);
 
         checkLimits(place);
         place.normalize();
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
+        checkNotSavedElsewhere(draft, baseSavedAt);
         draft.overwriteDraft(title.strip(), description.strip(), cleanHosts(allowedHosts),
-                place.dimension, objectMapper.writeValueAsString(place.parts), place.script,
+                place.dimension, place.skyColor, objectMapper.writeValueAsString(place.parts), place.script,
                 objectMapper.writeValueAsString(place.modules));
         gameApp.draftSaved(draft);
 
         return toDraftDto(gameApp, draft);
     }
 
-    /** 초안을 복사해 새 공개 버전을 만든다. 문법 오류가 있으면 400-9. */
+    /** 그사이 바뀌었는지 보지 않고 지금 초안을 발행한다. */
     @Transactional
     public GameApp publish(Member actor, long id) {
+        return publish(actor, id, null);
+    }
+
+    /**
+     * 초안을 복사해 새 공개 버전을 만든다. 문법 오류가 있으면 400-9.
+     *
+     * @param baseSavedAt 발행하려는 초안의 savedAt. 지금 초안과 다르면 다른 곳에서 먼저 저장한 것이라 409-11. null이면 지금 초안을 발행한다
+     */
+    @Transactional
+    public GameApp publish(Member actor, long id, LocalDateTime baseSavedAt) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.checkOwner(actor);
 
         GameVersion draft = findVersion(id, GameVersion.DRAFT);
+        checkNotSavedElsewhere(draft, baseSavedAt);
         String scriptError = ServerScript.checkSyntax(draft.getScript(), readModules(draft));
         if (scriptError != null)
             throw new ServiceException("400-9", "스크립트 문법 오류가 있어 발행할 수 없습니다: " + scriptError);
 
         gameVersionRepository.save(draft.copyAs(gameApp.publish(draft)));
+        return gameApp;
+    }
+
+    /** 제작자가 공개를 내린다. 커밋되면 열린 방도 닫힌다(RoomManager). 기록·저장값·버전은 그대로 둔다. */
+    @Transactional
+    public GameApp unpublish(Member actor, long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.checkOwner(actor);
+        gameApp.unpublish();
+        eventPublisher.publishEvent(new GameHiddenEvent(id));
+        return gameApp;
+    }
+
+    /** 제작자가 내린 게임을 마지막 공개 버전 그대로 다시 공개한다. */
+    @Transactional
+    public GameApp republish(Member actor, long id) {
+        GameApp gameApp = gameAppRepository.findWithLockById(id).get();
+        gameApp.checkOwner(actor);
+        gameApp.republish(findVersion(id, gameApp.getPublishedVersion()).getSavedAt());
         return gameApp;
     }
 
@@ -158,11 +232,15 @@ public class GameAppService {
         gameAppRepository.findWithLockById(id).orElseThrow();
     }
 
-    /** 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다. */
+    /**
+     * 운영자 비공개 처리. 커밋되면 열린 방도 닫힌다(RoomManager). 운영자 확인은 /api/v1/adm/** 보안 규칙이 한다.
+     * 신고에 할 수 있는 조치를 한 것이라, 처리되지 않은 신고도 함께 처리됨으로 넘긴다.
+     */
     @Transactional
     public GameApp hide(long id) {
         GameApp gameApp = gameAppRepository.findWithLockById(id).get();
         gameApp.hide();
+        gameReportRepository.resolveAll(id, LocalDateTime.now());
         eventPublisher.publishEvent(new GameHiddenEvent(id));
         return gameApp;
     }
@@ -178,10 +256,18 @@ public class GameAppService {
     /** 운영자가 비공개로 바꾼 게임. 최근에 바뀐 순 */
     @Transactional(readOnly = true)
     public Page<GameApp> findHiddenPage(int page, int pageSize) {
-        return gameAppRepository.findByStatus(
-                GameAppStatus.HIDDEN,
-                PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "modifiedAt", "id"))
-        );
+        return gameAppRepository.findByStatus(GameAppStatus.HIDDEN, latestModifiedFirst(page, pageSize));
+    }
+
+    /** 제작자가 공개를 내린 게임({@link GameApp#isUnpublished()}). 최근에 바뀐 순 */
+    @Transactional(readOnly = true)
+    public Page<GameApp> findUnpublishedPage(int page, int pageSize) {
+        return gameAppRepository.findByStatusAndPublishedVersionGreaterThan(
+                GameAppStatus.DRAFT, 0, latestModifiedFirst(page, pageSize));
+    }
+
+    private static PageRequest latestModifiedFirst(int page, int pageSize) {
+        return PageRequest.of(page - 1, pageSize, Sort.by(Sort.Direction.DESC, "modifiedAt", "id"));
     }
 
     /** 방 서버가 방을 열 때 쓰는 맵 + 스크립트. version 0은 초안(테스트 플레이)이다. */
@@ -200,6 +286,12 @@ public class GameAppService {
     @Transactional(readOnly = true)
     public LocalDateTime findDraftSavedAt(long id) {
         return findVersion(id, GameVersion.DRAFT).getSavedAt();
+    }
+
+    /** 게임 행을 잠근 뒤에 부른다. 잠그기 전에 보면 그사이 저장된 것을 놓친다 */
+    private void checkNotSavedElsewhere(GameVersion draft, LocalDateTime baseSavedAt) {
+        if (baseSavedAt != null && !baseSavedAt.equals(draft.getSavedAt()))
+            throw new ServiceException("409-11", "다른 곳에서 먼저 저장한 내용이 있습니다.");
     }
 
     private GameVersion findVersion(long gameAppId, int version) {
@@ -222,6 +314,7 @@ public class GameAppService {
         place.dimension = version.getDimension();
         place.script = version.getScript();
         place.modules = readModules(version);
+        if (version.getSkyColor() != null) place.skyColor = version.getSkyColor();
         place.parts = objectMapper.readValue(version.getPlaceJson(), new TypeReference<ArrayList<Part>>() {
         });
         return place;

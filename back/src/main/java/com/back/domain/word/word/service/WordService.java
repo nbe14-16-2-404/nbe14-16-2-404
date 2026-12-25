@@ -12,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -86,6 +87,26 @@ public class WordService {
         if (!canBeNoun(name)) return Optional.empty();
 
         return dictionaryService.findNoun(name).map(this::findOrCreate);
+    }
+
+    /**
+     * 그 글자로 시작하는 명사 중 끝말잇기 단어가 될 수 있는 것(두 글자 이상의 한글). v1 봇(BotWordSelector)과 같은 기준이다.
+     * DB에 그 글자로 시작하는 단어가 충분히 있으면 DB에서만 찾고, 모자라면 사전 API에서 받아 저장한다.
+     * 사전 조회가 외부 HTTP 호출이라 트랜잭션 밖에서 부른다. 사전 장애면 503-1.
+     */
+    public List<DictionaryEntry> findNounsStartingWith(char firstChar) {
+        return dictionaryService.findNounsStartingWith(firstChar).stream()
+                .filter(entry -> canBeNoun(entry.name()))
+                .toList();
+    }
+
+    /** DB에 이미 저장된, 그 글자로 시작하는 단어 중 끝말잇기 단어가 될 수 있는 것의 글자. 사전 API는 부르지 않는다. */
+    public List<String> findSavedNounNamesStartingWith(char firstChar) {
+        return wordRepository.findByFirstChar(String.valueOf(firstChar)).stream()
+                .map(Word::getName)
+                .filter(WordService::canBeNoun)
+                .distinct()
+                .toList();
     }
 
     /** 끝말잇기 단어가 될 수 있는 모양인지(두 글자 이상의 한글). 아니면 사전을 부를 필요도 없다. */

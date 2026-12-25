@@ -1,0 +1,32 @@
+{
+  "title": "용암 점프맵",
+  "description": "용암 위의 발판을 뛰어넘어 GOAL까지! 용암에 닿으면 체크포인트로 돌아가요. 걸린 시간을 재고 최고 기록을 남기는 3D 게임 예시입니다.",
+  "place": {
+    "dimension": "3d",
+    "parts": [
+      { "id": "start", "name": "Start", "position": [0, -0.5, 4], "size": [20, 1, 16], "color": "#5b8c3a" },
+      { "id": "spawn", "name": "SpawnLocation", "kind": "Spawn", "position": [0, 0.25, 7], "size": [6, 0.5, 4], "color": "#dfe6e9" },
+      { "id": "guide", "name": "GuideSign", "position": [-6.5, 1.5, -3], "size": [6, 3, 0.5], "color": "#0984e3", "text": "용암 점프맵\nGOAL까지 뛰어요!" },
+      { "id": "record", "name": "RecordSign", "position": [6.5, 1.5, -3], "size": [6, 3, 0.5], "color": "#2d3436", "text": "서버 최고 기록\n아직 없어요" },
+      { "id": "lava", "name": "Lava", "position": [0, -8, -65], "size": [80, 1, 220], "color": "#e74c3c" },
+      { "id": "step1", "name": "Step1", "position": [0, 0, -9], "size": [8, 1, 6], "color": "#feca57" },
+      { "id": "step2", "name": "Step2", "position": [0, 0.5, -18.5], "size": [7, 1, 6], "color": "#feca57" },
+      { "id": "step3", "name": "Step3", "position": [3, 1, -28], "size": [6, 1, 5], "color": "#feca57" },
+      { "id": "step4", "name": "Step4", "position": [-2, 2, -37], "size": [6, 1, 5], "color": "#feca57" },
+      { "id": "step5", "name": "Step5", "position": [3, 3, -46], "size": [5, 1, 5], "color": "#feca57" },
+      { "id": "step6", "name": "Step6", "position": [-2, 4, -55.5], "size": [5, 1, 5], "color": "#feca57" },
+      { "id": "checkpoint-pad", "name": "CheckpointPad", "position": [0, 5, -66], "size": [10, 1, 8], "color": "#95a5a6" },
+      { "id": "checkpoint", "name": "Checkpoint", "position": [0, 5.6, -66], "size": [8, 0.2, 6], "color": "#54a0ff", "canCollide": false },
+      { "id": "step7", "name": "Step7", "position": [0, 6, -77.5], "size": [4, 1, 5], "color": "#ff9f43" },
+      { "id": "step8", "name": "Step8", "position": [4, 7, -87], "size": [4, 1, 4], "color": "#ff9f43" },
+      { "id": "step9", "name": "Step9", "position": [0, 8.5, -96], "size": [4, 1, 4], "color": "#ff9f43" },
+      { "id": "moving-step", "name": "MovingStep", "position": [-4, 10, -105.5], "size": [4, 1, 4], "color": "#0984e3" },
+      { "id": "step11", "name": "Step11", "position": [0, 11.5, -115], "size": [3.5, 1, 3.5], "color": "#ff9f43" },
+      { "id": "step12", "name": "Step12", "position": [3.5, 13, -124.5], "size": [3, 1, 3], "color": "#ff9f43" },
+      { "id": "goal-pad", "name": "GoalPad", "position": [0, 13, -138], "size": [12, 1, 12], "color": "#95a5a6" },
+      { "id": "goal", "name": "Goal", "position": [0, 13.6, -138], "size": [8, 0.2, 8], "color": "#2ecc71", "canCollide": false },
+      { "id": "goal-sign", "name": "GoalSign", "position": [0, 15.5, -143.5], "size": [10, 4, 0.5], "color": "#27ae60", "text": "GOAL" }
+    ]
+  },
+  "scriptFile": "lava-jump.server.js"
+}

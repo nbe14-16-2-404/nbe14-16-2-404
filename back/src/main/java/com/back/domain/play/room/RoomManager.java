@@ -28,6 +28,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,19 +47,19 @@ import java.util.Set;
  * 테스트 플레이(초안) 방은 키가 "{게임 id}:draft:{초안 저장 시각}:{방 번호}"이고, 초안 맵(version 0)과 초안 저장소(DRAFT)를 쓴다.
  * 초안을 저장하면 다음 입장부터 새 초안 방이 열린다. (저장 전 맵·스크립트를 계속 쓰지 않게) 옛 초안 방은 마지막 사람이 나가면 닫힌다.
  * 게임 주인만 들어오므로(입장권을 발급할 때 확인) 공개 목록의 플레이 인원에는 세지 않는다.
- * 운영자가 비공개로 바꿔도 초안 방은 닫지 않는다. 주인이 고쳐서 확인할 수 있어야 하기 때문이다. (발행만 막힌다)
+ * 운영자가 비공개로 바꾸거나 제작자가 공개를 내려도 초안 방은 닫지 않는다. 주인이 고쳐서 확인할 수 있어야 하기 때문이다.
  * <p>
  * 수업용 비공개 방은 키가 "{게임 id}:v{발행 버전}:p{방 번호}"이고, 만들 때 6자리 방 코드를 준다. 코드를 아는 사람만 들어온다.
  * 빈자리 자동 배정과 같이 하기(친구 목록의 플레이 중인 게임)에는 나오지 않는다.
  * 만든 사람이 나가도 닫지 않고, 아무도 없는 채로 {@link #privateRoomEmptyGraceMs} 가 지나면 닫는다.
- * 같은 버전의 방이라 운영자가 게임을 비공개로 바꾸면 함께 닫힌다.
+ * 같은 버전의 방이라 게임이 비공개로 바뀌면 함께 닫힌다.
  * 전체 방 수 상한(WORD-105)은 아직 없다.
  */
 @Component
 @Slf4j
 public class RoomManager {
 
-    static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("운영자가 이 게임을 비공개로 바꿨습니다");
+    static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("이 게임이 비공개로 바뀌었습니다");
 
     private final Map<String, Room> rooms = new HashMap<>();
     /** 방 코드 → 비공개 방. 방이 닫히면 지운다 */
@@ -67,9 +68,14 @@ public class RoomManager {
     private final Map<String, Room> privateRoomByOwner = new HashMap<>();
     /** 비공개 방이 아무도 없는 채로 이만큼(밀리초) 지나면 닫는다. 테스트에서 줄인다 */
     volatile long privateRoomEmptyGraceMs = 10 * 60 * 1000;
+    /** 살아 있는지 묻는 ping 을 보내는 간격(밀리초). 테스트에서 줄인다 */
+    volatile long pingIntervalMs = 10_000;
     private final SecureRandom random = new SecureRandom();
-    /** 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다 */
-    private int hideCount;
+    /**
+     * 게임 id -> 비공개로 방을 닫은 횟수. 입장을 준비하는 사이 바뀌었으면 공개 여부를 다시 확인한다.
+     * 공개 내리기는 제작자가 얼마든지 부를 수 있으므로, 다른 게임의 입장까지 다시 하지 않게 게임마다 센다.
+     */
+    private final Map<Long, Integer> hideCounts = new HashMap<>();
     /** 방 번호. 락 안에서만 올린다. 서버가 켜져 있는 동안 같은 번호를 다시 쓰지 않는다 */
     private long roomSeq;
     private final GameAppService gameAppService;
@@ -195,11 +201,11 @@ public class RoomManager {
         }
     }
 
-    /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
+    /** @return 준비하는 사이 이 게임이 비공개로 바뀌었으면 null. 처음부터 다시 해야 한다 */
     private PrivateRoom tryCreatePrivateRoom(long gameAppId, long memberId) {
         int hideCountBefore;
         synchronized (this) {
-            hideCountBefore = hideCount;
+            hideCountBefore = hideCounts.getOrDefault(gameAppId, 0);
         }
         // 비공개로 바뀐 게임이면 이미 연 방이 있어도 404-1 이어야 하므로 공개 여부부터 본다
         GameApp gameApp = gameAppService.findPublished(gameAppId);
@@ -217,7 +223,7 @@ public class RoomManager {
         DataStore store = dataStoreService.open(gameAppId, DataStoreScope.LIVE);
 
         synchronized (this) {
-            if (hideCount != hideCountBefore) {
+            if (hideCounts.getOrDefault(gameAppId, 0) != hideCountBefore) {
                 dataStoreService.close(gameAppId, DataStoreScope.LIVE);
                 return null;
             }
@@ -310,12 +316,12 @@ public class RoomManager {
     static class RoomFullException extends RuntimeException {
     }
 
-    /** @return 준비하는 사이 비공개로 바뀐 게임이 있으면 null. 처음부터 다시 해야 한다 */
+    /** @return 준비하는 사이 이 게임이 비공개로 바뀌었으면 null. 처음부터 다시 해야 한다 */
     private Room tryJoin(long gameAppId, boolean draft, WebSocketSession session, String name, long memberId,
                          Set<String> owned) {
         int hideCountBefore;
         synchronized (this) {
-            hideCountBefore = hideCount;
+            hideCountBefore = hideCounts.getOrDefault(gameAppId, 0);
         }
         // 어느 버전의 방인지 먼저 정한다. DB를 읽으므로 락 밖에서 한다.
         GameApp gameApp = draft ? gameAppRepository.findById(gameAppId).orElseThrow() : gameAppService.findPublished(gameAppId);
@@ -349,7 +355,7 @@ public class RoomManager {
         }
 
         synchronized (this) {
-            if (hideCount != hideCountBefore) {
+            if (hideCounts.getOrDefault(gameAppId, 0) != hideCountBefore) {
                 dataStoreService.close(gameAppId, scope);
                 return null;
             }
@@ -373,7 +379,7 @@ public class RoomManager {
         Room[] holder = new Room[1];
         Room room;
         try {
-            room = new Room(key, gameApp.getTitle(), draft, privateRoom, privateRoomEmptyGraceMs, place, this,
+            room = new Room(key, gameApp.getTitle(), draft, privateRoom, privateRoomEmptyGraceMs, pingIntervalMs, place, this,
                     () -> onClosed(holder[0], gameAppId, scope), mapper, store, gateway, grant, vocabularyService,
                     products, error -> scriptErrorService.record(gameAppId, version, error));
         } catch (RuntimeException e) {
@@ -386,14 +392,28 @@ public class RoomManager {
         return room;
     }
 
-    /** 목록 화면의 "플레이 중인 인원"용. 들어오는 중인 사람도 센다. 그 게임의 모든 버전, 모든 방을 더한다. */
-    public synchronized int playerCount(long gameAppId) {
-        String prefix = gameAppId + ":v";
-        int count = 0;
-        for (Map.Entry<String, Room> e : rooms.entrySet()) {
-            if (e.getKey().startsWith(prefix)) count += e.getValue().seats;
+    /**
+     * 넘긴 게임마다 지금 플레이 중인 회원 수. 공개 목록·상세에서 쓴다. ({@link RoomPlayingCounter}) 아무도 없는 게임은 키가 없다.
+     * 연결이 아니라 회원을 센다. 탭을 여러 개 열거나, 끊긴 옛 연결이 남은 채 다시 들어와도 한 명이다.
+     * 다시 발행하기 전의 옛 버전 방도 더한다. 빼면 다시 발행할 때마다 플레이하던 사람이 사라진 것처럼 보인다.
+     * 테스트 플레이(초안) 방과 비공개 방은 공개된 플레이가 아니므로 세지 않는다.
+     */
+    synchronized Map<Long, Integer> countPlaying(Collection<Long> gameAppIds) {
+        Map<Long, Set<Long>> memberIds = new HashMap<>();
+        for (Room room : rooms.values()) {
+            if (room.closed || room.isDraft() || room.isPrivate() || !gameAppIds.contains(room.gameAppId())) continue;
+            memberIds.computeIfAbsent(room.gameAppId(), id -> new HashSet<>()).addAll(room.presentMemberIds());
         }
-        return count;
+        Map<Long, Integer> result = new HashMap<>();
+        memberIds.forEach((gameAppId, ids) -> {
+            if (!ids.isEmpty()) result.put(gameAppId, ids.size());
+        });
+        return result;
+    }
+
+    /** 그 게임의 연결 수(들어오는 중인 것 포함). 모든 버전, 모든 방을 더한다. 테스트에서 쓴다. */
+    public synchronized int playerCount(long gameAppId) {
+        return seatsByRoom(gameAppId).stream().mapToInt(Integer::intValue).sum();
     }
 
     /** 그 게임의 방 수. 테스트에서 방이 몇 개 열렸는지 본다. */
@@ -465,7 +485,7 @@ public class RoomManager {
     }
 
     /**
-     * 운영자가 비공개로 바꾼 게임의 방을 모두 닫는다. 비공개가 DB에 커밋된 뒤에 불리므로 그 뒤의 입장은 거절된다.
+     * 운영자가 비공개로 바꿨거나 제작자가 공개를 내린 게임의 방을 모두 닫는다. 비공개가 DB에 커밋된 뒤에 불리므로 그 뒤의 입장은 거절된다.
      * 비공개 요청을 처리하는 스레드에서 불리므로, 방이 닫힐 때까지 기다리지 않는다.
      */
     @TransactionalEventListener
@@ -473,7 +493,7 @@ public class RoomManager {
         String prefix = event.gameAppId() + ":v";
         List<Room> targets = new ArrayList<>();
         synchronized (this) {
-            hideCount++;
+            hideCounts.merge(event.gameAppId(), 1, Integer::sum);
             rooms.values().removeIf(room -> {
                 // 이미 스스로 닫히는 중인 방은 두면 된다. 여기서 또 닫으면 저장소를 두 번 돌려준다
                 if (!room.key.startsWith(prefix) || room.closed) return false;

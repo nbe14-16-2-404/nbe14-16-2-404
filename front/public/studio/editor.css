@@ -151,6 +151,21 @@ textarea#script {
   background: #f1f3f5;
   font-size: 13px;
 }
+/* 목록을 내려도 거르는 중인 것과 안 보이는 블록 안내가 보이게 한다 */
+.tree-find {
+  position: sticky;
+  top: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid #eee;
+  background: #fbfbfc;
+}
+.tree-find input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
 .tree-label {
   padding: 6px 10px 2px;
   font-size: 12px;
@@ -164,6 +179,7 @@ textarea#script {
 .tree-item {
   padding: 3px 10px 3px 20px;
   cursor: pointer;
+  user-select: none; /* Shift+클릭으로 글자가 선택되지 않게 */
   font-size: 13px;
 }
 .tree-item:hover {
@@ -218,6 +234,14 @@ textarea#script {
 .props fieldset input {
   width: 100% !important;
   min-width: 0;
+}
+.props #props-align {
+  display: grid;
+  grid-template-columns: auto repeat(4, minmax(0, 1fr));
+  align-items: center;
+}
+#props-align .btn {
+  padding: 3px 0;
 }
 .props textarea {
   width: calc(100% - 20px);
@@ -345,6 +369,50 @@ textarea#script {
   font-size: 11.5px;
   line-height: 1.45;
 }
+.script-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 320px;
+  max-width: 40%;
+  background: #f8f9fa;
+  border-left: 1px solid #ddd;
+  padding: 8px;
+  font-size: 12px;
+}
+.script-search input {
+  padding: 4px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+.script-search ul {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.script-search li button {
+  display: block;
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.script-search li button:hover {
+  background: #e9ecef;
+}
+.script-search :is(b, code) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
 
 /* 에디터 설정 패널 */
 .props label textarea {
@@ -383,6 +451,24 @@ textarea#script {
   flex-direction: column;
   gap: 4px;
 }
+.test-data-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.test-data-list b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.test-data-list code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .script-error-list {
   list-style: none;
   margin: 0;
@@ -408,6 +494,32 @@ textarea#script {
 }
 .script-error-list .old code {
   color: #777;
+}
+.product-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.product-form {
+  display: grid !important;
+  grid-template-columns: 1fr auto;
+  gap: 4px !important;
+  padding: 0 !important;
+}
+.product-form input {
+  width: 100% !important;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+.product-form input[name="productCode"],
+.product-form input[name="productName"] {
+  grid-column: 1 / -1;
 }
 .secret-form {
   display: flex;
@@ -442,4 +554,59 @@ textarea#script {
 .blocked div {
   display: flex;
   gap: 8px;
+}
+
+.row-dialog {
+  width: 300px;
+  padding: 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+.row-dialog::backdrop {
+  background: rgb(0 0 0 / 20%);
+}
+.row-dialog h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+.row-dialog fieldset {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.row-dialog input {
+  width: 64px;
+}
+.row-dialog .row-error {
+  color: #c0392b;
+}
+.row-dialog div {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.lost-draft {
+  max-width: 420px;
+  padding: 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+.lost-draft::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.lost-draft p {
+  margin: 0 0 14px;
+  line-height: 1.5;
+}
+.lost-draft div {
+  display: flex;
+  gap: 8px;
+}
+
+/* "여러 값"인 숫자 칸은 화살표 버튼도 숨긴다. 이유는 props-panel.js 의 form keydown */
+#props input[type="number"]:placeholder-shown {
+  appearance: textfield;
+}
+#props input[type="number"]:placeholder-shown::-webkit-inner-spin-button {
+  display: none; /* Chrome, Safari 는 위 규칙만으로는 눌린다 */
 }

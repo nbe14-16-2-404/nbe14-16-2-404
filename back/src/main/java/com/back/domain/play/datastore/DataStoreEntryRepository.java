@@ -16,4 +16,8 @@ public interface DataStoreEntryRepository extends JpaRepository<DataStoreEntry, 
     @Modifying
     @Query("delete from DataStoreEntry e where e.gameAppId = :gameAppId")
     void deleteAllByGameAppId(long gameAppId);
+
+    @Modifying
+    @Query("delete from DataStoreEntry e where e.gameAppId = :gameAppId and e.scope = :scope")
+    void deleteAllByGameAppIdAndScope(long gameAppId, DataStoreScope scope);
 }

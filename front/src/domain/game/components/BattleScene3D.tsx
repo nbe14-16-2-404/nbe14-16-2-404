@@ -4,6 +4,9 @@ import { useEffect, useRef } from "react";
 
 // 게임 에디터와 같은 엔진(public/studio/engine.js)을 쓴다. 3D를 고른 사람만 받도록 화면에 그릴 때 불러온다.
 type Engine = typeof import("../../../../public/studio/engine.js");
+type Avatar = ReturnType<
+  typeof import("../../../../public/studio/avatar.js").createAvatar
+>;
 type SceneView = InstanceType<Engine["SceneView"]>;
 
 type Props = {
@@ -17,13 +20,14 @@ type Props = {
 type Side = "user" | "bot";
 
 // 사용자는 왼쪽, 봇은 오른쪽에 서서 서로 마주 본다.
-// 아바타는 얼굴이 -z 쪽이라, y축으로 돌려 사용자는 +x(봇 쪽), 봇은 -x(사용자 쪽)를 보게 한다.
+// 아바타는 얼굴이 -z 쪽이라, y축으로 90도 돌리면 서로를 똑바로 본다.
+// 그러면 옆모습만 보여서, 45도를 더 돌려 표정이 화면에 보이게 한다.
 const SIDES: Record<
   Side,
   { x: number; color: string; name: string; rotation: number }
 > = {
-  user: { x: -6, color: "#4c8bf5", name: "나", rotation: -Math.PI / 2 },
-  bot: { x: 6, color: "#f59f4c", name: "봇", rotation: Math.PI / 2 },
+  user: { x: -6, color: "#4c8bf5", name: "나", rotation: -Math.PI * 0.75 },
+  bot: { x: 6, color: "#c02026", name: "세종 봇", rotation: Math.PI * 0.75 },
 };
 
 // 아바타 중심 높이. 엔진의 캐릭터는 키가 4라서, 중심을 2에 두면 발이 땅(y=0)에 닿는다.
@@ -106,71 +110,88 @@ export default function BattleScene3D({
     let disposed = false;
     let frame = 0;
     let view: SceneView | null = null;
-    const avatars: Record<Side, { position: { y: number } } | null> = {
+    const avatars: Record<Side, Avatar | null> = {
       user: null,
       bot: null,
     };
 
-    import("../../../../public/studio/engine.js")
-      .then(({ SceneView, createAvatar }) => {
-        if (disposed) return;
+    Promise.all([
+      import("../../../../public/studio/engine.js"),
+      import("../../../../public/studio/avatar.js"),
+      import("../../../../public/studio/mascot.js"),
+    ])
+      .then(
+        ([
+          { SceneView },
+          { createAvatar },
+          { animateMascot, attachMascot },
+        ]) => {
+          if (disposed) return;
 
-        try {
-          view = new SceneView(container, { background: "#dff1ff" });
-        } catch {
-          // WebGL을 쓸 수 없는 기기면 three.js가 장면을 만들다 예외를 던진다.
-          onUnavailableRef.current();
-          return;
-        }
-        const scene = view;
-
-        // 두 사람이 서 있는 땅
-        scene.upsertPart({
-          id: "ground",
-          position: [0, -0.5, 0],
-          size: [30, 1, 14],
-          color: "#8fd18f",
-        });
-
-        for (const side of ["user", "bot"] as const) {
-          const avatar = createAvatar(SIDES[side].name, SIDES[side].color);
-          avatar.position.set(SIDES[side].x, AVATAR_Y, 0);
-          avatar.rotation.y = SIDES[side].rotation;
-          scene.scene.add(avatar);
-          avatars[side] = avatar;
-          applyBubble(scene, side, wordsRef.current[side]);
-        }
-
-        // 두 사람과 말풍선이 한 화면에 들어오게, 정면 조금 위에서 내려다본다.
-        scene.persp.position.set(0, 7, 24);
-        scene.persp.lookAt(0, 4, 0);
-
-        viewRef.current = scene;
-
-        const draw = (time: number) => {
-          for (const side of ["user", "bot"] as const) {
-            // 서 있는 동안 살짝 위아래로 흔들어, 멈춘 그림이 아니라는 것을 보여 준다.
-            const avatar = avatars[side];
-            if (avatar)
-              avatar.position.y =
-                AVATAR_Y +
-                Math.sin(time / 400 + (side === "bot" ? 1.5 : 0)) * 0.15;
-
-            // 새 단어가 나온 직후에는 말풍선을 조금 크게 그렸다가 원래 크기로 줄인다.
-            const mesh = scene.meshes.get(bubbleId(side));
-            const part = scene.parts.get(bubbleId(side));
-            if (mesh && part) {
-              const left =
-                1 - (performance.now() - popAtRef.current[side]) / POP_MILLIS;
-              const k = 1 + 0.2 * Math.max(0, left);
-              mesh.scale.set(part.size[0] * k, part.size[1] * k, part.size[2]);
-            }
+          try {
+            view = new SceneView(container, { background: "#dff1ff" });
+          } catch {
+            // WebGL을 쓸 수 없는 기기면 three.js가 장면을 만들다 예외를 던진다.
+            onUnavailableRef.current();
+            return;
           }
-          scene.render();
+          const scene = view;
+
+          // 두 사람이 서 있는 땅
+          scene.upsertPart({
+            id: "ground",
+            position: [0, -0.5, 0],
+            size: [30, 1, 14],
+            color: "#8fd18f",
+          });
+
+          for (const side of ["user", "bot"] as const) {
+            const avatar = createAvatar(SIDES[side].name, SIDES[side].color);
+            avatar.position.set(SIDES[side].x, AVATAR_Y, 0);
+            avatar.rotation.y = SIDES[side].rotation;
+            scene.scene.add(avatar);
+            // 둘 다 세종대왕이고, 곤룡포의 색으로 구분한다
+            void attachMascot(avatar);
+            avatars[side] = avatar;
+            applyBubble(scene, side, wordsRef.current[side]);
+          }
+
+          // 두 사람과 말풍선이 한 화면에 들어오게, 정면 조금 위에서 내려다본다.
+          scene.persp.position.set(0, 7, 24);
+          scene.persp.lookAt(0, 4, 0);
+
+          viewRef.current = scene;
+
+          let last = performance.now();
+          const draw = (time: number) => {
+            // 다른 탭에 오래 있다 와도 동작이 튀지 않게 한 번에 0.05초까지만 재생한다
+            const dt = Math.max(0, Math.min(0.05, (time - last) / 1000));
+            last = time;
+            for (const side of ["user", "bot"] as const) {
+              // 제자리에 서 있으므로 숨 쉬는 대기 동작만 재생한다.
+              const avatar = avatars[side];
+              if (avatar) animateMascot(avatar, 0, true, dt);
+
+              // 새 단어가 나온 직후에는 말풍선을 조금 크게 그렸다가 원래 크기로 줄인다.
+              const mesh = scene.meshes.get(bubbleId(side));
+              const part = scene.parts.get(bubbleId(side));
+              if (mesh && part) {
+                const left =
+                  1 - (performance.now() - popAtRef.current[side]) / POP_MILLIS;
+                const k = 1 + 0.2 * Math.max(0, left);
+                mesh.scale.set(
+                  part.size[0] * k,
+                  part.size[1] * k,
+                  part.size[2],
+                );
+              }
+            }
+            scene.render();
+            frame = requestAnimationFrame(draw);
+          };
           frame = requestAnimationFrame(draw);
-        };
-        frame = requestAnimationFrame(draw);
-      })
+        },
+      )
       .catch(() => {
         // 엔진 파일을 받지 못하면(네트워크 오류 등) 3D를 포기하고 2D로 돌아간다.
         if (!disposed) onUnavailableRef.current();

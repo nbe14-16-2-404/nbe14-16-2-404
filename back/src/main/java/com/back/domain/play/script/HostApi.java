@@ -24,11 +24,55 @@ public final class HostApi {
 
         void destroyPart(String id);
 
+        /** 블록을 지금 자리에서 그 자리까지 천천히 옮기기 시작한다. 도착하면 "moved" 이벤트({ids: [블록 id]})로 알린다. 이미 움직이고 있으면 앞의 이동은 알리지 않고 버린다 */
+        void movePart(String id, String positionJson, double seconds);
+
+        /** 블록의 지금 자리. 움직이는 동안에는 스크립트 쪽 사본이 낡아서 물어본다 */
+        String partPosition(String id);
+
+        /** 스크립트가 이 블록의 클릭을 받기 시작했다. 클릭하면 "click" 이벤트({playerId, partId})를 보낸다 */
+        void setClickable(String id);
+
+        /** 스크립트가 이 키(대문자나 숫자 한 글자)를 받기 시작했다. 누르면 "key" 이벤트({playerId, key})를 보낸다 */
+        void listenKey(String key);
+
+        /** 받는 키가 무엇을 하는지 플레이 화면에 보여 줄 설명을 정한다. 빈 글자나 빈칸뿐이면 설명을 지운다 */
+        void setKeyLabel(String key, String label);
+
+        /** 이 플레이어에게만 보일 키 설명을 정한다. 빈 글자나 빈칸뿐이면 숨기고, null 이면 다시 모두의 설명을 따른다 */
+        void setPlayerKeyLabel(String playerId, String key, String label);
+
         String playerPosition(String playerId);
 
         void respawn(String playerId);
 
+        /** 되살아날 자리. positionJson 이 null 이면 시작 지점 */
+        void setRespawnPosition(String playerId, String positionJson);
+
+        /** 이 플레이어의 걷는 속도와 뛰어오르는 힘, Space 를 일찍 떼면 낮게 뛰는지. 실제로 움직이는 것은 화면이라 화면에 알려 준다 */
+        void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump);
+
+        /** 위로 튕긴다. power 는 뛰어오르는 힘과 같은 단위 */
+        void launchPlayer(String playerId, double power);
+
+        /** 이 플레이어 화면 위쪽에 계속 떠 있는 글자. @return 길이와 줄 수를 넘는 부분을 자른 값 */
+        String setScreenText(String playerId, String text);
+
+        /** 화면에 질문과 버튼을 띄운다. 앞의 질문은 바뀐다. 누르면 "answer" 이벤트({playerId, id, choice})를 보낸다. choice 는 0부터 센 순서다. @return 앞의 질문에 이미 눌렀지만 아직 알리지 않은 답. 없으면 -1 */
+        int ask(String playerId, int askId, String question, String choicesJson);
+
+        /** 시간이 끝나 질문을 닫는다. @return 이미 눌렀지만 아직 "answer" 로 알리지 않은 답. 없으면 -1 */
+        int closeQuestion(String playerId);
+
         void message(String playerId, String text);
+
+        /** 캐릭터의 색. "#rrggbb" */
+        void setPlayerColor(String playerId, String color);
+
+        /** 캐릭터의 투명도. 0(보임)~1(안 보임) */
+        void setPlayerTransparency(String playerId, double transparency);
+
+        void setPlayerScale(String playerId, double scale);
 
         void broadcast(String text);
 
@@ -55,6 +99,12 @@ public final class HostApi {
 
         /** 단어장 저장 시작. 결과는 나중에 "vocabulary" 이벤트({id, error})로 온다. 성공이면 error가 없다. @return 바로 거절하면 이유, 아니면 null */
         String saveToVocabulary(int requestId, String playerId, String word);
+
+        /** 사전 명사 확인 시작. 결과는 나중에 "noun" 이벤트({id, noun} 또는 {id, error})로 온다. @return 바로 거절하면 이유, 아니면 null */
+        String checkNoun(int requestId, String word);
+
+        /** 사전 명사 고르기 시작. 결과는 나중에 "randomNoun" 이벤트({id, word} 또는 {id, error})로 온다. 고를 단어가 없으면 word가 없다. @return 바로 거절하면 이유, 아니면 null */
+        String randomNoun(int requestId, String firstChar, int maxLength);
 
         /** 이 게임의 주인이 등록한 상품인지. 스크립트가 방 루프에서 제한 없이 부를 수 있으므로 DB를 읽지 말고, 방을 열 때 읽어 둔 목록으로 답한다 */
         boolean hasProduct(String code);
@@ -100,6 +150,36 @@ public final class HostApi {
     }
 
     @HostAccess.Export
+    public void movePart(String id, String positionJson, double seconds) {
+        target.movePart(id, positionJson, seconds);
+    }
+
+    @HostAccess.Export
+    public String partPosition(String id) {
+        return target.partPosition(id);
+    }
+
+    @HostAccess.Export
+    public void setClickable(String id) {
+        target.setClickable(id);
+    }
+
+    @HostAccess.Export
+    public void listenKey(String key) {
+        target.listenKey(key);
+    }
+
+    @HostAccess.Export
+    public void setKeyLabel(String key, String label) {
+        target.setKeyLabel(key, label);
+    }
+
+    @HostAccess.Export
+    public void setPlayerKeyLabel(String playerId, String key, String label) {
+        target.setPlayerKeyLabel(playerId, key, label);
+    }
+
+    @HostAccess.Export
     public String playerPosition(String playerId) {
         return target.playerPosition(playerId);
     }
@@ -110,8 +190,53 @@ public final class HostApi {
     }
 
     @HostAccess.Export
+    public void setRespawnPosition(String playerId, String positionJson) {
+        target.setRespawnPosition(playerId, positionJson);
+    }
+
+    @HostAccess.Export
+    public void setMovement(String playerId, double walkSpeed, double jumpPower, boolean variableJump) {
+        target.setMovement(playerId, walkSpeed, jumpPower, variableJump);
+    }
+
+    @HostAccess.Export
+    public void launchPlayer(String playerId, double power) {
+        target.launchPlayer(playerId, power);
+    }
+
+    @HostAccess.Export
+    public String setScreenText(String playerId, String text) {
+        return target.setScreenText(playerId, text);
+    }
+
+    @HostAccess.Export
+    public int ask(String playerId, int askId, String question, String choicesJson) {
+        return target.ask(playerId, askId, question, choicesJson);
+    }
+
+    @HostAccess.Export
+    public int closeQuestion(String playerId) {
+        return target.closeQuestion(playerId);
+    }
+
+    @HostAccess.Export
     public void message(String playerId, String text) {
         target.message(playerId, text);
+    }
+
+    @HostAccess.Export
+    public void setPlayerColor(String playerId, String color) {
+        target.setPlayerColor(playerId, color);
+    }
+
+    @HostAccess.Export
+    public void setPlayerTransparency(String playerId, double transparency) {
+        target.setPlayerTransparency(playerId, transparency);
+    }
+
+    @HostAccess.Export
+    public void setPlayerScale(String playerId, double scale) {
+        target.setPlayerScale(playerId, scale);
     }
 
     @HostAccess.Export
@@ -172,6 +297,16 @@ public final class HostApi {
     @HostAccess.Export
     public String saveToVocabulary(int requestId, String playerId, String word) {
         return target.saveToVocabulary(requestId, playerId, word);
+    }
+
+    @HostAccess.Export
+    public String checkNoun(int requestId, String word) {
+        return target.checkNoun(requestId, word);
+    }
+
+    @HostAccess.Export
+    public String randomNoun(int requestId, String firstChar, int maxLength) {
+        return target.randomNoun(requestId, firstChar, maxLength);
     }
 
     @HostAccess.Export

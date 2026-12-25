@@ -1,22 +1,46 @@
 // 플레이 화면과 에디터가 함께 쓰는 "엔진" 부분.
-//
-//  - SceneView: 블록(Part) 목록을 Three.js 장면으로 그린다. 3D 는 원근 카메라, 2D 는 옆에서 보는 직교 카메라.
-//  - moveAndCollide: 내 캐릭터 이동·충돌 계산. 로블록스처럼 자기 캐릭터 물리는 각자 브라우저가 계산한다.
-//
-// 블록은 회전이 없는 직육면체(AABB)라서 충돌은 "상자끼리 겹치는가"만 보면 된다.
+// 블록(Part) 목록을 Three.js 장면으로 그린다. 3D 는 원근 카메라, 2D 는 옆에서 보는 직교 카메라.
+// 캐릭터의 모습은 avatar.js, 충돌 계산은 physics.js 에 있다.
 import * as THREE from "three";
 
-/** 캐릭터 상자의 반 크기 (가로 2, 키 4, 깊이 2). 서버 Room.PLAYER_HALF 와 같아야 한다 */
-export const PLAYER_HALF = [1, 2, 1];
-export const GRAVITY = 60;
-export const WALK_SPEED = 16;
-export const JUMP_SPEED = 22;
+import { MAX_LAYER, MAX_SIZE } from "./part-limits.js";
+
+/** 배경색을 고르지 않은 맵의 하늘색. 서버 Place.DEFAULT_SKY_COLOR 와 같아야 한다 */
+export const DEFAULT_SKY_COLOR = "#bfe3ff";
+
+// 2D에서 블록의 순서(layer)는 보이는 메시만 z로 밀어서 나타낸다. 직교 카메라라 밀어도 크기와 자리는 그대로고, 깊이 검사, 투명한 블록의
+// 정렬, 클릭한 블록 고르기가 모두 z를 보므로 따로 맞출 것이 없다. renderOrder는 불투명한 블록과 투명한 블록 사이에는 듣지 않아 쓰지 않는다.
+// 한 칸은 가장 두꺼운 블록(part-limits.js의 MAX_SIZE)의 절반보다 커야 두께와 상관없이 순서가 지켜진다.
+const LAYER_GAP = MAX_SIZE / 2 + 100;
+/** 2D 카메라의 z. 가장 앞 순서의 가장 두꺼운 블록보다 앞이다. 클릭하는 광선도 여기서 나간다 */
+const ORTHO_Z = LAYER_GAP * (MAX_LAYER + 2);
+/** 2D 에디터 격자의 z. 가장 뒤 순서의 블록보다 뒤다 */
+export const GRID_Z = -LAYER_GAP * (MAX_LAYER + 1);
+
+/** 2D 카메라. 가로세로 범위는 SceneView.resize 가 맞춘다 */
+export function createOrthoCamera() {
+  // far를 ORTHO_Z의 꼭 두 배로 두지 않는다. z=0이 깊이 0이 되면 OrbitControls의 아주 작은 기울기 오차가 반올림으로 사라지지 않아,
+  // 순서가 같은 투명한 블록이 만든 순서가 아니라 높이 순으로 그려진다.
+  const far = ORTHO_Z * 2.1;
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, far);
+  camera.position.set(0, 5, ORTHO_Z);
+  return camera;
+}
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
+export const UNIT_EDGES = new THREE.EdgesGeometry(UNIT_BOX);
+/** 상자가 아닌 블록의 모양. 상자처럼 1x1x1 안에 꽉 차게 만들어 size 만큼 늘려 쓴다 */
+const UNIT_SHAPES = new Map([
+  ["Ball", new THREE.SphereGeometry(0.5, 24, 12)],
+  ["Cylinder", new THREE.CylinderGeometry(0.5, 0.5, 1, 24)],
+]);
+const SHARED_GEOMETRIES = [UNIT_BOX, UNIT_EDGES, ...UNIT_SHAPES.values()];
 
 export class SceneView {
-  constructor(container, { dimension = "3d", background = "#bfe3ff" } = {}) {
+  constructor(
+    container,
+    { dimension = "3d", background = DEFAULT_SKY_COLOR } = {},
+  ) {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -34,8 +58,7 @@ export class SceneView {
     this.persp.position.set(30, 30, 40);
     this.persp.lookAt(0, 0, 0);
     this.orthoHeight = 36; // 2D 화면에 보이는 세로 길이(단위)
-    this.ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
-    this.ortho.position.set(0, 5, 100);
+    this.ortho = createOrthoCamera();
 
     /** id -> part 데이터 */
     this.parts = new Map();
@@ -56,6 +79,7 @@ export class SceneView {
 
   setDimension(dimension) {
     this.dimension = dimension === "2d" ? "2d" : "3d";
+    for (const part of this.parts.values()) this.placeMesh(part);
     this.resize();
   }
 
@@ -76,7 +100,7 @@ export class SceneView {
     this.ortho.updateProjectionMatrix();
   }
 
-  /** 블록 추가 또는 갱신. 메시는 1x1x1 상자를 size 만큼 늘려서(scale) 쓴다 */
+  /** 블록 추가 또는 갱신. 메시는 1x1x1 모양을 size 만큼 늘려서(scale) 쓴다 */
   upsertPart(part) {
     this.parts.set(part.id, part);
     let mesh = this.meshes.get(part.id);
@@ -93,15 +117,20 @@ export class SceneView {
         }),
       );
       mesh.add(edges);
+      mesh.userData.edges = edges;
       mesh.userData.partId = part.id;
       this.scene.add(mesh);
       this.meshes.set(part.id, mesh);
     }
-    mesh.position.set(...part.position);
+    mesh.geometry = UNIT_SHAPES.get(part.shape) ?? UNIT_BOX;
+    mesh.userData.edges.visible = mesh.geometry === UNIT_BOX;
+    this.placeMesh(part);
     mesh.scale.set(...part.size);
     const t = part.transparency || 0;
     const base = mesh.userData.base;
     base.color.set(part.color);
+    // 불투명한 재질의 셰이더는 opacity 를 무시한다. 투명과 불투명 사이를 오가면 셰이더를 다시 고르게 해야 한다
+    if (base.transparent !== t > 0) base.needsUpdate = true;
     base.transparent = t > 0;
     base.opacity = 1 - t;
     base.depthWrite = t < 0.5;
@@ -110,9 +139,22 @@ export class SceneView {
     return mesh;
   }
 
-  /** text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 내용이 바뀔 때만 다시 그린다 */
+  /** 블록의 자리만 옮긴다. 움직이는 블록을 매 프레임 옮길 때 쓴다 */
+  movePart(id, position) {
+    const part = this.parts.get(id);
+    part.position = position;
+    this.placeMesh(part);
+  }
+
+  /** 메시를 블록의 자리에 둔다. 2D에서는 순서(layer)만큼 z를 민다. 그래서 메시의 z는 블록의 z가 아닐 수 있다 */
+  placeMesh({ id, position: [x, y, z], layer = 0 }) {
+    const offset = this.dimension === "2d" ? layer * LAYER_GAP : 0;
+    this.meshes.get(id).position.set(x, y, z + offset);
+  }
+
+  /** 상자에 text 가 있으면 앞(+z)·뒤(-z) 면에 글자 그림을 붙인다. 다른 모양에는 평평한 앞뒷면이 없어 붙이지 않는다. 내용이 바뀔 때만 다시 그린다 */
   applyText(mesh, part) {
-    const text = part.text || "";
+    const text = (mesh.geometry === UNIT_BOX && part.text) || "";
     const key = [
       text,
       part.color,
@@ -179,6 +221,22 @@ export class SceneView {
     for (const id of [...this.meshes.keys()]) this.removePart(id);
   }
 
+  /**
+   * 화면의 그 자리에 보이는 블록의 id. 없으면 null. 자리는 마우스 이벤트의 clientX, clientY 로 준다. 고르는 규칙은 pickPart 에 있다.
+   */
+  partAt(clientX, clientY, isTarget) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(
+      new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      ),
+      this.camera,
+    );
+    return pickPart(ray, [...this.meshes.values()], isTarget);
+  }
+
   render() {
     this.renderer.render(this.scene, this.camera);
   }
@@ -191,13 +249,10 @@ export class SceneView {
     this.resizeObserver.disconnect();
     this.clearParts();
     this.scene.traverse((object) => {
-      // 블록이 같이 쓰는 상자 모양은 다음 장면에서도 쓰므로 남긴다.
-      if (
-        object.geometry &&
-        object.geometry !== UNIT_BOX &&
-        object.geometry !== UNIT_EDGES
-      )
+      // 블록이 같이 쓰는 모양은 다음 장면에서도 쓰므로 남긴다.
+      if (object.geometry && !SHARED_GEOMETRIES.includes(object.geometry))
         object.geometry.dispose();
+      object.skeleton?.dispose();
       const materials = Array.isArray(object.material)
         ? object.material
         : object.material
@@ -214,65 +269,16 @@ export class SceneView {
   }
 }
 
-/** 캐릭터 모양: 몸통 상자 + 머리 위 이름표 */
-export function createAvatar(name, color) {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(
-      PLAYER_HALF[0] * 2,
-      PLAYER_HALF[1] * 2 - 1.2,
-      PLAYER_HALF[2] * 2,
-    ),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.6 }),
+/**
+ * 광선이 가장 먼저 닿는 블록의 id. 없으면 null.
+ * 앞의 블록이 가리면 뒤의 블록은 나오지 않는다. 안 보이는 블록은 가리지 않는 것으로 보고, isTarget 이 true 면 고를 수 있다.
+ */
+export function pickPart(ray, meshes, isTarget) {
+  const [hit] = ray.intersectObjects(
+    meshes.filter((mesh) => mesh.visible || isTarget(mesh.userData.partId)),
+    false,
   );
-  body.position.y = -0.6;
-  const head = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 1.2, 1.2),
-    new THREE.MeshStandardMaterial({ color: "#ffd8a8" }),
-  );
-  head.position.y = PLAYER_HALF[1] - 0.6;
-  const face = new THREE.Mesh(
-    new THREE.BoxGeometry(0.8, 0.2, 0.05),
-    new THREE.MeshBasicMaterial({ color: "#333333" }),
-  );
-  face.position.set(0, PLAYER_HALF[1] - 0.5, -0.62); // -z 쪽이 앞
-  group.add(body, head, face);
-  group.add(makeLabel(name));
-  return group;
-}
-
-/** 나간 플레이어의 캐릭터가 쓰던 그래픽 메모리를 돌려준다 */
-export function disposeAvatar(avatar) {
-  avatar.traverse((o) => {
-    o.geometry?.dispose();
-    o.material?.map?.dispose();
-    o.material?.dispose();
-  });
-}
-
-function makeLabel(text) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  ctx.font = "bold 30px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = "rgba(0,0,0,0.6)";
-  ctx.strokeText(text, 128, 32);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(text, 128, 32);
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: new THREE.CanvasTexture(canvas),
-      depthTest: false,
-    }),
-  );
-  sprite.scale.set(6, 1.5, 1);
-  sprite.position.y = PLAYER_HALF[1] + 1.2;
-  sprite.renderOrder = 10;
-  return sprite;
+  return hit ? hit.object.userData.partId : null;
 }
 
 // 글자 그림은 블록마다 하나씩이라, 글자 블록이 수백 개면 브라우저가 메모리를 GB 단위로 쓴다.
@@ -324,52 +330,4 @@ function makeTextTexture(text, bg, w, h, scale) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
-}
-
-function overlaps(c, part) {
-  for (let i = 0; i < 3; i++) {
-    if (Math.abs(c[i] - part.position[i]) >= PLAYER_HALF[i] + part.size[i] / 2)
-      return false;
-  }
-  return true;
-}
-
-/**
- * 캐릭터를 vel 만큼 움직이고 블록과 부딪히면 멈춘다.
- * 축(x → z → y)마다 따로 움직이고, 겹치면 그 축에서만 밀어낸다. 빠를 때 블록을 뚫지 않게 0.4 단위씩 나눠 움직인다.
- * @returns {boolean} 땅에 서 있는지
- */
-export function moveAndCollide(pos, vel, dt, parts, lockZ) {
-  const solids = parts.filter((p) => p.canCollide !== false);
-  const delta = [vel[0] * dt, vel[1] * dt, lockZ ? 0 : vel[2] * dt];
-  const steps = Math.max(1, Math.ceil(Math.max(...delta.map(Math.abs)) / 0.4));
-  let grounded = false;
-  for (let s = 0; s < steps; s++) {
-    for (const axis of [0, 2, 1]) {
-      const d = delta[axis] / steps;
-      if (d === 0) continue;
-      pos[axis] += d;
-      for (const p of solids) {
-        if (!overlaps(pos, p)) continue;
-        const sign = Math.sign(d);
-        pos[axis] =
-          p.position[axis] -
-          sign * (p.size[axis] / 2 + PLAYER_HALF[axis] + 1e-4);
-        if (axis === 1) {
-          if (d < 0) grounded = true;
-          vel[1] = 0;
-        }
-      }
-    }
-  }
-  // 움직이는 발판이 캐릭터를 파고들었으면 위로 올려준다
-  for (const p of solids) {
-    if (overlaps(pos, p) && pos[1] > p.position[1]) {
-      pos[1] = p.position[1] + p.size[1] / 2 + PLAYER_HALF[1] + 1e-4;
-      vel[1] = Math.max(vel[1], 0);
-      grounded = true;
-    }
-  }
-  if (lockZ) pos[2] = 0;
-  return grounded;
 }

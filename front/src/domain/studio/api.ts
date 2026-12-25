@@ -3,9 +3,11 @@
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
+import { toLocationParams } from "../../../public/studio/error-location.js";
+
 type Schemas = components["schemas"];
 
-// 생성된 타입은 모든 필드를 필수로 만들어서, 발행 전에는 publishedAt이 null이라는 것을 모른다. 그래서 여기서 고친다.
+// 생성된 타입은 모든 필드를 필수로 만들어서, 발행 전이거나 공개를 내렸으면 publishedAt이 null이라는 것을 모른다. 그래서 여기서 고친다.
 export type GameAppDto = Omit<Schemas["GameAppDto"], "publishedAt"> & {
   publishedAt: string | null;
 };
@@ -13,6 +15,13 @@ export type GameAppDto = Omit<Schemas["GameAppDto"], "publishedAt"> & {
 export type GameAppPage = {
   content: GameAppDto[];
   pageable: Schemas["PageableDto"];
+};
+
+/** 내 게임 목록의 게임. 플레이 횟수와 플레이한 회원 수(주인 제외)는 주인에게만 온다. */
+export type MyGameAppDto = GameAppDto & { plays: number; players: number };
+
+export type MyGameAppPage = Omit<GameAppPage, "content"> & {
+  content: MyGameAppDto[];
 };
 
 export type GameTemplateDto = Schemas["GameTemplateDto"];
@@ -47,7 +56,7 @@ export async function call<T>(
 
 // GET /api/v1/game-apps/mine
 export function getMyGames(page: number, pageSize: number) {
-  return call<GameAppPage>(() =>
+  return call<MyGameAppPage>(() =>
     client.GET("/api/v1/game-apps/mine", {
       params: { query: { page, pageSize } },
     }),
@@ -70,6 +79,33 @@ export function createGame(title: string, startFrom: StartFrom) {
   );
 }
 
+// POST /api/v1/game-apps/{id}/duplicate. 상품·비밀키·저장값은 복사되지 않는다. 비공개 처리된 게임은 403-4.
+export function duplicateGame(id: number) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps/{id}/duplicate", {
+      params: { path: { id } },
+    }),
+  );
+}
+
+// POST /api/v1/game-apps/{id}/unpublish. 열린 방도 바로 닫힌다. 운영자가 비공개로 바꾼 게임은 403-4.
+export function unpublishGame(id: number) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps/{id}/unpublish", {
+      params: { path: { id } },
+    }),
+  );
+}
+
+// POST /api/v1/game-apps/{id}/republish. 마지막 공개 버전이 그대로 돌아온다. 운영자가 비공개로 바꾼 게임은 403-4.
+export function republishGame(id: number) {
+  return call<GameAppDto>(() =>
+    client.POST("/api/v1/game-apps/{id}/republish", {
+      params: { path: { id } },
+    }),
+  );
+}
+
 // DELETE /api/v1/game-apps/{id}. 발행 전 게임만. 발행했거나 비공개 처리됐거나 상품이 있거나 테스트 플레이 중이면 409-8.
 export function deleteGame(id: number) {
   return call<null>(() =>
@@ -78,5 +114,14 @@ export function deleteGame(id: number) {
 }
 
 // 에디터는 Next.js 화면이 아니라 정적 파일이다. <Link>·router가 아니라 일반 이동(<a>, location)으로 연다.
-export const editorUrl = (gameId: number) =>
-  `/studio/editor.html?game=${gameId}`;
+// at을 주면 그 파일의 그 줄을 연다. 에디터가 error-location.js의 readLocationParams로 읽는다.
+export const editorUrl = (
+  gameId: number,
+  at?: { name: string; line: number | null },
+) => {
+  const params = new URLSearchParams({
+    game: String(gameId),
+    ...(at && toLocationParams(at)),
+  });
+  return `/studio/editor.html?${params}`;
+};

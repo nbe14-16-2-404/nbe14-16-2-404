@@ -7,6 +7,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -57,6 +58,10 @@ public class GameVersion {
     @Column(nullable = false, length = 2)
     private String dimension;
 
+    /** 맵의 배경색(#rrggbb). 배경색 기능이 생기기 전에 저장한 게임은 null */
+    @Column(length = 7)
+    private String skyColor;
+
     // LONG32VARCHAR: PostgreSQL에서 text로 만들어진다. (@Lob을 쓰면 oid라는 별도 저장소로 가서 다루기 어렵다)
     /** 블록 목록(JSON 배열) */
     @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
@@ -75,34 +80,39 @@ public class GameVersion {
     private LocalDateTime savedAt;
 
     public GameVersion(GameApp gameApp, int version, String title, String description, List<String> allowedHosts,
-                       String dimension, String placeJson, String script, String modulesJson) {
+                       String dimension, String skyColor, String placeJson, String script,
+                       String modulesJson) {
         this.gameApp = gameApp;
         this.version = version;
-        write(title, description, allowedHosts, dimension, placeJson, script, modulesJson);
+        write(title, description, allowedHosts, dimension, skyColor, placeJson, script, modulesJson);
     }
 
     public void overwriteDraft(String title, String description, List<String> allowedHosts,
-                               String dimension, String placeJson, String script, String modulesJson) {
+                               String dimension, String skyColor, String placeJson, String script,
+                               String modulesJson) {
         if (version != DRAFT) throw new IllegalStateException("발행본은 바꿀 수 없습니다.");
-        write(title, description, allowedHosts, dimension, placeJson, script, modulesJson);
+        write(title, description, allowedHosts, dimension, skyColor, placeJson, script, modulesJson);
     }
 
     /** 초안을 그대로 복사해 발행본을 만든다. */
     public GameVersion copyAs(int newVersion) {
-        return new GameVersion(gameApp, newVersion, title, description, allowedHosts, dimension, placeJson, script,
-                modulesJson);
+        return new GameVersion(gameApp, newVersion, title, description, allowedHosts, dimension, skyColor, placeJson,
+                script, modulesJson);
     }
 
     private void write(String title, String description, List<String> allowedHosts,
-                       String dimension, String placeJson, String script, String modulesJson) {
+                       String dimension, String skyColor, String placeJson, String script,
+                       String modulesJson) {
         this.title = title;
         this.description = description;
         this.allowedHosts.clear();
         this.allowedHosts.addAll(allowedHosts);
         this.dimension = dimension;
+        this.skyColor = skyColor;
         this.placeJson = placeJson;
         this.script = script;
         this.modulesJson = modulesJson;
-        this.savedAt = LocalDateTime.now();
+        // DB는 마이크로초까지만 저장한다. 자르지 않으면 저장 응답으로 준 시각과 DB의 시각이 달라, 자기 저장과 겹쳤다고 잘못 거절한다
+        this.savedAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
     }
 }

@@ -7,10 +7,12 @@ import { useEffect, useState } from "react";
 
 import {
   FROM_LIST,
-  type GameAppDto,
+  type PublicGameAppDto,
   formatPublishedAt,
   gameAppUrl,
+  gameListUrl,
   getPublicGame,
+  readGameListParams,
 } from "@/domain/gameApp/api";
 import {
   type PrivateRoomDto,
@@ -20,6 +22,7 @@ import {
   playPrivateRoomUrl,
   playUrl,
 } from "@/domain/play/api";
+import ReportButton from "@/domain/report/components/ReportButton";
 import { loginUrl } from "@/global/auth/nextPath";
 
 // 플레이 링크 복사. 받은 사람이 링크를 열면 바로 그 게임의 플레이 화면으로 간다.
@@ -223,8 +226,10 @@ const NOT_FOUND_MSG = "게임을 찾을 수 없어요.";
 export default function GameAppPage() {
   const gameId = toGameId(useParams().id);
   // 게임 목록에서 들어왔으면 목록으로, 그 밖에는(로비, 주소로 바로 들어옴) 홈으로 돌아간다.
-  const isFromList = useSearchParams().get("from") === FROM_LIST;
-  const [game, setGame] = useState<GameAppDto | null>(null);
+  const searchParams = useSearchParams();
+  const isFromList = searchParams.get("from") === FROM_LIST;
+  const list = readGameListParams(searchParams);
+  const [game, setGame] = useState<PublicGameAppDto | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
@@ -255,7 +260,7 @@ export default function GameAppPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 p-4">
       <Link
-        href={isFromList ? "/game-apps" : "/"}
+        href={isFromList ? gameListUrl(list.kw, list.page) : "/"}
         className="text-sm text-gray-500 underline"
       >
         {isFromList ? "← 게임 목록" : "← 홈"}
@@ -285,6 +290,14 @@ export default function GameAppPage() {
             </dd>
             <dt className="text-gray-500">한 방 최대 인원</dt>
             <dd>{game.maxPlayers}명</dd>
+            {game.playingCount > 0 && (
+              <>
+                <dt className="text-gray-500">플레이 중</dt>
+                <dd className="font-bold text-green-700">
+                  {game.playingCount}명
+                </dd>
+              </>
+            )}
           </dl>
 
           <p className="text-sm break-words whitespace-pre-wrap">
@@ -301,6 +314,8 @@ export default function GameAppPage() {
           <ShareLinkButton gameId={game.id} />
 
           <PrivateRoomPanel gameId={game.id} maxPlayers={game.maxPlayers} />
+
+          <ReportButton game={game} />
         </>
       )}
     </div>
