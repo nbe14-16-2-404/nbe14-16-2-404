@@ -200,6 +200,27 @@ test("블록 하나라도 잘못되면 아무것도 바꾸지 않는다", async 
   assert.deepEqual(draft.place.parts, before);
 });
 
+test("블록의 모양과 앞뒤 순서, 맵의 배경색을 바꾼다", async () => {
+  const update = (change) =>
+    call("update_parts", { gameId: 7, update: [{ id: "base", ...change }] });
+
+  assert.equal((await update({ shape: "Ball", layer: -1 })).saved, true);
+  assert.equal(draft.place.parts[0].shape, "Ball");
+  assert.equal(draft.place.parts[0].layer, -1);
+  // 백엔드는 모르는 모양을 말없이 상자로, 범위 밖 순서를 끝값으로 바꾸므로 여기서 막는다
+  assert.ok((await update({ shape: "Cone" })).error);
+  assert.ok((await update({ layer: 11 })).error);
+
+  const game = await call("update_game_info", {
+    gameId: 7,
+    skyColor: "#102030",
+  });
+  assert.equal(game.skyColor, "#102030");
+  // 이름만 바꿀 때 배경색은 그대로 남는다
+  await call("update_game_info", { gameId: 7, title: "새 이름" });
+  assert.equal(draft.place.skyColor, "#102030");
+});
+
 test("다른 곳에서 로그인해 토큰이 풀리면 다시 로그인한다", async () => {
   await call("get_game", { gameId: 7 });
   validToken = "다른 곳에서 로그인";
@@ -230,9 +251,12 @@ test("긴 스크립트는 나눠 읽고, 끝까지 읽어야 덮어쓸 수 있�
 test("블록은 처음 값을 빼고 짧게 준다", async () => {
   Object.assign(draft.place.parts[0], {
     kind: "Part",
+    shape: "Block",
     transparency: 0,
+    layer: 0,
     canCollide: false,
     text: "",
+    locked: false,
   });
 
   const { parts } = await call("get_parts", { gameId: 7 });

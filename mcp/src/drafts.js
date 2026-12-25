@@ -113,7 +113,7 @@ export class Drafts {
       return this.platform.call("PUT", `/api/v1/game-apps/${gameId}/draft`, {
         ...edited,
         allowedHosts: draft.allowedHosts,
-        // 읽고 저장하는 사이에 에디터가 저장했으면 백엔드가 거절한다. 이 값을 모르는 백엔드는 무시한다
+        // 읽고 저장하는 사이에 에디터가 저장했으면 백엔드가 거절한다(409-11)
         baseSavedAt: draft.savedAt,
       });
     });

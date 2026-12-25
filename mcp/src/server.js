@@ -16,9 +16,12 @@ const PARTS_PER_PAGE = 100;
 // 백엔드 Part.java 의 처음 값. 대부분의 블록이 이 값이라 결과에서 뺀다
 const PART_DEFAULTS = {
   kind: "Part",
+  shape: "Block",
   transparency: 0,
+  layer: 0,
   canCollide: true,
   text: "",
+  locked: false,
 };
 const compact = (part) =>
   Object.fromEntries(
@@ -28,25 +31,40 @@ const compact = (part) =>
 const INSTRUCTIONS = `로블록스와 비슷한 게임 제작 플랫폼의 게임을 만들고 고친다. 게임은 블록으로 된 맵과 서버에서 실행되는 JavaScript(server.js 와 모듈)로 이루어진다.
 
 - 스크립트를 쓰기 전에 get_script_api 를 읽는다. 브라우저나 Node 의 기능은 쓸 수 없고, 거기 있는 것만 쓸 수 있다.
-- y 가 위쪽이다. position 은 블록의 중심이고 size 는 전체 길이다. 블록은 회전하지 않는다.
+- y 가 위쪽이다. position 은 블록의 중심이고 size 는 전체 길이다. 블록은 회전하지 않는다. 공과 원기둥도 부딪힐 때는 size 크기의 상자로 판정한다.
 - 캐릭터는 가로 2, 키 4, 깊이 2이다. 걷는 속도는 1초에 16, 점프 높이는 약 4, 제자리 높이로 건너뛸 수 있는 거리는 약 11이다.
 - 3d 게임은 시작할 때 -z 쪽을 바라본다. W 를 누르면 -z, D 를 누르면 +x 로 간다. 처음 보여 줄 것과 코스는 시작 지점의 -z 쪽에 둔다.
 - kind 가 Spawn 인 블록 위에서 시작한다. y 가 -80 보다 낮아지면 시작 지점으로 돌아간다.
-- 2d 게임은 옆에서 본다. 모든 블록의 z 는 0 이다.
+- 2d 게임은 옆에서 본다. 모든 블록의 z 는 0 이다. 앞뒤 순서는 layer 로 정한다.
+- locked 인 블록은 사용자가 움직이지 않게 잠근 것이다. 바꾸거나 지우기 전에 사용자에게 묻는다.
 - 여기서 바꾸는 것은 초안이다. 이미 공개한 게임은 바뀌지 않는다. 발행은 사용자가 에디터에서 직접 한다.
 - 스크립트를 실행해 볼 수는 없다. 저장할 때 문법 오류만 알 수 있으므로, 마치면 사용자에게 테스트 플레이 주소를 알려 주고 확인을 부탁한다.
-- 에디터를 열어 둔 사용자는 새로고침해야 바뀐 내용이 보인다. 새로고침하지 않고 저장하면 여기서 바꾼 것이 지워질 수 있다.`;
+- 에디터를 열어 둔 사용자는 새로고침해야 바뀐 내용이 보인다. 새로고침하지 않고 저장하면 에디터가 덮어쓸지 묻는데, 덮어쓰면 여기서 바꾼 것이 지워진다.
+- 저장이 409-11로 거절되면 그사이 에디터에서 먼저 저장한 것이다. 바뀐 내용을 다시 읽고 고친다.`;
 
 const vec3 = (min, max) => z.array(z.number().min(min).max(max)).length(3);
+const color = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, "'#rrggbb' 형식이어야 합니다");
 const partFields = {
   name: z.string().min(1).max(50).describe("스크립트에서 찾는 이름"),
   kind: z.enum(["Part", "Spawn"]).describe("Spawn 은 플레이어가 나타나는 지점"),
   position: vec3(-5000, 5000).describe("중심 [x, y, z]"),
   size: vec3(0.1, 2000).describe("가로, 높이, 깊이 [x, y, z]"),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "'#rrggbb' 형식이어야 합니다"),
+  shape: z
+    .enum(["Block", "Ball", "Cylinder"])
+    .describe("상자, 공, 세워 둔 원기둥"),
+  color,
   transparency: z.number().min(0).max(1).describe("0 불투명, 1 안 보임"),
+  layer: z
+    .number()
+    .int()
+    .min(-10)
+    .max(10)
+    .describe("2d 에서 그리는 순서. 클수록 앞에 보이고 캐릭터는 0이다"),
   canCollide: z.boolean().describe("false 면 통과할 수 있다"),
-  text: z.string().max(80).describe("앞뒷면에 쓰는 글자"),
+  text: z.string().max(80).describe("앞뒷면에 쓰는 글자. Block 에서만 보인다"),
+  locked: z.boolean().describe("에디터에서 실수로 옮기지 않게 잠근다"),
 };
 const { position, size, ...restFields } = partFields;
 const newPart = z.strictObject({
@@ -114,6 +132,7 @@ export function createServer(platform, { webUrl }) {
     title: draft.game.title,
     description: draft.game.description,
     dimension: draft.place.dimension,
+    skyColor: draft.place.skyColor,
     status: draft.game.status,
     partCount: draft.place.parts.length,
     files: listScripts(draft.place).map(({ name, code }) => ({
@@ -194,7 +213,7 @@ export function createServer(platform, { webUrl }) {
 
   readTool(
     "get_game",
-    "게임의 정보: 이름, 설명, 파일 목록, 블록 수, 문법 오류, 에디터와 테스트 플레이 주소",
+    "게임의 정보: 이름, 설명, 배경색, 파일 목록, 블록 수, 문법 오류, 에디터와 테스트 플레이 주소",
     { gameId },
     async ({ gameId }) => summary(await drafts.read(gameId)),
   );
@@ -292,17 +311,19 @@ export function createServer(platform, { webUrl }) {
 
   writeTool(
     "update_game_info",
-    "게임의 이름이나 설명을 바꾼다",
+    "게임의 이름, 설명, 배경색을 바꾼다",
     {
       gameId,
       title: z.string().trim().min(1).max(40).optional(),
       description: z.string().max(500).optional(),
+      skyColor: color.optional().describe("맵의 배경(하늘) 색"),
     },
-    async ({ gameId, title, description }) =>
+    async ({ gameId, title, description, skyColor }) =>
       summary(
         await drafts.edit(gameId, (draft) => {
           draft.title = title ?? draft.title;
           draft.description = description ?? draft.description;
+          draft.place.skyColor = skyColor ?? draft.place.skyColor;
         }),
       ),
   );
