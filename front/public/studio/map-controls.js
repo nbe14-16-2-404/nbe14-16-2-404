@@ -28,18 +28,22 @@ let gizmoMode = "translate";
 export function mountMapControls(sceneView, callbacks) {
   view = sceneView;
   ({ selectedParts, onDrag, onDragEnd, onClick } = callbacks);
-  // three.js 의 손잡이도 같은 pointerup 을 듣는다. 아래의 클릭 처리보다 먼저 만들어 받는 순서를 지킨다
   setupControls();
 
   // 클릭으로 선택 (드래그로 카메라를 돌린 경우는 제외)
   let downAt = null;
-  view.renderer.domElement.addEventListener("pointerdown", (e) => {
-    downAt = [e.clientX, e.clientY];
-  });
+  // 손잡이를 누른 것은 클릭이 아니다. 놓을 때는 three.js 가 누른 손잡이(axis)를 이미 지웠을 수 있어 누를 때 본다.
+  // 캔버스가 아니라 부모에서 들어야, 언제 만든 손잡이든 자기가 눌렸는지 정한 뒤에 받는다.
+  // 손잡이가 고른 블록의 가운데를 덮으므로, Shift+클릭은 손잡이 위에서도 클릭으로 본다. 아니면 그 블록을 선택에서 뺄 수 없다
+  view.renderer.domElement.parentElement.addEventListener(
+    "pointerdown",
+    (e) => {
+      downAt = gizmo.axis && !e.shiftKey ? null : [e.clientX, e.clientY];
+    },
+  );
   view.renderer.domElement.addEventListener("pointerup", (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4)
       return;
-    if (gizmo.dragging || gizmo.axis) return; // 기즈모 손잡이를 누른 것
     const rect = view.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
