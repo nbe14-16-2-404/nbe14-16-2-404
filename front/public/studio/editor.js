@@ -20,6 +20,7 @@ import { mountCodeEditor } from "./code-editor.js";
 import { DraftBackup } from "./draft-backup.js";
 import { DraftSaver } from "./draft-saver.js";
 import { DEFAULT_SKY_COLOR, SceneView } from "./engine.js";
+import { hostWarning, mountGameFile } from "./game-file.js";
 import { MapHistory } from "./history.js";
 import { askLostDraft } from "./lost-draft.js";
 import { mountMapClipboard } from "./map-clipboard.js";
@@ -127,6 +128,7 @@ setStatus(
 );
 showScriptError(loaded.data.scriptError);
 mountProducts();
+mountGameFile(readContent, loadFile);
 if (game.publishedVersion > 0) showPublished(game.publishedVersion);
 
 (function loop() {
@@ -157,20 +159,33 @@ function showPublished(version) {
 
 let loads = 0; // 예전 버전을 불러온 횟수. 저장하는 동안 불러왔는지 알려고 센다
 
-/** 예전에 발행한 버전으로 편집 화면을 바꾼다. 저장하기 전에는 서버의 초안이 그대로다. 테스트 플레이와 발행도 먼저 저장한다 */
+/** 예전에 발행한 버전으로 편집 화면을 바꾼다 */
 function loadVersion(version, data) {
-  if (
-    !confirm(
-      `v${version}을(를) 불러올까요?\n` +
-        "이름, 설명, 허용 도메인, 맵, 스크립트가 모두 그때 내용으로 바뀝니다. 비밀키, 저장값, 상품은 바뀌지 않습니다.\n" +
-        (dirty ? "저장하지 않은 내용은 바로 사라집니다.\n" : "") +
-        "\n불러온 뒤 저장, 테스트 플레이, 발행 중 하나를 하면 지금 초안이 이 내용으로 바뀌고 되돌릴 수 없습니다. " +
-        "그 전에 새로고침하고 편집을 버리면 마지막으로 저장한 초안으로 돌아옵니다.",
-    )
-  )
-    return;
+  if (!confirmReplace(`v${version}`)) return;
   replaceContent(data);
   setStatus(`v${version} 불러옴 (저장 안 됨)`);
+}
+
+/** 내보낸 게임 파일로 편집 화면을 바꾼다 */
+function loadFile(name, content) {
+  if (!confirmReplace(name, hostWarning(content.allowedHosts))) return;
+  replaceContent({ ...content, game: content });
+  setStatus(`${name} 불러옴 (저장 안 됨)`);
+}
+
+/**
+ * 저장하기 전에는 서버의 초안이 그대로다. 테스트 플레이와 발행도 먼저 저장한다
+ * @param warning 덧붙일 주의
+ */
+function confirmReplace(source, warning = "") {
+  return confirm(
+    `${source}을(를) 불러올까요?\n` +
+      "이름, 설명, 허용 도메인, 맵, 스크립트가 모두 불러온 내용으로 바뀝니다. 비밀키, 저장값, 상품은 바뀌지 않습니다.\n" +
+      (dirty ? "저장하지 않은 내용은 바로 사라집니다.\n" : "") +
+      warning +
+      "\n불러온 뒤 저장, 테스트 플레이, 발행 중 하나를 하면 지금 초안이 이 내용으로 바뀌고 되돌릴 수 없습니다. " +
+      "그 전에 새로고침하고 편집을 버리면 마지막으로 저장한 초안으로 돌아옵니다.",
+  );
 }
 
 /** 편집 화면의 내용을 통째로 바꾼다. 서버의 초안은 그대로다 */

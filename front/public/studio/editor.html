@@ -335,6 +335,19 @@
         maxlength="500"
         placeholder="게임 목록에 보이는 설명"
       ></textarea>
+      <div class="panel-title">게임 파일</div>
+      <div class="settings small">
+        <span class="muted"
+          >이름, 설명, 허용 도메인, 맵, 스크립트를 파일로 주고받습니다. 저장하지
+          않은 내용도 내보냅니다. 비밀키, 상품, 저장값은 들어가지
+          않습니다.</span
+        >
+        <div class="version-row">
+          <button id="game-export" class="btn small">내보내기</button>
+          <button id="game-import" class="btn small">불러오기</button>
+          <input id="game-file" type="file" accept=".json" hidden />
+        </div>
+      </div>
       <section id="versions" hidden>
         <div class="panel-title">발행한 버전</div>
         <div class="settings small">
