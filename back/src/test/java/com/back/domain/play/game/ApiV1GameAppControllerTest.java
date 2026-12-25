@@ -616,6 +616,22 @@ class ApiV1GameAppControllerTest {
     }
 
     @Test
+    @DisplayName("코드가 빠진 모듈은 빈 모듈로 저장하지 않고 400-1로 알려준다. 초안은 그대로다")
+    @WithUserDetails("user1")
+    void moduleWithoutCode() throws Exception {
+        saveModules("[{\"name\": \"shop\", \"code\": \"return 1;\"}]").andExpect(status().isOk());
+
+        for (String wrong : List.of("{\"name\": \"shop\", \"source\": \"return 2;\"}", "{\"name\": \"shop\", \"code\": null}")) {
+            saveModules("[" + wrong + "]")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"))
+                    .andExpect(jsonPath("$.msg").value("모듈의 코드(code)가 없습니다: shop"));
+        }
+
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.modules[0].code").value("return 1;"));
+    }
+
+    @Test
     @DisplayName("모듈 기능이 생기기 전에 저장한 게임(modules_json이 null)은 모듈 없이 열리고 발행된다")
     @WithUserDetails("user1")
     void gameWithoutModules() throws Exception {
