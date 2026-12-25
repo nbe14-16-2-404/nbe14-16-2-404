@@ -11,6 +11,7 @@ import com.back.domain.play.game.place.Part;
 import com.back.domain.play.game.place.Place;
 import com.back.domain.play.game.service.GameAppDeleteService;
 import com.back.domain.play.game.service.GameAppService;
+import com.back.domain.play.http.HttpGateway;
 import com.back.domain.play.playcount.PlayCount;
 import com.back.domain.play.playcount.PlayCountService;
 import com.back.domain.shop.product.entity.Product;
@@ -75,6 +76,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -133,6 +135,9 @@ class PlaySocketTest {
     /** 입장하는 사이에 구매가 끝나는 때를 만들려고 감싼다 (동작은 그대로) */
     @MockitoSpyBean
     PurchaseService purchaseService;
+    /** 밖으로 나가지 않고 응답을 받으려고 감싼다 (정하지 않은 주소는 그대로) */
+    @MockitoSpyBean
+    HttpGateway httpGateway;
     @Autowired
     WalletService walletService;
 
@@ -395,6 +400,44 @@ class PlaySocketTest {
             vocabularyRepository.deleteAll(vocabularyRepository.findAll().stream().filter(v -> !vocabularyIdsBefore.contains(v.getId())).toList());
             wordRepository.deleteAll(wordRepository.findAll().stream().filter(w -> !wordIdsBefore.contains(w.getId())).toList());
         }
+    }
+
+    @Test
+    @DisplayName("외부 요청은 옵션 그대로 나가고 응답과 오류가 스크립트로 돌아온다. 한꺼번에 많이 보내도 정해진 수까지만 나가며, 끝난 뒤에는 다시 보낼 수 있다")
+    void t110() throws Exception {
+        List<String> sentOptions = Collections.synchronizedList(new ArrayList<>());
+        doAnswer(call -> {
+            sentOptions.add(call.getArgument(2));
+            Consumer<HttpGateway.Result> done = call.getArgument(3);
+            // 진짜 관문처럼 방의 loop 가 아닌 스레드에서 결과를 준다
+            Thread.ofVirtual().start(() -> done.accept(new HttpGateway.Result(null, """
+                    {"status": 201, "headers": {"content-type": "application/json"}, "text": "{\\"n\\": 7}"}""")));
+            return null;
+        }).when(httpGateway).fetch(any(), eq("https://ok.example.com"), any(), any());
+        Place place = Place.template("3d");
+        place.script = """
+                players.onJoin(async (p) => {
+                  const ok = await http.fetch('https://ok.example.com', { method: 'POST', headers: { 'X-Test': '1' }, body: { word: '사과' } });
+                  p.message([ok.status, ok.headers['content-type'], ok.json().n].join(' '));
+                  await http.fetch('https://blocked.example.com').catch((e) => p.message(e.message));
+                  const all = await Promise.allSettled(Array.from({ length: 100 }, () => http.fetch('https://ok.example.com')));
+                  const over = all.filter((r) => String(r.reason).includes('동시에')).length;
+                  const again = await http.fetch('https://ok.example.com');
+                  p.message(over + ' ' + again.ok);
+                });
+                """;
+        long id = gameAppService.create(owner, "외부 요청 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+
+        Client client = join(id, "하준");
+        assertThat(client.next("msg").path("text").asString()).isEqualTo("201 application/json 7");
+        assertThat(client.next("msg").path("text").asString()).startsWith("허용되지 않은 도메인입니다: blocked.example.com");
+        // 한꺼번에 보낸 100개 중 10개(한 방이 동시에 보낼 수 있는 수)만 나가고 90개는 거절된다
+        assertThat(client.next("msg").path("text").asString()).isEqualTo("90 true");
+        assertThat(sentOptions).hasSize(1 + 10 + 1);
+        assertThat(sentOptions.getFirst()).isEqualTo("""
+                {"method":"POST","headers":{"X-Test":"1"},"body":{"word":"사과"}}""");
     }
 
     @Test
