@@ -1,4 +1,4 @@
-// 방 서버와 주고받는 웹소켓 메시지. 백엔드의 play/room/Room.java, RoomMessages.java와 같은 모양이다.
+// 방 서버와 주고받는 웹소켓 메시지. 백엔드의 play/room/에 있는 Room, RoomMessages, TickChanges, ListenedKeys, ScriptLog가 만드는 것과 같은 모양이다.
 
 export type Vec3 = [number, number, number];
 

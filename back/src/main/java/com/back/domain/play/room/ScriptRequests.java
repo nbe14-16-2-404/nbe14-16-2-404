@@ -13,6 +13,8 @@ import tools.jackson.databind.node.ObjectNode;
  * 다른 스레드(가상 스레드)에서 기다리고, 끝나면 결과를 방 루프에 작업으로 넣는다.
  * 그래서 응답이 5초 걸려도 게임(틱)은 멈추지 않고, 스크립트는 여전히 방 스레드에서만 실행된다.
  *
+ * <p>메서드와 대기 수는 방의 loop 스레드에서만 쓴다. 다른 스레드에서 끝난 결과는 onLoop 로 들어온다.
+ *
  * <p>부탁하는 메서드는 모두 받아들이지 못한 이유를 돌려준다. 받아들였으면 null
  */
 final class ScriptRequests {

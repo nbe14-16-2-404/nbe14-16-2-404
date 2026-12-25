@@ -424,7 +424,7 @@ enemy.onTouched((player, part, side) => {
 |---|---|---|
 | 1 | `app/play/[gameId]/PlayPage.tsx` | 공개 상세 확인 → 입장권 → 연결. 화면을 떠나면 정리 |
 | 2 | `domain/play/api.ts` | 입장권 받기와 웹소켓 주소 |
-| 3 | `domain/play/messages.ts` | 방 서버와 주고받는 메시지 모양 (백엔드의 `room/Room.java`, `RoomMessages.java`와 같다) |
+| 3 | `domain/play/messages.ts` | 방 서버와 주고받는 메시지 모양 (백엔드의 `room/`에 있는 `Room`, `RoomMessages`, `TickChanges`, `ListenedKeys`, `ScriptLog`가 만드는 것과 같다) |
 | 4 | `domain/play/playSession.ts` | 3D 장면, 키보드 입력, 위치 보내기. React를 쓰지 않는다 |
 | 5 | `domain/play/click.ts`, `keyInput.ts` | 클릭과 끌기 구분, 클릭할 수 있는 거리, 스크립트에 보낼 키 |
 | 6 | `domain/play/reconnect.ts` | 끊겼을 때 다시 연결할지, 얼마 뒤에 할지 |

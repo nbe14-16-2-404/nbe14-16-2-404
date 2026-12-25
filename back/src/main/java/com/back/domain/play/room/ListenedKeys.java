@@ -9,7 +9,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 스크립트가 받는 키(대문자나 숫자)와, 화면에 보여 줄 그 키의 설명. 화면은 이 키만 보낸다 */
+/** 스크립트가 받는 키(대문자나 숫자)와, 화면에 보여 줄 그 키의 설명. 화면은 이 키만 보낸다. 방의 loop 스레드에서만 쓴다 */
 final class ListenedKeys {
 
     static final int MAX_KEY_LABEL_CHARS = 20;

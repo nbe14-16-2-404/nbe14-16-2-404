@@ -8,7 +8,7 @@ import java.util.function.BiConsumer;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 지난 틱 뒤로 바뀌었는데 아직 모두의 화면에 알리지 않은 것. 한 틱에 여러 번 바뀌어도 마지막 값만 한 번 보낸다 */
+/** 지난 틱 뒤로 바뀌었는데 아직 모두의 화면에 알리지 않은 것. 한 틱에 여러 번 바뀌어도 마지막 값만 한 번 보낸다. 방의 loop 스레드에서만 쓴다 */
 final class TickChanges {
 
     private final Set<String> parts = new LinkedHashSet<>();

@@ -5,7 +5,7 @@ import java.util.List;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 테스트 플레이 방에서 만드는 사람에게 보여 줄 스크립트의 print 와 오류. 너무 많이 쓰면 버린다 */
+/** 테스트 플레이 방에서 만드는 사람에게 보여 줄 스크립트의 print 와 오류. 너무 많이 쓰면 버린다. 방의 loop 스레드에서만 쓴다 */
 final class ScriptLog {
 
     static final int MAX_LOGS_PER_SEC = 20;

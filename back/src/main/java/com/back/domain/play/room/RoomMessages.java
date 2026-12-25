@@ -8,7 +8,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 화면에 보내는 메시지의 모양. 클라이언트 messages.ts 와 같아야 한다 */
+/** 화면에 보내는 메시지 중 길거나 여러 곳에서 쓰는 것의 모양. 나머지는 Room, TickChanges, ListenedKeys, ScriptLog 가 만든다. 모두 클라이언트 messages.ts 와 같아야 한다 */
 final class RoomMessages {
 
     /** 짝이 없는 서로게이트. 짝이 맞는 이모지는 한 글자로 읽혀 걸리지 않는다 */
