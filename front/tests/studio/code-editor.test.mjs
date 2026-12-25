@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  ignoreCanceled,
   lineToOffset,
   offsetToPosition,
 } from "../../public/studio/code-editor.js";
@@ -57,4 +58,17 @@ test("글자 위치를 줄과 칸으로 바꾼다", () => {
   ];
   for (const [offset, lineNumber, column] of cases)
     assert.deepEqual(offsetToPosition(CODE, offset), { lineNumber, column });
+});
+
+test("Monaco가 작업을 취소한 것만 콘솔에 남기지 않는다", () => {
+  const isIgnored = (reason) => {
+    let ignored = false;
+    ignoreCanceled({ reason, preventDefault: () => (ignored = true) });
+    return ignored;
+  };
+  const error = (name, message) => Object.assign(new Error(message), { name });
+  assert.ok(isIgnored(error("Canceled", "Canceled")));
+  assert.ok(!isIgnored(error("Canceled", "결제 취소")));
+  assert.ok(!isIgnored(new Error("Canceled")));
+  assert.ok(!isIgnored(undefined));
 });
