@@ -150,6 +150,7 @@ public class Room implements HostApi.Target {
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
 
     private volatile ServerScript script; // shutdown 이 다른 스레드에서 읽는다
+    private volatile boolean stoppedAtFirstJoin; // 방 배정이 다른 스레드에서 읽는다
     private boolean statsDirty;
     private int playerSeq;
     private int partSeq;
@@ -326,6 +327,7 @@ public class Room implements HostApi.Target {
         ObjectNode e = mapper.createObjectNode().put("id", p.id).put("memberId", memberId).put("name", p.name).put("color", p.color);
         owned.forEach(e.putArray("owned")::add);
         dispatch("join", e);
+        if (playerSeq == 1 && isScriptStopped()) stoppedAtFirstJoin = true;
     }
 
     /** 방에 들어온 플레이어가 처음 받는, 지금 방의 모든 것 */
@@ -966,6 +968,11 @@ public class Room implements HostApi.Target {
     boolean isScriptStopped() {
         ServerScript s = script;
         return s != null && s.isDead();
+    }
+
+    /** 시작하다가, 또는 첫 사람의 입장을 처리하다가 멈췄는지. 이런 게임은 방을 새로 열어도 바로 멈춘다 */
+    boolean isStoppedAtFirstJoin() {
+        return stoppedAtFirstJoin;
     }
 
     private void dispatch(String type, ObjectNode payload) {

@@ -2862,13 +2862,32 @@ class PlaySocketTest {
     }
 
     @Test
+    @DisplayName("입장할 때마다 멈추는 게임도 정해진 수까지만 새 방을 연다. 플레이하다 멈춘 방은 세지 않아 새로 온 사람은 늘 새 방에서 시작한다")
+    void scriptStoppedAfterStart() throws Exception {
+        int max = RoomManager.MAX_ROOMS_STOPPED_AT_FIRST_JOIN;
+        long onJoin = publishScript("players.onJoin(() => { while (true) {} });");
+        for (int i = 0; i < max; i++) join(onJoin, "p" + i).next("scriptStopped");
+        assertThat(join(onJoin, "늦은 사람").next("init").path("scriptStopped").asBoolean()).isTrue();
+        assertThat(roomManager.seatsByRoom(onJoin)).hasSize(max);
+
+        long onChat = publishScript("players.onChat(() => { while (true) {} });");
+        for (int i = 0; i < max; i++) {
+            Client client = join(onChat, "p" + i);
+            client.chat("멈춰");
+            client.next("scriptStopped");
+        }
+        assertThat(join(onChat, "늦은 사람").next("init").path("scriptStopped").asBoolean()).isFalse();
+        assertThat(roomManager.seatsByRoom(onChat)).hasSize(max + 1);
+    }
+
+    @Test
     @DisplayName("시작하자마자 멈추는 게임은 정해진 수까지만 새 방을 열고 그 뒤로는 멈춘 방에 넣는다. 비공개 방은 다시 만들면 앞의 빈 방을 닫는다")
     void scriptStoppedOnStart() throws Exception {
         long id = publishScript("while (true) {}");
-        for (int i = 0; i < RoomManager.MAX_STOPPED_ROOMS + 2; i++)
+        for (int i = 0; i < RoomManager.MAX_ROOMS_STOPPED_AT_FIRST_JOIN + 2; i++)
             assertThat(join(id, "p" + i).next("init").path("scriptStopped").asBoolean()).isTrue();
-        assertThat(roomManager.seatsByRoom(id)).hasSize(RoomManager.MAX_STOPPED_ROOMS);
-        assertThat(roomManager.playerCount(id)).isEqualTo(RoomManager.MAX_STOPPED_ROOMS + 2);
+        assertThat(roomManager.seatsByRoom(id)).hasSize(RoomManager.MAX_ROOMS_STOPPED_AT_FIRST_JOIN);
+        assertThat(roomManager.playerCount(id)).isEqualTo(RoomManager.MAX_ROOMS_STOPPED_AT_FIRST_JOIN + 2);
 
         privateRoomGrace(3000); // tearDown 이 방이 닫히길 5초까지 기다린다
         int before = roomManager.roomCount(id);
@@ -2881,7 +2900,7 @@ class PlaySocketTest {
             Client client = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
             client.next("init");
             client.session.close();
-            waitUntil(() -> roomManager.playerCount(id) == RoomManager.MAX_STOPPED_ROOMS + 2);
+            waitUntil(() -> roomManager.playerCount(id) == RoomManager.MAX_ROOMS_STOPPED_AT_FIRST_JOIN + 2);
         }
         assertThat(codes).hasSize(3);
     }

@@ -60,10 +60,11 @@ import java.util.Set;
 public class RoomManager {
 
     /**
-     * 같은 버전에 멈춘 방이 이만큼 있으면 더 열지 않고 멈춘 방에 넣는다.
+     * 같은 버전에 열자마자 멈춘 방이 이만큼 있으면 더 열지 않고 그 방에 넣는다.
      * 시작하거나 들어올 때마다 멈추는 게임은 새 방도 바로 멈추므로, 들어오는 사람마다 방이 하나씩 생기는 것을 막는다.
+     * 플레이하다 멈춘 방은 세지 않는다. 새 방은 정상으로 돌 수 있다.
      */
-    static final int MAX_STOPPED_ROOMS = 3;
+    static final int MAX_ROOMS_STOPPED_AT_FIRST_JOIN = 3;
 
     static final CloseStatus GAME_HIDDEN = CloseStatus.POLICY_VIOLATION.withReason("이 게임이 비공개로 바뀌었습니다");
 
@@ -481,7 +482,7 @@ public class RoomManager {
      * 락 안에서만 부른다. 같은 버전의 방 중 빈자리가 있는 방을 고른다. 없으면 null
      * <p>
      * 스크립트가 멈춘 방은 건너뛴다. 넣으면 새로 온 사람도, 나갔다 다시 들어온 사람도 진행되지 않는 방에 갇힌다.
-     * 다만 멈춘 방이 MAX_STOPPED_ROOMS 개가 되면 새로 열지 않고 멈춘 방에 넣는다.
+     * 다만 열자마자 멈춘 방이 MAX_ROOMS_STOPPED_AT_FIRST_JOIN 개가 되면 새로 열지 않고 그 방에 넣는다.
      * 가장 많이 찬 방을 고른다. 사람이 한 방에 모여야 같이 놀 수 있고, 반쯤 빈 방이 여러 개 생기지 않는다.
      */
     private Room findVacantRoom(String keyPrefix, int maxPlayers) {
@@ -491,14 +492,15 @@ public class RoomManager {
         for (Map.Entry<String, Room> e : rooms.entrySet()) {
             Room room = e.getValue();
             if (!e.getKey().startsWith(keyPrefix) || room.closed || room.isPrivate()) continue;
-            boolean stopped = room.isScriptStopped();
-            if (stopped) stoppedCount++;
-            if (room.seats >= maxPlayers) continue;
-            if (stopped) {
-                if (bestStopped == null || room.seats > bestStopped.seats) bestStopped = room;
-            } else if (best == null || room.seats > best.seats) best = room;
+            boolean full = room.seats >= maxPlayers;
+            if (room.isStoppedAtFirstJoin()) {
+                stoppedCount++;
+                if (!full && (bestStopped == null || room.seats > bestStopped.seats)) bestStopped = room;
+            }
+            if (full || room.isScriptStopped()) continue;
+            if (best == null || room.seats > best.seats) best = room;
         }
-        return best == null && stoppedCount >= MAX_STOPPED_ROOMS ? bestStopped : best;
+        return best == null && stoppedCount >= MAX_ROOMS_STOPPED_AT_FIRST_JOIN ? bestStopped : best;
     }
 
     /**
