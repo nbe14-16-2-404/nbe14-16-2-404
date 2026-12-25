@@ -69,7 +69,7 @@ public final class ServerScript implements AutoCloseable {
     private final HostApi.Target target;
     final ScriptMemoryGuard.Usage memory; // 테스트에서도 쓴다
     private volatile Value dispatcher; // 닫히면 null
-    private boolean dead;
+    private volatile boolean dead; // RoomManager 가 다른 스레드에서 읽는다
 
     /**
      * @param partsJson 맵의 블록 목록(JSON 배열). 스크립트 쪽 workspace 가 이걸로 시작한다

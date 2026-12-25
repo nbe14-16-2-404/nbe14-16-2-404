@@ -609,7 +609,15 @@ function backUp() {
       "error",
     );
 }
-addEventListener("pagehide", backUp); // 마지막 1초 안에 고친 것까지
+addEventListener("pagehide", () => {
+  backUp(); // 마지막 1초 안에 고친 것까지
+  backup.release();
+});
+addEventListener("pageshow", async (e) => {
+  if (!e.persisted) return;
+  await backup.resume();
+  backUp(); // 떠난 사이 보관본이 지워졌거나 넘어갔을 수 있다
+});
 
 function setStatus(text, cls = "") {
   $("status").textContent = $("status").title = text; // 길면 잘려 보이니 마우스를 올리면 전체가 보이게

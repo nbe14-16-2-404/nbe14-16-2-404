@@ -338,6 +338,7 @@ public class Room implements HostApi.Target {
         init.put("draft", draft);
         init.put("dimension", dimension);
         init.put("skyColor", skyColor);
+        init.put("scriptStopped", isScriptStopped());
         ArrayNode partList = init.putArray("parts");
         for (Part part : parts.values()) partList.add(messages.part(part));
         clickableParts.forEach(init.putArray("clickable")::add);
@@ -961,8 +962,17 @@ public class Room implements HostApi.Target {
 
     // ------------------------------------------------------------------ 도우미
 
+    /** 스크립트가 완전히 멈춰 게임이 더 진행되지 않는지. 아무 스레드에서나 불러도 된다 */
+    boolean isScriptStopped() {
+        ServerScript s = script;
+        return s != null && s.isDead();
+    }
+
     private void dispatch(String type, ObjectNode payload) {
-        if (script != null) script.dispatch(type, payload.toString());
+        if (script == null || isScriptStopped()) return;
+        script.dispatch(type, payload.toString());
+        // 이유는 만든 사람만 본다(log). 플레이하는 사람에게는 멈춘 것만 알린다
+        if (isScriptStopped()) broadcast(mapper.createObjectNode().put("t", "scriptStopped"));
     }
 
     /** 서버가 캐릭터 위치를 정할 때(리스폰, 되돌리기). 번호(seq)를 올려 그 전 위치 보고는 무시하게 한다 */

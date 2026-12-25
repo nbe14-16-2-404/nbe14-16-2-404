@@ -461,13 +461,14 @@ public class RoomManager {
     /**
      * 락 안에서만 부른다. 같은 버전의 방 중 빈자리가 있는 방을 고른다. 없으면 null
      * <p>
+     * 스크립트가 멈춘 방은 건너뛴다. 넣으면 새로 온 사람도, 나갔다 다시 들어온 사람도 진행되지 않는 방에 갇힌다.
      * 가장 많이 찬 방을 고른다. 사람이 한 방에 모여야 같이 놀 수 있고, 반쯤 빈 방이 여러 개 생기지 않는다.
      */
     private Room findVacantRoom(String keyPrefix, int maxPlayers) {
         Room best = null;
         for (Map.Entry<String, Room> e : rooms.entrySet()) {
             Room room = e.getValue();
-            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.isPrivate() || room.seats >= maxPlayers) continue;
+            if (!e.getKey().startsWith(keyPrefix) || room.closed || room.isPrivate() || room.isScriptStopped() || room.seats >= maxPlayers) continue;
             if (best == null || room.seats > best.seats) best = room;
         }
         return best;

@@ -234,62 +234,65 @@ export default withLogin(function Page() {
       {games && games.content.length > 0 && (
         <ul className="divide-y rounded border">
           {games.content.map((game) => (
-            <li key={game.id} className="flex items-center gap-3 p-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">{game.title}</p>
+            <li key={game.id} className="flex flex-col gap-2 p-3">
+              <div>
+                <p className="font-bold break-words">{game.title}</p>
                 <p className="text-xs text-gray-500">
                   {game.dimension.toUpperCase()} · {statusLabel(game)}
                   {game.publishedVersion > 0 &&
                     ` · 플레이 ${game.plays}번 · ${game.players}명`}
                 </p>
               </div>
-              {game.status === "PUBLISHED" && (
-                <Link
-                  href={playUrl(game.id)}
+              {/* 이름 옆에 두면 단추가 많은 게임은 이름이 몇 글자만 보인다 */}
+              <div className="flex flex-wrap justify-end gap-2">
+                {game.status === "PUBLISHED" && (
+                  <Link
+                    href={playUrl(game.id)}
+                    className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
+                  >
+                    플레이
+                  </Link>
+                )}
+                {game.status !== "HIDDEN" && (
+                  <button
+                    type="button"
+                    className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
+                    aria-label={`${game.title} 복제`}
+                    disabled={isChanging}
+                    onClick={() => handleDuplicate(game)}
+                  >
+                    복제
+                  </button>
+                )}
+                {game.publishedVersion > 0 && game.status !== "HIDDEN" && (
+                  <button
+                    type="button"
+                    className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
+                    aria-label={`${game.title} ${game.status === "PUBLISHED" ? "공개 내리기" : "다시 공개"}`}
+                    disabled={isChanging}
+                    onClick={() => handleTogglePublic(game)}
+                  >
+                    {game.status === "PUBLISHED" ? "공개 내리기" : "다시 공개"}
+                  </button>
+                )}
+                {game.publishedVersion === 0 && game.status === "DRAFT" && (
+                  <button
+                    type="button"
+                    className="rounded border border-red-600 px-3 py-1 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"
+                    aria-label={`${game.title} 삭제`}
+                    disabled={isChanging}
+                    onClick={() => handleDelete(game)}
+                  >
+                    삭제
+                  </button>
+                )}
+                <a
+                  href={editorUrl(game.id)}
                   className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
                 >
-                  플레이
-                </Link>
-              )}
-              {game.status !== "HIDDEN" && (
-                <button
-                  type="button"
-                  className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
-                  aria-label={`${game.title} 복제`}
-                  disabled={isChanging}
-                  onClick={() => handleDuplicate(game)}
-                >
-                  복제
-                </button>
-              )}
-              {game.publishedVersion > 0 && game.status !== "HIDDEN" && (
-                <button
-                  type="button"
-                  className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100 disabled:opacity-50"
-                  aria-label={`${game.title} ${game.status === "PUBLISHED" ? "공개 내리기" : "다시 공개"}`}
-                  disabled={isChanging}
-                  onClick={() => handleTogglePublic(game)}
-                >
-                  {game.status === "PUBLISHED" ? "공개 내리기" : "다시 공개"}
-                </button>
-              )}
-              {game.publishedVersion === 0 && game.status === "DRAFT" && (
-                <button
-                  type="button"
-                  className="rounded border border-red-600 px-3 py-1 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50"
-                  aria-label={`${game.title} 삭제`}
-                  disabled={isChanging}
-                  onClick={() => handleDelete(game)}
-                >
-                  삭제
-                </button>
-              )}
-              <a
-                href={editorUrl(game.id)}
-                className="rounded border border-gray-700 px-3 py-1 text-sm hover:bg-gray-100"
-              >
-                편집
-              </a>
+                  편집
+                </a>
+              </div>
             </li>
           ))}
         </ul>

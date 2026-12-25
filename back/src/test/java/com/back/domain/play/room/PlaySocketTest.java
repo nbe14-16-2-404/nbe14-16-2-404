@@ -672,17 +672,19 @@ class PlaySocketTest {
         Client a = join(id, true, owner, "하준"); // 스크립트 오류는 테스트 플레이 방에만 온다
         a.next("init");
         Client b = join(id, true, owner, "민재");
-        b.next("init");
+        assertThat(b.next("init").path("scriptStopped").asBoolean()).isFalse();
 
         a.chat("하나");
         assertThat(a.next("msg").path("text").asString()).isEqualTo("스크립트 응답 하나");
         a.chat("쌓기");
         assertThat(a.next("log").path("text").asString()).contains("메모리를 너무 많이");
 
+        for (String text : List.of("하나", "쌓기")) assertThat(b.next("chat").path("text").asString()).isEqualTo(text);
+
         // 스크립트가 멈춘 뒤에도 채팅은 모두에게 가고, 스크립트는 더 답하지 않는다
         a.chat("둘");
         a.chat("셋");
-        for (String text : List.of("하나", "쌓기", "둘", "셋")) {
+        for (String text : List.of("둘", "셋")) {
             assertThat(b.next("chat").path("text").asString()).isEqualTo(text);
         }
         waitUntil(() -> a.messages.stream().anyMatch(m -> m.path("text").asString("").equals("셋")));
@@ -2813,6 +2815,42 @@ class PlaySocketTest {
         assertThat(roomManager.checkPrivateRoom(gameId, "ZZZZZZ", 12).result()).isEqualTo(RoomManager.PrivateRoomCheck.Result.NOT_FOUND);
         // 발행 전 게임에는 만들 수 없다
         assertThatThrownBy(() -> roomManager.createPrivateRoom(createGame(false), owner.getId())).isInstanceOf(NoSuchElementException.class);
+    }
+
+    @Test
+    @DisplayName("스크립트가 멈추면 방의 모두에게 알리고, 새로 온 사람은 다른 방에서 시작한다. 방을 고른 사람은 멈춘 방에 들어가 바로 안다")
+    void scriptStopped() throws Exception {
+        Place place = Place.template("3d");
+        place.script = "players.onChat((p, text) => { while (text === '멈춰') {} p.message(text); });";
+        long id = gameAppService.create(owner, "멈추는 방", "", place).getId();
+        createdGameIds.add(id);
+        gameAppService.publish(owner, id);
+        Member guest = memberService.findByUsername("user2").get();
+        Client a = join(id, false, guest, "민재");
+        Client b = join(id, false, owner, "하준");
+        for (Client client : List.of(a, b)) assertThat(client.next("init").path("scriptStopped").asBoolean()).isFalse();
+
+        a.chat("멈춰");
+        a.next("scriptStopped");
+        b.next("scriptStopped");
+        assertThat(a.messages).noneMatch(m -> m.path("t").asString().equals("log")); // 이유는 공개 방에 보내지 않는다
+
+        Client late = join(id, false, guest, "서연");
+        JsonNode init = late.next("init");
+        assertThat(init.path("scriptStopped").asBoolean()).isFalse();
+        assertThat(init.path("players").size()).isEqualTo(1);
+        late.chat("안녕");
+        assertThat(late.next("msg").path("text").asString()).isEqualTo("안녕");
+
+        // 비공개 방은 코드로 고른 방이라, 멈췄어도 그 방으로 간다
+        privateRoomGrace(300);
+        RoomManager.PrivateRoom room = roomManager.createPrivateRoom(id, owner.getId());
+        Client c = connect("/ws/play?ticket=" + playTicketService.issue(guest.getId(), "민재", id, false, room.roomId(), true));
+        c.next("init");
+        c.chat("멈춰");
+        c.next("scriptStopped");
+        Client d = connect("/ws/play?ticket=" + playTicketService.issue(owner.getId(), "하준", id, false, room.roomId(), true));
+        assertThat(d.next("init").path("scriptStopped").asBoolean()).isTrue();
     }
 
     @Test

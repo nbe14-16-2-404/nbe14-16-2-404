@@ -47,3 +47,20 @@ test("키 설명은 바뀐 tick에서 통째로 바꾸고, 다시 연결하면 �
   // 옛 백엔드는 keyLabels를 보내지 않는다
   assert.deepEqual(hudReducer(hud, init).keyLabels, []);
 });
+
+test("스크립트가 멈추면 질문을 닫고 계속 알리며, 다시 들어간 방이 멀쩡하면 사라진다", () => {
+  const init = { t: "init", you: "1", title: "방", dimension: "3d" };
+  const asked = hudReducer(initialHud, {
+    t: "question",
+    question: { id: 1, text: "?", choices: ["O"] },
+  });
+
+  const stopped = hudReducer(asked, { t: "scriptStopped" });
+  assert.equal(stopped.isScriptStopped, true);
+  assert.equal(stopped.question, null);
+
+  const late = hudReducer(initialHud, { ...init, scriptStopped: true });
+  assert.equal(late.isScriptStopped, true);
+  // 옛 백엔드는 scriptStopped를 보내지 않는다
+  assert.equal(hudReducer(late, init).isScriptStopped, false);
+});
