@@ -390,7 +390,7 @@ class PlaySocketTest {
         try {
             // 결과가 온 뒤의 저장은 동시 저장 한도에 걸리지 않는다
             assertThat(join(id, false, member, "하준").next("msg").path("text").asString())
-                    .isEqualTo((1000 - Room.MAX_PENDING_SAVES) + " / false");
+                    .isEqualTo((1000 - ScriptRequests.MAX_PENDING_SAVES) + " / false");
         } finally {
             vocabularyRepository.deleteAll(vocabularyRepository.findAll().stream().filter(v -> !vocabularyIdsBefore.contains(v.getId())).toList());
             wordRepository.deleteAll(wordRepository.findAll().stream().filter(w -> !wordIdsBefore.contains(w.getId())).toList());
@@ -2586,13 +2586,13 @@ class PlaySocketTest {
         createdGameIds.add(id);
 
         Client a = join(id, true, owner, "하준");
-        for (int i = 0; i < Room.MAX_EARLY_LOGS; i++) {
+        for (int i = 0; i < ScriptLog.MAX_EARLY_LOGS; i++) {
             assertThat(a.next("log").path("text").asString()).isEqualTo("시작" + i);
         }
         assertThat(a.next("log").path("level").asString()).isEqualTo("error");
 
         a.chat("안녕");
-        for (int i = 0; i < Room.MAX_LOGS_PER_SEC; i++) {
+        for (int i = 0; i < ScriptLog.MAX_LOGS_PER_SEC; i++) {
             assertThat(a.next("log").path("text").asString()).isEqualTo("채팅" + i);
         }
         assertThat(a.next("log").path("level").asString()).isEqualTo("error");
@@ -3015,7 +3015,7 @@ class PlaySocketTest {
         Set<Long> wordIdsBefore = wordRepository.findAll().stream().map(Word::getId).collect(Collectors.toSet());
         try {
             assertThat(join(id, "하준").next("msg").path("text").asString())
-                    .isEqualTo("true / false / false / " + (1000 - Room.MAX_PENDING_NOUN_CHECKS) + " / true");
+                    .isEqualTo("true / false / false / " + (1000 - ScriptRequests.MAX_PENDING_NOUN_CHECKS) + " / true");
         } finally {
             wordRepository.deleteAll(wordRepository.findAll().stream().filter(w -> !wordIdsBefore.contains(w.getId())).toList());
         }

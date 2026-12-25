@@ -100,22 +100,22 @@ class MovePathTest {
         assertThat(side(box, at(-1.8, 0.5, 0))).isEqualTo("left");
         Part thin = part(0, 0, 0, 3, 3, 0.1);
         assertThat(side(thin, at(-1, 0, -0.2))).isEqualTo("back");
-        assertThat(path(at(-1, 0, 0)).touchedSide(thin, thin.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, true, List.of())).isEqualTo("left");
+        assertThat(path(at(-1, 0, 0)).touchedSide(thin, thin.position, Room.PLAYER_HALF, TouchDetector.TOUCH_MARGIN, true, List.of())).isEqualTo("left");
     }
 
     /** 이 길로 움직였을 때 닿은 면. 닿지 않았으면 null */
     private static String side(Part part, double[]... points) {
         MovePath path = path(points);
-        if (points.length > 1 && path.firstTouch(part, Room.PLAYER_HALF, Room.TOUCH_MARGIN) == Double.POSITIVE_INFINITY) return null;
-        return path.touchedSide(part, part.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false, List.of());
+        if (points.length > 1 && path.firstTouch(part, Room.PLAYER_HALF, TouchDetector.TOUCH_MARGIN) == Double.POSITIVE_INFINITY) return null;
+        return path.touchedSide(part, part.position, Room.PLAYER_HALF, TouchDetector.TOUCH_MARGIN, false, List.of());
     }
 
     private static String sideNextTo(Part part, Part neighbor, double[]... points) {
-        return path(points).touchedSide(part, part.position, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false, List.of(neighbor, part));
+        return path(points).touchedSide(part, part.position, Room.PLAYER_HALF, TouchDetector.TOUCH_MARGIN, false, List.of(neighbor, part));
     }
 
     private static String sideMoved(Part part, double[] from, double[]... points) {
-        return path(points).touchedSide(part, from, Room.PLAYER_HALF, Room.TOUCH_MARGIN, false, List.of());
+        return path(points).touchedSide(part, from, Room.PLAYER_HALF, TouchDetector.TOUCH_MARGIN, false, List.of());
     }
 
     private static MovePath path(double[]... points) {
