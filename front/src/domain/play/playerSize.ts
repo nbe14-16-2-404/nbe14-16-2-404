@@ -1,5 +1,5 @@
 // 캐릭터의 크기(배)를 바꿀 때 블록에 끼지 않는 자리를 찾는다. 크기는 스크립트가 player.scale로 정한다.
-import { PLAYER_HALF, overlaps } from "../../../public/studio/engine.js";
+import { PLAYER_HALF, overlaps } from "../../../public/studio/physics.js";
 import type { Part, Vec3 } from "./messages";
 
 /** 그 크기에서 캐릭터 상자의 반 크기 */

@@ -1,4 +1,4 @@
-// 채팅 말풍선을 언제 띄우고 지우는지 정한다. 그리는 일은 engine.js의 createBubble이 한다.
+// 채팅 말풍선을 언제 띄우고 지우는지 정한다. 그리는 일은 avatar.js의 createBubble이 한다.
 
 const BUBBLE_MS = 6000;
 

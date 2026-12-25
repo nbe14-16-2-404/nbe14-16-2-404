@@ -4,6 +4,9 @@ import { useEffect, useRef } from "react";
 
 // 게임 에디터와 같은 엔진(public/studio/engine.js)을 쓴다. 3D를 고른 사람만 받도록 화면에 그릴 때 불러온다.
 type Engine = typeof import("../../../../public/studio/engine.js");
+type Avatar = ReturnType<
+  typeof import("../../../../public/studio/avatar.js").createAvatar
+>;
 type SceneView = InstanceType<Engine["SceneView"]>;
 
 type Props = {
@@ -107,17 +110,22 @@ export default function BattleScene3D({
     let disposed = false;
     let frame = 0;
     let view: SceneView | null = null;
-    const avatars: Record<Side, ReturnType<Engine["createAvatar"]> | null> = {
+    const avatars: Record<Side, Avatar | null> = {
       user: null,
       bot: null,
     };
 
     Promise.all([
       import("../../../../public/studio/engine.js"),
+      import("../../../../public/studio/avatar.js"),
       import("../../../../public/studio/mascot.js"),
     ])
       .then(
-        ([{ SceneView, createAvatar }, { animateMascot, attachMascot }]) => {
+        ([
+          { SceneView },
+          { createAvatar },
+          { animateMascot, attachMascot },
+        ]) => {
           if (disposed) return;
 
           try {

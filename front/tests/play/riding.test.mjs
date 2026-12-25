@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PLAYER_HALF } from "../../public/studio/engine.js";
+import { PLAYER_HALF } from "../../public/studio/physics.js";
 import {
   Follower,
   PartMotion,

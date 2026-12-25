@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { wrapText } from "../../public/studio/engine.js";
+import { wrapText } from "../../public/studio/avatar.js";
 import { Bubbles } from "../../src/domain/play/bubbles.ts";
 
 const wrap = (text) => wrapText(text, 3, (line) => [...line].length <= 5);

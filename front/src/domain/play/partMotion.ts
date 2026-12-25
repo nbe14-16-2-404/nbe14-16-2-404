@@ -1,7 +1,7 @@
 // 스크립트가 옮긴 블록을 부드럽게 보여 준다.
 // 서버는 바뀐 위치를 초당 20번까지만 보내므로, 받은 대로 그리면 뚝뚝 끊긴다. 받은 자리까지 조금씩 옮겨 간다.
 // 충돌도 화면에 보이는 자리로 계산하게 SceneView.parts의 위치를 함께 바꾼다.
-import { PLAYER_HALF, moveAndCollide } from "../../../public/studio/engine.js";
+import { PLAYER_HALF, moveAndCollide } from "../../../public/studio/physics.js";
 import type { Part, Riding, Vec3 } from "./messages";
 
 // 한 번에 이보다 멀리 옮기면 순간이동으로 보고 바로 옮긴다. 서버도 이 값으로 닿은 면을 정하므로 TouchDetector.MAX_PART_STEP 과 같아야 한다.
