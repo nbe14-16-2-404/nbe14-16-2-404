@@ -1,0 +1,1018 @@
+{
+ "dimension": "2d",
+ "parts": [
+  {
+   "canCollide": true,
+   "color": "#c9824a",
+   "id": "base",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Ground",
+   "position": [
+    -6,
+    -1.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    52,
+    3,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#dfe6e9",
+   "id": "spawn",
+   "kind": "Spawn",
+   "layer": 0,
+   "locked": false,
+   "name": "SpawnLocation",
+   "position": [
+    -28,
+    0.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    4,
+    0.5,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#c9824a",
+   "id": "pmy2wapwj4fb3",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Ground",
+   "position": [
+    48,
+    -1.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    44,
+    3,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#c9824a",
+   "id": "pmy2waqurcphk",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Ground",
+   "position": [
+    107,
+    -1.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    62,
+    3,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#26324a",
+   "id": "pmy2warue3uza",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Pit",
+   "position": [
+    23,
+    -14,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    30,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#26324a",
+   "id": "pmy2wasxwt6pu",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Pit",
+   "position": [
+    73,
+    -14,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    30,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#ffc21a",
+   "id": "pmy2wau1zii2e",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "MushroomBox",
+   "position": [
+    -17,
+    7.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    2.5,
+    2.5,
+    4
+   ],
+   "text": "?",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#ffc21a",
+   "id": "pmy2wav8lt1fg",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "CoinBox",
+   "position": [
+    -10,
+    7.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    2.5,
+    2.5,
+    4
+   ],
+   "text": "?",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#d9643a",
+   "id": "pmy2wawb1hm6u",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Brick",
+   "position": [
+    -5,
+    7.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    2.4,
+    2.4,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#d9643a",
+   "id": "pmy2waxwv20bv",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Brick",
+   "position": [
+    -2.6,
+    7.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    2.4,
+    2.4,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#d9643a",
+   "id": "pmy2waxwvjh3h",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Brick",
+   "position": [
+    -0.2,
+    7.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    2.4,
+    2.4,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#ffc21a",
+   "id": "pmy2way7jfgl4",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "StarBox",
+   "position": [
+    88,
+    7.25,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    2.5,
+    2.5,
+    4
+   ],
+   "text": "?",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2waz9ytm4z",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    20.5,
+    5.5,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb0jscveg",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    23,
+    7,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb1tnigzv",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    25.5,
+    5.5,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb33x9b8j",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    46,
+    15,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb4z0xhjy",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    48.5,
+    15,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb4z09502",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    51,
+    15,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb59oxa2d",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    106,
+    -38,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb72zmqgi",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    108.5,
+    -38,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb72zrag3",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    111,
+    -38,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffe100",
+   "id": "pmy2wb72zdp0a",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Coin",
+   "position": [
+    113.5,
+    -38,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#b5482f",
+   "id": "pmy2wb7dmg29i",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Enemy",
+   "position": [
+    10,
+    1.2,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    2.4,
+    2.4,
+    2.4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#b5482f",
+   "id": "pmy2wb8nxsmxz",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Enemy",
+   "position": [
+    98,
+    1.2,
+    0
+   ],
+   "shape": "Ball",
+   "size": [
+    2.4,
+    2.4,
+    2.4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#2fae4e",
+   "id": "pmy2wb9xqc23g",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Pipe",
+   "position": [
+    36,
+    1.5,
+    0
+   ],
+   "shape": "Cylinder",
+   "size": [
+    4,
+    3,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#f2f2f2",
+   "id": "pmy2wbb2yyll2",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Lift",
+   "position": [
+    48,
+    6.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    8,
+    1,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ff7fb0",
+   "id": "pmy2wbc17nabe",
+   "kind": "Part",
+   "layer": -1,
+   "locked": false,
+   "name": "Shop",
+   "position": [
+    -23,
+    2.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    4,
+    5,
+    4
+   ],
+   "text": "상점\nB",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbddtprsv",
+   "kind": "Part",
+   "layer": -1,
+   "locked": false,
+   "name": "Checkpoint",
+   "position": [
+    64,
+    3,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    3,
+    6,
+    4
+   ],
+   "text": "중간\n깃발",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#c9824a",
+   "id": "pmy2wbepzrqlr",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Step",
+   "position": [
+    108,
+    1,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    4,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#c9824a",
+   "id": "pmy2wbfq36u0f",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Step",
+   "position": [
+    112,
+    2,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    4,
+    4,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#c9824a",
+   "id": "pmy2wbgp99us9",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Step",
+   "position": [
+    116,
+    3,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    4,
+    6,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbhpe4iim",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Goal",
+   "position": [
+    125,
+    6,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    1,
+    12,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ff4d4d",
+   "id": "pmy2wbitllgl5",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "Flag",
+   "position": [
+    127.5,
+    10.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    4,
+    2.6,
+    4
+   ],
+   "text": "도착",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#3b6ea5",
+   "id": "pmy2wbjyuo8q8",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "RoomFloor",
+   "position": [
+    110,
+    -41.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    24,
+    3,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#3b6ea5",
+   "id": "pmy2wbkx1qvfo",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "RoomWall",
+   "position": [
+    98.5,
+    -34,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    1,
+    12,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#3b6ea5",
+   "id": "pmy2wblvba1bf",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "RoomWall",
+   "position": [
+    121.5,
+    -34,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    1,
+    12,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": true,
+   "color": "#2fae4e",
+   "id": "pmy2wbmspfrnm",
+   "kind": "Part",
+   "layer": 0,
+   "locked": false,
+   "name": "ExitPipe",
+   "position": [
+    118,
+    -38.5,
+    0
+   ],
+   "shape": "Cylinder",
+   "size": [
+    3.5,
+    3,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#7ed957",
+   "id": "pmy2wbnwiawju",
+   "kind": "Part",
+   "layer": -6,
+   "locked": false,
+   "name": "Hill",
+   "position": [
+    -18,
+    2.5,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    16,
+    5,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#7ed957",
+   "id": "pmy2wbp2lv0ej",
+   "kind": "Part",
+   "layer": -6,
+   "locked": false,
+   "name": "Hill",
+   "position": [
+    52,
+    2,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    18,
+    4,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbq89kvu2",
+   "kind": "Part",
+   "layer": -5,
+   "locked": false,
+   "name": "Cloud",
+   "position": [
+    -14,
+    17,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    9,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbrz9ck8b",
+   "kind": "Part",
+   "layer": -5,
+   "locked": false,
+   "name": "Cloud",
+   "position": [
+    20,
+    17,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    9,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbrz9zhqp",
+   "kind": "Part",
+   "layer": -5,
+   "locked": false,
+   "name": "Cloud",
+   "position": [
+    54,
+    17,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    9,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbrz96ab4",
+   "kind": "Part",
+   "layer": -5,
+   "locked": false,
+   "name": "Cloud",
+   "position": [
+    88,
+    17,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    9,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#ffffff",
+   "id": "pmy2wbrz9pzge",
+   "kind": "Part",
+   "layer": -5,
+   "locked": false,
+   "name": "Cloud",
+   "position": [
+    122,
+    17,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    9,
+    2,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#3f9b4b",
+   "id": "pmy2wbs9wolbu",
+   "kind": "Part",
+   "layer": 3,
+   "locked": false,
+   "name": "Bush",
+   "position": [
+    2,
+    0.8,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    5,
+    1.6,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  },
+  {
+   "canCollide": false,
+   "color": "#8b93a7",
+   "id": "pmy2wbtheznmg",
+   "kind": "Part",
+   "layer": -5,
+   "locked": false,
+   "name": "Castle",
+   "position": [
+    132,
+    4,
+    0
+   ],
+   "shape": "Block",
+   "size": [
+    8,
+    8,
+    4
+   ],
+   "text": "",
+   "transparency": 0
+  }
+ ],
+ "skyColor": "#7cc4ff"
+}
