@@ -24,6 +24,11 @@ import {
   setAvatarTransparency,
   shownTransparency,
 } from "../../../public/studio/engine.js";
+import {
+  animateMascot,
+  attachMascot,
+  releaseMascot,
+} from "../../../public/studio/mascot.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
 import { keyToSend } from "./keyInput";
@@ -34,6 +39,7 @@ import type {
   ServerMessage,
   Vec3,
 } from "./messages";
+import { MoveGuess } from "./moveGuess";
 import {
   Follower,
   PartMotion,
@@ -74,6 +80,7 @@ type Other = {
   follower: Follower;
   yaw: number;
   scale: number;
+  moveGuess: MoveGuess;
 };
 
 type Handlers = {
@@ -139,9 +146,12 @@ export function startPlaySession(
     for (const id of [...others.keys()]) removeOther(id);
     if (me) {
       bubbles.hide(me.id);
+      // 장면에서 빼 두면, 아직 받는 중인 마스코트가 끝난 화면에 붙지 않는다
+      view?.scene.remove(me.avatar);
       disposeAvatar(me.avatar);
     }
     me = null;
+    releaseMascot();
     view?.dispose();
     view = null;
   };
@@ -283,6 +293,8 @@ export function startPlaySession(
         avatar: createAvatar(p.name, p.color),
       };
       view.scene.add(me.avatar);
+      // 기다리지 않는다. 받는 동안에도 상자 캐릭터로 바로 놀 수 있다
+      void attachMascot(me.avatar);
     }
     last = performance.now();
     frameId = requestAnimationFrame(frame);
@@ -293,9 +305,16 @@ export function startPlaySession(
     const avatar = createAvatar(p.name, p.color);
     avatar.position.set(...p.p);
     view.scene.add(avatar);
+    void attachMascot(avatar);
     const scale = p.scale ?? 1;
     setAvatarScale(avatar, scale);
-    others.set(p.id, { avatar, follower: new Follower(p.p), yaw: 0, scale });
+    others.set(p.id, {
+      avatar,
+      follower: new Follower(p.p),
+      yaw: 0,
+      scale,
+      moveGuess: new MoveGuess(),
+    });
     fadeAvatar(p.id, p.transparency ?? 0);
   }
 
@@ -452,13 +471,22 @@ export function startPlaySession(
     if (me) {
       resizeMe(view, me);
       stepMe(view, me, dt);
+      const speed = Math.hypot(me.vel[0], me.vel[2]);
+      animateMascot(me.avatar, speed, me.grounded, dt);
       updateCamera(view, me);
     }
     for (const other of others.values()) {
       // 서버에서 받은 위치 쪽으로 부드럽게 따라간다 (보간)
-      other.follower.advance(view.parts, Math.min(1, dt * 12));
+      const moved = other.follower.advance(view.parts, Math.min(1, dt * 12));
       other.avatar.position.set(...other.follower.pos);
       other.avatar.rotation.y = other.yaw;
+      const { speed, grounded } = other.moveGuess.guess(
+        moved,
+        other.follower.isRiding,
+        dt,
+        now,
+      );
+      animateMascot(other.avatar, speed, grounded, dt);
     }
     bubbles.expire(now);
     view.render();

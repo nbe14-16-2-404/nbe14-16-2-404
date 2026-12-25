@@ -305,8 +305,16 @@ export class Follower {
     this.pos[1] += height;
   }
 
-  /** @param ratio 남은 거리 중 이번 프레임에 갈 비율 (0~1) */
-  advance(parts: Map<string, Part>, ratio: number) {
+  /** 움직이는 발판에 서 있는지. 마지막 advance 때를 기준으로 한다 */
+  get isRiding() {
+    return this.lastGround !== null;
+  }
+
+  /**
+   * @param ratio 남은 거리 중 이번 프레임에 갈 비율 (0~1)
+   * @returns 이번 프레임에 스스로 움직인 만큼. 발판이 실어 나른 만큼은 들어 있지 않다
+   */
+  advance(parts: Map<string, Part>, ratio: number): Vec3 {
     const ground = this.riding && parts.get(this.riding.id);
     if (ground && this.lastGround?.id === ground.id) {
       const last = this.lastGround.position;
@@ -322,6 +330,8 @@ export class Follower {
     const goal = ground
       ? ground.position.map((v, i) => v + this.riding!.o[i])
       : this.target;
-    this.pos = this.pos.map((v, i) => v + (goal[i] - v) * ratio) as Vec3;
+    const moved = this.pos.map((v, i) => (goal[i] - v) * ratio) as Vec3;
+    this.pos = this.pos.map((v, i) => v + moved[i]) as Vec3;
+    return moved;
   }
 }
