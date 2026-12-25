@@ -337,7 +337,7 @@ enemy.onTouched((player, part, side) => {
 |---|---|---|
 | 1 | `editor.html` | 화면 틀. Three.js는 `lib/`에서 받는다(아래 설명) |
 | 2 | `api.js` | 백엔드 호출. 응답(`RsData`)을 벗겨 `data` 또는 `error`로 돌려준다 |
-| 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행 |
+| 3 | `editor.js` | 초안 불러오기 → 편집 → 저장·발행. 고른 블록과 저장 상태를 들고 아래 파일들을 잇는다 |
 | 4 | `draft-saver.js` | 저장과 발행 순서와, 다른 곳에서 먼저 저장했을 때의 처리 |
 | 5 | `engine.js` | 블록을 그리고 충돌을 계산하는 부분. 플레이 화면도 이 파일을 쓴다 |
 | 6 | `history.js` | 맵 편집 되돌리기·다시 실행의 기록 |
@@ -354,6 +354,14 @@ enemy.onTouched((player, part, side) => {
 | 17 | `nudge.js` | 화살표 키와 손잡이로 옮길 거리와 바꿀 크기를 간격에 맞추기 |
 | 18 | `part-limits.js` | 블록의 크기와 자리의 범위 |
 | 19 | `align.js` | 고른 블록들을 한 줄로 맞추고 같은 간격으로 벌리기 |
+| 20 | `map-controls.js`, `outlines.js` | 카메라와 이동·크기 손잡이, 클릭으로 블록 고르기. 고른 블록의 테두리 |
+| 21 | `part-tree.js` | 탐색기의 블록 목록 |
+| 22 | `props-panel.js` | 고른 블록들의 속성 칸 |
+| 23 | `step-select.js` | 옮기고 키우는 간격 고르기 |
+| 24 | `shortcuts.js` | 누른 키가 어떤 단축키인지 가리기 |
+| 25 | `map-clipboard.js`, `row-dialog.js` | 브라우저의 복사·붙여넣기 이벤트를 맵에 잇기. 줄지어 복제하는 창 |
+| 26 | `lost-draft.js` | 저장하지 못하고 닫힌 편집을 되살릴지 묻기 |
+| 27 | `secrets.js` | 비밀키 등록과 목록 |
 
 **로그인 토큰을 직접 다루지 않는다.** 에디터가 프론트와 같은 주소에서 열리고, `/api/*`는 `front/next.config.ts`의 rewrites가 백엔드로 넘깁니다. 그래서 쿠키가 저절로 함께 갑니다.
 
