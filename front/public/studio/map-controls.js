@@ -17,6 +17,7 @@ let selectedParts, onDrag, onDragEnd, onClick;
 const pivot = new THREE.Object3D(); // 여러 개를 골랐을 때 이동 손잡이를 붙이는, 보이지 않는 점
 let drag = null; // 손잡이를 끌기 시작한 때의 자리와 크기, 그동안 블록들을 옮긴 거리
 let gizmoMode = "translate";
+let press = null; // 맵을 누른 자리, 그때 손잡이 위였는지, 그 손잡이로 블록을 옮기거나 키웠는지
 
 /**
  * @param sceneView SceneView
@@ -30,20 +31,23 @@ export function mountMapControls(sceneView, callbacks) {
   ({ selectedParts, onDrag, onDragEnd, onClick } = callbacks);
   setupControls();
 
-  // 클릭으로 선택 (드래그로 카메라를 돌린 경우는 제외)
-  let downAt = null;
-  // 손잡이를 누른 것은 클릭이 아니다. 놓을 때는 three.js 가 누른 손잡이(axis)를 이미 지웠을 수 있어 누를 때 본다.
-  // 캔버스가 아니라 부모에서 들어야, 언제 만든 손잡이든 자기가 눌렸는지 정한 뒤에 받는다.
-  // 손잡이가 고른 블록의 가운데를 덮으므로, Shift+클릭은 손잡이 위에서도 클릭으로 본다. 아니면 그 블록을 선택에서 뺄 수 없다
+  // 놓을 때는 three.js 가 누른 손잡이(axis)를 이미 지웠을 수 있어 누를 때 본다.
+  // 캔버스가 아니라 부모에서 들어야, 언제 만든 손잡이든 자기가 눌렸는지 정한 뒤에 받는다
   view.renderer.domElement.parentElement.addEventListener(
     "pointerdown",
-    (e) => {
-      downAt = gizmo.axis && !e.shiftKey ? null : [e.clientX, e.clientY];
+    ({ clientX, clientY }) => {
+      press = { clientX, clientY, onGizmo: !!gizmo.axis, hasChanged: false };
     },
   );
+  // 클릭으로 선택 (드래그로 카메라를 돌린 경우는 제외)
   view.renderer.domElement.addEventListener("pointerup", (e) => {
-    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4)
+    if (
+      !press ||
+      Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 4
+    )
       return;
+    // 손잡이를 누른 것은 클릭이 아니다. 다만 손잡이가 고른 블록의 가운데를 덮으므로, 그 블록을 Shift+클릭해 빼는 것은 받는다
+    if (press.onGizmo && (!e.shiftKey || press.hasChanged)) return;
     const rect = view.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -56,7 +60,10 @@ export function mountMapControls(sceneView, callbacks) {
       (mesh) => !view.parts.get(mesh.userData.partId).locked,
     );
     const hit = ray.intersectObjects(targets, false)[0];
-    onClick(hit ? hit.object.userData.partId : null, e);
+    const id = hit ? hit.object.userData.partId : null;
+    if (press.onGizmo && !selectedParts().some((part) => part.id === id))
+      return;
+    onClick(id, e);
   });
   $("mode-move").onclick = () => setMode("translate");
   $("mode-scale").onclick = () => setMode("scale");
@@ -196,6 +203,7 @@ function onGizmoChange() {
   if (!parts.length || !object) return;
   if (gizmo.mode === "scale") {
     parts[0].size = draggedSize();
+    press.hasChanged = parts[0].size.some((v, axis) => v !== drag.size[axis]);
   } else {
     const delta = dragDelta(
       drag.position,
@@ -209,6 +217,7 @@ function onGizmoChange() {
       delta.map((v, axis) => v - drag.moved[axis]),
     );
     drag.moved = drag.moved.map((v, axis) => v + moved[axis]);
+    press.hasChanged = drag.moved.some((v) => v !== 0);
     // 손잡이도 블록이 있는 자리에 둔다
     object.position.set(
       ...drag.position.map((v, axis) => v + drag.moved[axis]),
