@@ -18,12 +18,12 @@ public class Place {
     /** 배경색을 고르지 않은 맵의 하늘색. front/public/studio/engine.js 의 DEFAULT_SKY_COLOR 와 같아야 한다 */
     public static final String DEFAULT_SKY_COLOR = "#bfe3ff";
 
-    /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
-    public String dimension = "3d";
     /** 맵의 배경(하늘) 색 */
     public String skyColor = DEFAULT_SKY_COLOR;
 
-    // 아래 셋은 기본값을 두지 않는다. 저장 요청에서 빠진 것을 빈 값과 구분해, 있던 내용을 지우지 않고 거절한다
+    // 아래 값들은 기본값을 두지 않는다. 저장 요청에서 빠진 것을 구분해, 있던 내용을 바꾸지 않고 거절한다
+    /** "3d" 또는 "2d". 2D는 엔진이 같고 카메라·조작만 옆에서 보는 방식으로 바뀐다 */
+    public String dimension;
     public List<Part> parts;
     /** 서버에서 GraalJS로 실행되는 스크립트(server.js) */
     public String script;
@@ -63,9 +63,8 @@ public class Place {
         return place;
     }
 
-    /** 에디터에서 온 값을 안전한 범위로 맞춘다. parts, script, modules 가 있는지는 먼저 확인한 뒤에 부른다 */
+    /** 에디터에서 온 값을 안전한 범위로 맞춘다. dimension, parts, script, modules 는 먼저 확인한 뒤에 부른다 */
     public void normalize() {
-        if (!"2d".equals(dimension)) dimension = "3d";
         if (skyColor == null || !skyColor.matches("#[0-9a-fA-F]{6}")) skyColor = DEFAULT_SKY_COLOR;
         modules = new ArrayList<>(modules);
         parts = new ArrayList<>(parts);

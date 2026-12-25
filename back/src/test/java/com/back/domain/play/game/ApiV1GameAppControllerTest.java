@@ -382,6 +382,28 @@ class ApiV1GameAppControllerTest {
                 .andExpect(jsonPath("$.data.place.modules").isEmpty());
     }
 
+    @Test
+    @DisplayName("초안 저장: 맵의 dimension이 없거나 2d, 3d가 아니면 400-1이다. 2D 게임이 3D로 바뀌지 않는다")
+    @WithUserDetails("user1")
+    void placeWithWrongDimension() throws Exception {
+        saveDimension("\"dimension\": \"2d\",").andExpect(status().isOk());
+
+        for (String wrong : List.of("", "\"dimension\": null,", "\"dimension\": \"2D\",", "\"dimention\": \"2d\",")) {
+            saveDimension(wrong)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"))
+                    .andExpect(jsonPath("$.msg").value("맵의 차원(dimension)은 2d나 3d여야 합니다."));
+        }
+        mvc.perform(get(URL + "/" + gameId + "/draft")).andExpect(jsonPath("$.data.place.dimension").value("2d"));
+    }
+
+    ResultActions saveDimension(String dimensionJson) throws Exception {
+        return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                {"title": "용암 탈출", "description": "", "allowedHosts": [],
+                 "place": {%s "script": "", "parts": [], "modules": []}}
+                """.formatted(dimensionJson)));
+    }
+
     ResultActions saveSky(String skyJson) throws Exception {
         return mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
                 {"title": "용암 탈출", "description": "", "allowedHosts": [],

@@ -331,6 +331,8 @@ public class GameAppService {
         if (place.parts == null) throw new ServiceException("400-1", "맵의 블록 목록(parts)이 없습니다.");
         if (place.script == null) throw new ServiceException("400-1", "맵의 스크립트(script)가 없습니다.");
         if (place.modules == null) throw new ServiceException("400-1", "맵의 모듈 목록(modules)이 없습니다.");
+        if (!"2d".equals(place.dimension) && !"3d".equals(place.dimension))
+            throw new ServiceException("400-1", "맵의 차원(dimension)은 2d나 3d여야 합니다.");
 
         if (place.parts.size() > Place.MAX_PARTS)
             throw new ServiceException("400-1", "블록은 %d개까지 놓을 수 있습니다.".formatted(Place.MAX_PARTS));
