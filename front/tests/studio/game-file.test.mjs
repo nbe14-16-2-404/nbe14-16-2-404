@@ -91,7 +91,32 @@ test("요청을 보낼 곳이 있는 파일이면 비밀키를 보낼 수 있는
     hostWarning(["a.com", "b.com"]),
     /비밀키[^]*- a\.com\n- b\.com\n$/,
   );
-  assert.match(hostWarning(Array(12).fill("a.com")), /그 밖에 2개/);
+});
+
+test("저장될 주소는 모두 안내에 나오고, 다 보여 줄 수 없는 파일은 읽지 않는다", () => {
+  const readHosts = (allowedHosts) =>
+    readGame(writeGame({ ...game, allowedHosts }));
+
+  const { allowedHosts } = readHosts([
+    ...Array(10).fill("a.com"),
+    " HTTPS://A.com/path ",
+    "hidden.com",
+  ]).content;
+  assert.deepEqual(allowedHosts, ["a.com", "hidden.com"]);
+  assert.match(hostWarning(allowedHosts), /- a\.com\n- hidden\.com\n$/);
+
+  const ofLength = (n) => "a".repeat(n - 4) + ".com";
+  assert.ok(
+    hostWarning(readHosts([ofLength(100)]).content.allowedHosts).includes(
+      ofLength(100),
+    ),
+  );
+  assert.match(readHosts([ofLength(101)]).error, /100자/);
+  const many = Array.from({ length: 11 }, (_, i) => `a${i}.com`);
+  assert.equal(readHosts(many.slice(1)).content.allowedHosts.length, 10);
+  assert.match(readHosts(many).error, /10개/);
+  for (const host of ["localhost", "a.com:80", "u@a.com", "", null])
+    assert.match(readHosts([host]).error, /허용 도메인이 잘못된/);
 });
 
 test("파일 이름에 쓸 수 없는 글자를 바꾼다", () => {

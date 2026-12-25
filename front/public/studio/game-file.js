@@ -42,15 +42,8 @@ export function readGame(json) {
   if (!parts.every((p) => isVector(p?.position) && isVector(p.size)))
     return { error: "자리나 크기가 잘못된 블록이 있습니다." };
 
-  // 공백이나 줄바꿈이 든 글은 불러올지 묻는 창의 안내처럼 보이게 꾸밀 수 있다
-  const allowedHosts = file.allowedHosts ?? [];
-  if (
-    !Array.isArray(allowedHosts) ||
-    !allowedHosts.every(
-      (host) => typeof host === "string" && /^\S+$/.test(host),
-    )
-  )
-    return { error: "허용 도메인이 잘못된 파일입니다." };
+  const hosts = readHosts(file.allowedHosts ?? []);
+  if (hosts.error) return hosts;
 
   const modules = readModules(place.modules);
   if (modules.error) return modules;
@@ -62,7 +55,7 @@ export function readGame(json) {
     content: {
       title: text(file.title, 40),
       description: text(file.description, 500),
-      allowedHosts,
+      allowedHosts: hosts.list,
       place: {
         dimension,
         skyColor: isColor(place.skyColor) ? place.skyColor : undefined,
@@ -109,22 +102,46 @@ function readParts(parts, dimension) {
   });
 }
 
-const MAX_SHOWN_HOSTS = 10;
+const MAX_HOSTS = 10; // 서버의 GameAppService.MAX_ALLOWED_HOSTS
+const MAX_HOST_LENGTH = 100; // 서버는 253자까지 받지만, 묻는 창의 글이 길면 브라우저가 뒷부분을 자를 수 있다
+
+/**
+ * 허용 도메인을 서버(GameAppService.cleanHosts)와 같은 규칙으로 정리한다.
+ * 불러올지 묻는 창에 보여 준 주소와 저장되는 주소가 같아야 하므로, 다 보여 줄 수 없는 파일은 읽지 않는다
+ */
+function readHosts(raw) {
+  const wrong = { error: "허용 도메인이 잘못된 파일입니다." };
+  if (!Array.isArray(raw)) return wrong;
+  const hosts = new Set();
+  for (const value of raw) {
+    if (typeof value !== "string") return wrong;
+    const host = value
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/\/.*$/, "");
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return wrong;
+    if (host.length > MAX_HOST_LENGTH)
+      return {
+        error: `허용 도메인은 ${MAX_HOST_LENGTH}자까지 불러올 수 있습니다.`,
+      };
+    hosts.add(host);
+  }
+  if (hosts.size > MAX_HOSTS)
+    return { error: `허용 도메인은 ${MAX_HOSTS}개까지 등록할 수 있습니다.` };
+  return { list: [...hosts] };
+}
 
 /**
  * 불러올지 물을 때 덧붙일 말. 허용 도메인은 파일을 만든 사람이 정하는데, 이 게임의 비밀키는 불러온 뒤에도 남아 있다.
  * 그래서 남이 준 스크립트가 비밀키를 자기 주소로 보낼 수 있다. 요청을 보낼 곳이 없는 파일이면 빈 글
+ * @param allowedHosts readGame 이 정리한 주소. 줄이지 않고 모두 보여 준다
  */
 export function hostWarning(allowedHosts) {
   if (!allowedHosts.length) return "";
-  const rest = allowedHosts.length - MAX_SHOWN_HOSTS;
   return (
     "\n주의: 이 파일의 스크립트는 이 게임에 등록된 비밀키를 아래 주소로 보낼 수 있습니다. 모르는 주소가 있으면 불러오지 마세요.\n" +
-    allowedHosts
-      .slice(0, MAX_SHOWN_HOSTS)
-      .map((host) => `- ${host.slice(0, 100)}\n`)
-      .join("") +
-    (rest > 0 ? `- 그 밖에 ${rest}개\n` : "")
+    allowedHosts.map((host) => `- ${host}\n`).join("")
   );
 }
 
