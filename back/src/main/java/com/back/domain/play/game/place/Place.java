@@ -22,9 +22,10 @@ public class Place {
     public String dimension = "3d";
     /** 맵의 배경(하늘) 색 */
     public String skyColor = DEFAULT_SKY_COLOR;
-    public List<Part> parts = new ArrayList<>();
+    /** script 와 함께 기본값을 두지 않는다. 저장 요청에서 빠진 것을 빈 값과 구분해, 있던 내용을 지우지 않고 거절한다 */
+    public List<Part> parts;
     /** 서버에서 GraalJS로 실행되는 스크립트(server.js) */
-    public String script = "";
+    public String script;
     /** server.js 가 require 로 불러다 쓰는 모듈. 없으면 빈 목록 */
     public List<ScriptModule> modules = new ArrayList<>();
 
@@ -50,8 +51,7 @@ public class Place {
 
         Place place = new Place();
         place.dimension = is2d ? "2d" : "3d";
-        place.parts.add(base);
-        place.parts.add(spawn);
+        place.parts = new ArrayList<>(List.of(base, spawn));
         place.script = """
                 // 서버에서 실행되는 스크립트입니다. (GraalJS)
                 players.onJoin((player) => {
@@ -61,13 +61,12 @@ public class Place {
         return place;
     }
 
-    /** 에디터에서 온 값을 안전한 범위로 맞춘다. */
+    /** 에디터에서 온 값을 안전한 범위로 맞춘다. script 와 parts 가 있는지는 먼저 확인한 뒤에 부른다 */
     public void normalize() {
         if (!"2d".equals(dimension)) dimension = "3d";
         if (skyColor == null || !skyColor.matches("#[0-9a-fA-F]{6}")) skyColor = DEFAULT_SKY_COLOR;
-        if (script == null) script = "";
         modules = modules == null ? new ArrayList<>() : new ArrayList<>(modules);
-        parts = parts == null ? new ArrayList<>() : new ArrayList<>(parts);
+        parts = new ArrayList<>(parts);
         parts.removeIf(part -> part == null);
 
         Set<String> ids = new HashSet<>();

@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -346,6 +347,35 @@ class ApiV1GameAppControllerTest {
 
         // baseSavedAt을 보내지 않으면 덮어쓴다
         save("print(4)").andExpect(status().isOk()).andExpect(jsonPath("$.data.place.script").value("print(4)"));
+    }
+
+    @Test
+    @DisplayName("초안 저장: 맵에 script나 parts가 빠졌으면 빈 값으로 덮어쓰지 않고 400-1이다. 빈 값을 보내면 저장한다")
+    @WithUserDetails("user1")
+    void placeWithoutField() throws Exception {
+        save("print(1)", "[{\"id\": \"p1\", \"name\": \"바닥\"}]", "[]").andExpect(status().isOk());
+
+        Map<String, String> wrongs = Map.of(
+                "{\"parts\": []}", "맵의 스크립트(script)가 없습니다.",
+                "{\"parts\": [], \"script\": null}", "맵의 스크립트(script)가 없습니다.",
+                "{\"parts\": [], \"code\": \"print(2)\"}", "맵의 스크립트(script)가 없습니다.",
+                "{\"script\": \"print(2)\"}", "맵의 블록 목록(parts)이 없습니다.",
+                "{\"script\": \"print(2)\", \"parts\": null}", "맵의 블록 목록(parts)이 없습니다.");
+        for (var wrong : wrongs.entrySet()) {
+            mvc.perform(put(URL + "/" + gameId + "/draft").contentType(MediaType.APPLICATION_JSON).content("""
+                            {"title": "용암 탈출", "description": "", "allowedHosts": [], "place": %s}
+                            """.formatted(wrong.getKey())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.resultCode").value("400-1"))
+                    .andExpect(jsonPath("$.msg").value(wrong.getValue()));
+        }
+        mvc.perform(get(URL + "/" + gameId + "/draft"))
+                .andExpect(jsonPath("$.data.place.script").value("print(1)"))
+                .andExpect(jsonPath("$.data.place.parts[0].name").value("바닥"));
+
+        save("", "[]", "[]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.place.script").value(""))
+                .andExpect(jsonPath("$.data.place.parts").isEmpty());
     }
 
     ResultActions saveSky(String skyJson) throws Exception {
