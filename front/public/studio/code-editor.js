@@ -119,6 +119,7 @@ function showInEditor() {
 /** showFile 로 처음 파일을 정한 뒤에 부른다 */
 export async function mountCodeEditor(target) {
   textarea = target;
+  textarea.addEventListener("keydown", indentWithTab);
   try {
     const [loaded, apiTypes] = await Promise.all([
       loadMonaco(),
@@ -130,6 +131,16 @@ export async function mountCodeEditor(target) {
   } catch (e) {
     console.warn("코드 편집기를 불러오지 못해 기본 입력칸을 씁니다.", e);
   }
+}
+
+/** 기본 입력칸(Monaco 를 못 불러왔을 때): Tab 은 들여쓰기 */
+function indentWithTab(e) {
+  if (e.key !== "Tab") return;
+  e.preventDefault();
+  const ta = e.target;
+  const s = ta.selectionStart;
+  ta.setRangeText("  ", s, ta.selectionEnd, "end");
+  ta.dispatchEvent(new Event("input"));
 }
 
 async function loadApiTypes() {

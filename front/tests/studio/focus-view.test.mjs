@@ -8,7 +8,7 @@ import { focus2d, focus3d } from "../../public/studio/focus-view.js";
 const box = (position, size) => ({ position, size });
 const FAR = 3000;
 
-/** editor.js 처럼 옮긴 실제 카메라. 블록의 꼭짓점이 화면(-1~1) 안에 드는지 본다 */
+/** map-controls.js 처럼 옮긴 실제 카메라. 블록의 꼭짓점이 화면(-1~1) 안에 드는지 본다 */
 function look(parts, direction, aspect = 1.6) {
   const camera = new THREE.PerspectiveCamera(60, aspect, 0.1, FAR);
   const forward = new THREE.Vector3(...direction).normalize().toArray();
