@@ -29,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -149,7 +151,7 @@ class PlaySocketTest {
     long gameId;
     final List<Long> createdGameIds = new ArrayList<>();
     boolean mayLeavePrivateRooms;
-    // t9에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
+    // t16에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
     final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
     /** 테스트가 바꾼 설정을 되돌리는 일. tearDown 에서 부른다 */
     final List<Runnable> restoreAfterTest = new ArrayList<>();
@@ -2221,9 +2223,10 @@ class PlaySocketTest {
         assertThat(a.received).filteredOn(m -> m.contains("\"keyLabels\"")).hasSize(2); // init 과 문에 닿았을 때
     }
 
-    @Test
+    @ParameterizedTest(name = "먼저 실행되는 입력: {0}")
+    @ValueSource(strings = {"key", "click"})
     @DisplayName("느린 스크립트가 도는 동안 밀린 클릭과 키는 여러 명이 번갈아 보내도 이어서 실행하지 않는다")
-    void keyAndClickWhileScriptIsSlow() throws Exception {
+    void keyAndClickWhileScriptIsSlow(String first) throws Exception {
         long id = publishScript("""
                 let count = 0;
                 const long = 'a'.repeat(1000000); // 빈 반복은 문장 수 제한에 걸리므로 긴 글자를 찾으며 시간을 보낸다
@@ -2245,8 +2248,10 @@ class PlaySocketTest {
 
         for (int i = 0; i < 3; i++) {
             for (Client client : List.of(a, b)) {
+                // 클릭과 키는 쉬는 시간을 따로 더하므로, 먼저 실행된 것이 무엇이든 뒤의 입력이 막히는지 본다
+                if (first.equals("click")) client.send(Map.of("t", "click", "id", button));
                 for (String key : List.of("E", "F")) client.send(Map.of("t", "key", "key", key));
-                client.send(Map.of("t", "click", "id", button));
+                if (first.equals("key")) client.send(Map.of("t", "click", "id", button));
             }
         }
         // 자기 입력을 모두 처리한 뒤에 실행된다
