@@ -20,6 +20,10 @@ export class Bubbles {
     this.shown.delete(id);
   }
 
+  clear() {
+    for (const id of [...this.shown.keys()]) this.hide(id);
+  }
+
   /** 매 프레임 부른다. 시간이 다 된 것을 지운다 */
   expire(now: number) {
     for (const [id, { hideAt }] of this.shown) if (now >= hideAt) this.hide(id);

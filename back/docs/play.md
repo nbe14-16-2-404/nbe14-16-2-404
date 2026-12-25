@@ -161,7 +161,7 @@ DB에 단어가 충분한지는 `maxLength`로 거르기 전 개수로 봅니다
 
 **Space를 누른 시간에 따라 뛰는 높이를 다르게 할 수 있다.** `player.variableJump = true`(처음 `false`)입니다. 짧게 누르면 낮게, 길게 누르면 끝까지 뜁니다.
 
-- 올라가는 중에 Space를 떼면 속도를 뛰는 힘의 0.4배(`playSession.ts`의 `JUMP_CUT_RATIO`)까지 줄입니다. 이미 그보다 느리면 그대로 둡니다.
+- 올라가는 중에 Space를 떼면 속도를 뛰는 힘의 0.4배(`myMovement.ts`의 `JUMP_CUT_RATIO`)까지 줄입니다. 이미 그보다 느리면 그대로 둡니다.
 - 처음 힘(22)이면 끝까지 누를 때 약 4, 0.1초 누르면 약 2.5, 누르자마자 떼면 약 1을 뜁니다. 뛴 지 약 0.2초가 지난 뒤에는 떼도 높이가 같습니다.
 - 채팅창을 열거나 다른 창으로 옮겨 가면 키를 뗀 것으로 봅니다.
 - 켜고 끄는 것은 다음 점프부터 적용됩니다. `movement` 메시지로 함께 보내고, 다시 들어오면 `false`입니다.
@@ -433,7 +433,7 @@ enemy.onTouched((player, part, side) => {
 | 1 | `app/play/[gameId]/PlayPage.tsx` | 공개 상세 확인 → 입장권 → 연결. 화면을 떠나면 정리 |
 | 2 | `domain/play/api.ts` | 입장권 받기와 웹소켓 주소 |
 | 3 | `domain/play/messages.ts` | 방 서버와 주고받는 메시지 모양 (백엔드의 `room/`에 있는 `Room`, `RoomMessages`, `TickChanges`, `ListenedKeys`, `ScriptLog`가 만드는 것과 같다) |
-| 4 | `domain/play/playSession.ts` | 3D 장면, 키보드 입력, 위치 보내기. React를 쓰지 않는다 |
+| 4 | `domain/play/playSession.ts` | 3D 장면, 키보드 입력, 위치 보내기. React를 쓰지 않는다. 내 캐릭터의 이동 계산은 `myMovement.ts`, 다른 플레이어의 캐릭터는 `otherPlayers.ts`에 있다 |
 | 5 | `domain/play/click.ts`, `keyInput.ts` | 클릭과 끌기 구분, 클릭할 수 있는 거리, 스크립트에 보낼 키 |
 | 6 | `domain/play/reconnect.ts` | 끊겼을 때 다시 연결할지, 얼마 뒤에 할지 |
 | 7 | `domain/play/hudState.ts`, `components/PlayHud.tsx` | 순위표, 채팅, 알림, 스크립트 콘솔 |

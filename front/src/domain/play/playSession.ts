@@ -7,7 +7,7 @@
 //  4. 서버가 teleport를 보내면(리스폰 등) 내 캐릭터를 그 자리로 옮긴다.
 //
 // three가 커서, 이 파일은 플레이 화면에서만 import()로 불러온다.
-import * as THREE from "three";
+import type * as THREE from "three";
 
 // 에디터(정적 파일)와 같은 엔진을 쓴다. 그래서 에디터에서 본 모습이 플레이 화면과 같다.
 import {
@@ -25,64 +25,29 @@ import {
   attachMascot,
   releaseMascot,
 } from "../../../public/studio/mascot.js";
-import {
-  GRAVITY,
-  JUMP_SPEED,
-  WALK_SPEED,
-  moveAndCollide,
-} from "../../../public/studio/physics.js";
 import { Bubbles } from "./bubbles";
 import { ClickGesture, canReach } from "./click";
 import { keyToSend } from "./keyInput";
-import type {
-  ClientMessage,
-  InitMessage,
-  RoomPlayer,
-  ServerMessage,
-  Vec3,
-} from "./messages";
-import { MoveGuess } from "./moveGuess";
+import type { ClientMessage, InitMessage, ServerMessage } from "./messages";
 import {
-  Follower,
-  PartMotion,
-  moveWithParts,
-  ridingOf,
-  solidParts,
-} from "./partMotion";
-import { halfOf, isStuck, liftOf, placeResized } from "./playerSize";
+  type MyMovement,
+  resizeMe,
+  startMovement,
+  stepMe,
+  teleport,
+} from "./myMovement";
+import { OtherPlayers } from "./otherPlayers";
+import { PartMotion, moveWithParts, ridingOf, solidParts } from "./partMotion";
+import { halfOf, liftOf } from "./playerSize";
 import { isRejected, watchSilence } from "./reconnect";
 
 const SEND_INTERVAL = 0.05; // 초
-// variableJump일 때 Space를 떼면 올라가는 속도를 뛰는 힘의 이 비율까지 줄인다
-const JUMP_CUT_RATIO = 0.4;
 
-type Me = {
+type Me = MyMovement & {
   id: string;
-  pos: Vec3;
-  vel: Vec3;
+  /** 순간이동 번호 */
   n: number;
-  grounded: boolean;
-  walkSpeed: number;
-  jumpPower: number;
-  variableJump: boolean;
-  /** Space를 떼고 있으면 이보다 빠르게 올라가지 못한다. 직접 뛴 점프가 아니면 Infinity */
-  cutSpeed: number;
-  /** 다음 프레임에 튕겨 오를 힘. 없으면 0 */
-  launch: number;
-  /** 스크립트가 정한 크기. 자리가 없으면 bodyScale이 아직 따라가지 못한다 */
-  scale: number;
-  /** 지금 크기 */
-  bodyScale: number;
-  yaw: number;
   avatar: THREE.Group;
-};
-
-type Other = {
-  avatar: THREE.Group;
-  follower: Follower;
-  yaw: number;
-  scale: number;
-  moveGuess: MoveGuess;
 };
 
 type Handlers = {
@@ -113,7 +78,7 @@ export function startPlaySession(
   let view: SceneView | null = null;
   let motion: PartMotion | null = null;
   let me: Me | null = null;
-  const others = new Map<string, Other>();
+  let others: OtherPlayers | null = null;
   const bubbles = new Bubbles();
   const keys = new Set<string>();
   let camYaw = 0;
@@ -145,9 +110,10 @@ export function startPlaySession(
     silenceWatch.stop();
     ws.close();
     container.style.cursor = "";
-    for (const id of [...others.keys()]) removeOther(id);
+    bubbles.clear();
+    others?.clear();
+    others = null;
     if (me) {
-      bubbles.hide(me.id);
       // 장면에서 빼 두면, 아직 받는 중인 마스코트가 끝난 화면에 붙지 않는다
       view?.scene.remove(me.avatar);
       disposeAvatar(me.avatar);
@@ -194,13 +160,7 @@ export function startPlaySession(
       case "init":
         return onInit(m);
       case "tick":
-        for (const p of m.players) {
-          const other = others.get(p.id);
-          if (other) {
-            other.follower.receive(p.p, p.on);
-            other.yaw = p.r;
-          }
-        }
+        others?.receive(m.players);
         for (const part of m.parts ?? [])
           motion?.update(part, performance.now());
         for (const id of m.removed ?? []) {
@@ -216,26 +176,18 @@ export function startPlaySession(
         }
         for (const { id, transparency } of m.transparencies ?? [])
           fadeAvatar(id, transparency);
-        for (const { id, scale } of m.scales ?? []) resizeOther(id, scale);
+        for (const { id, scale } of m.scales ?? []) others?.resize(id, scale);
         return;
       case "join":
-        return addOther(m.player);
-      case "leave":
-        return removeOther(m.id);
-      case "teleport":
-        if (!me) return;
-        me.pos = [...m.p];
-        me.vel = [0, 0, 0];
-        me.launch = 0;
-        me.n = m.n;
-        // 커진 몸이 들어갈 수 없는 자리면 처음 크기로 놓고, 자리를 찾아 다시 키운다
-        if (
-          me.bodyScale > 1 &&
-          view &&
-          isStuck(me.pos, me.bodyScale, view.parts.values())
-        )
-          setBodyScale(me, 1);
+        if (m.player.id !== me?.id) others?.add(m.player);
         return;
+      case "leave":
+        bubbles.hide(m.id);
+        return others?.remove(m.id);
+      case "teleport":
+        if (!me || !view) return;
+        me.n = m.n;
+        return teleport(me, m.p, view.parts.values());
       case "chat":
         return showBubble(m.id, m.text);
       case "movement":
@@ -269,29 +221,20 @@ export function startPlaySession(
       return;
     }
     motion = new PartMotion(view);
+    others = new OtherPlayers(view.scene);
     for (const part of m.parts) view.upsertPart(part);
     // 백엔드가 아직 옛 버전이면 clickable과 keys가 없다.
     for (const id of m.clickable ?? []) clickable.add(id);
     for (const key of m.keys ?? []) scriptKeys.add(key);
     for (const p of m.players) {
       if (p.id !== m.you) {
-        addOther(p);
+        others.add(p);
         continue;
       }
       me = {
+        ...startMovement(p.p),
         id: p.id,
-        pos: [...p.p],
-        vel: [0, 0, 0],
         n: m.n,
-        grounded: false,
-        walkSpeed: WALK_SPEED,
-        jumpPower: JUMP_SPEED,
-        variableJump: false,
-        cutSpeed: Infinity,
-        launch: 0,
-        scale: 1,
-        bodyScale: 1,
-        yaw: 0,
         avatar: createAvatar(p.name, p.color),
       };
       view.scene.add(me.avatar);
@@ -302,54 +245,8 @@ export function startPlaySession(
     frameId = requestAnimationFrame(frame);
   }
 
-  function addOther(p: RoomPlayer) {
-    if (!view || others.has(p.id) || p.id === me?.id) return;
-    const avatar = createAvatar(p.name, p.color);
-    avatar.position.set(...p.p);
-    view.scene.add(avatar);
-    void attachMascot(avatar);
-    const scale = p.scale ?? 1;
-    setAvatarScale(avatar, scale);
-    others.set(p.id, {
-      avatar,
-      follower: new Follower(p.p),
-      yaw: 0,
-      scale,
-      moveGuess: new MoveGuess(),
-    });
-    fadeAvatar(p.id, p.transparency ?? 0);
-  }
-
-  function resizeOther(id: string, scale: number) {
-    const other = others.get(id);
-    if (!other) return;
-    other.follower.lift(liftOf(other.scale, scale));
-    other.scale = scale;
-    setAvatarScale(other.avatar, scale);
-  }
-
-  function setBodyScale(me: Me, scale: number) {
-    me.bodyScale = scale;
-    setAvatarScale(me.avatar, scale);
-  }
-
-  /** 스크립트가 정한 크기로 바꾼다. 자리가 없으면 그대로 두고 다음 프레임에 다시 본다 */
-  function resizeMe(view: SceneView, me: Me) {
-    if (me.scale === me.bodyScale) return;
-    const pos = placeResized(
-      me.pos,
-      me.bodyScale,
-      me.scale,
-      view.parts.values(),
-      view.dimension === "2d",
-    );
-    if (!pos) return;
-    me.pos = pos;
-    setBodyScale(me, me.scale);
-  }
-
   function avatarOf(id: string) {
-    return id === me?.id ? me.avatar : others.get(id)?.avatar;
+    return id === me?.id ? me.avatar : others?.avatarOf(id);
   }
 
   function fadeAvatar(id: string, transparency: number) {
@@ -372,15 +269,6 @@ export function startPlaySession(
         disposeAvatar(sprite);
       };
     });
-  }
-
-  function removeOther(id: string) {
-    const other = others.get(id);
-    if (!other) return;
-    bubbles.hide(id);
-    view?.scene.remove(other.avatar);
-    disposeAvatar(other.avatar);
-    others.delete(id);
   }
 
   // ---------------------------------------------------------------- 입력
@@ -471,25 +359,12 @@ export function startPlaySession(
 
     moveParts(view, now);
     if (me) {
-      resizeMe(view, me);
-      stepMe(view, me, dt);
+      moveMe(view, me, dt);
       const speed = Math.hypot(me.vel[0], me.vel[2]);
       animateMascot(me.avatar, speed, me.grounded, dt);
       updateCamera(view, me);
     }
-    for (const other of others.values()) {
-      // 서버에서 받은 위치 쪽으로 부드럽게 따라간다 (보간)
-      const moved = other.follower.advance(view.parts, Math.min(1, dt * 12));
-      other.avatar.position.set(...other.follower.pos);
-      other.avatar.rotation.y = other.yaw;
-      const { speed, grounded } = other.moveGuess.guess(
-        moved,
-        other.follower.isRiding,
-        dt,
-        now,
-      );
-      animateMascot(other.avatar, speed, grounded, dt);
-    }
+    others?.advance(view.parts, dt, now);
     bubbles.expire(now);
     view.render();
 
@@ -513,10 +388,6 @@ export function startPlaySession(
     frameId = requestAnimationFrame(frame);
   }
 
-  /** a를 누르면 1, b를 누르면 -1, 둘 다면 0 */
-  const axis = (a: string[], b: string[]) =>
-    Number(a.some((c) => keys.has(c))) - Number(b.some((c) => keys.has(c)));
-
   function moveParts(view: SceneView, now: number) {
     if (!motion) return;
     if (!me) return void motion.advance(now);
@@ -532,45 +403,14 @@ export function startPlaySession(
     );
   }
 
-  function stepMe(view: SceneView, me: Me, dt: number) {
+  function moveMe(view: SceneView, me: Me, dt: number) {
     const is2d = view.dimension === "2d";
-    const right = axis(["KeyD", "ArrowRight"], ["KeyA", "ArrowLeft"]);
-    let ix = right;
-    let iz = 0;
-    if (!is2d) {
-      // 카메라 기준 앞/오른쪽 방향으로 바꾼다
-      const fwd = axis(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]);
-      ix = -Math.sin(camYaw) * fwd + Math.cos(camYaw) * right;
-      iz = -Math.cos(camYaw) * fwd - Math.sin(camYaw) * right;
-      const len = Math.hypot(ix, iz);
-      if (len > 1) {
-        ix /= len;
-        iz /= len;
-      }
-    }
-    me.vel[0] = ix * me.walkSpeed;
-    me.vel[2] = iz * me.walkSpeed;
-    if (ix !== 0 || iz !== 0) me.yaw = Math.atan2(-ix, -iz);
-    if (me.launch > 0) {
-      me.vel[1] = me.launch;
-      me.launch = 0;
-      me.cutSpeed = Infinity;
-    } else if (keys.has("Space") && me.grounded) {
-      me.vel[1] = me.jumpPower;
-      me.cutSpeed = me.variableJump ? me.jumpPower * JUMP_CUT_RATIO : Infinity;
-    } else if (!keys.has("Space")) {
-      me.vel[1] = Math.min(me.vel[1], me.cutSpeed);
-    }
-    me.vel[1] = Math.max(-80, me.vel[1] - GRAVITY * dt);
-
-    me.grounded = moveAndCollide(
-      me.pos,
-      me.vel,
-      dt,
-      motion ? solidParts(motion, view.parts) : [...view.parts.values()],
-      is2d,
-      halfOf(me.bodyScale),
-    );
+    resizeMe(me, view.parts.values(), is2d);
+    const solids = motion
+      ? solidParts(motion, view.parts)
+      : [...view.parts.values()];
+    stepMe(me, keys, camYaw, solids, is2d, dt);
+    setAvatarScale(me.avatar, me.bodyScale);
     me.avatar.position.set(...me.pos);
     me.avatar.rotation.y = me.yaw;
   }
