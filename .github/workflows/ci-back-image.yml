@@ -1,0 +1,99 @@
+name: CI Back Image
+
+# 백엔드 이미지를 실제로 만들고 켜 본다. 테스트(ci-back.yml)는 Dockerfile을 실행하지 않아서 아래 문제를 잡지 못한다.
+# - 새 환경 변수의 가짜 값을 Dockerfile에 넣지 않아 AOT 캐시가 덜 만들어짐
+# - 시작 힙(-Xms) 같은 실행 설정이 맞지 않아 메모리 512MB에서 앱이 켜지지 않음
+# main으로 가는 PR에서, 이미지와 관련된 파일이 바뀌었을 때만 돈다. 그래서 Ruleset의 필수 체크로 걸면 안 된다. 돌지 않은 PR이 "대기 중"으로 멈춘다.
+on:
+  pull_request:
+    branches: [main] # dev로 가는 PR과 dev 병합에서는 돌리지 않는다. 배포 직전(dev → main)에만 확인한다
+    paths:
+      - "back/Dockerfile"
+      - "back/.dockerignore"
+      - "back/build.gradle.kts"
+      - "back/gradle/**"
+      - "back/src/main/resources/application*.yaml"
+      - ".github/workflows/ci-back-image.yml"
+  workflow_dispatch: # Actions 탭에서 수동 실행
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-back-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: back-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash # 파이프 중간의 실패도 잡는다(pipefail)
+        working-directory: back
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        # --no-cache: 저장된 결과를 다시 쓰면 다음 단계에서 찾을 경고가 로그에 찍히지 않는다.
+        run: docker build --no-cache --progress=plain -t back-image . 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check AOT cache
+        # Dockerfile은 캐시를 못 만들어도 경고만 남기고 빌드를 계속하므로, 여기서 경고를 실패로 바꾼다.
+        # 줄 앞의 "#번호 초"까지 맞춰야 한다. 로그에는 경고 문구가 들어 있는 RUN 명령도 그대로 찍힌다.
+        run: |
+          if grep -E '^#[0-9]+ [0-9.]+ 경고: AOT' "$RUNNER_TEMP/build.log"; then
+            echo "::error::AOT 캐시가 제대로 만들어지지 않았습니다. 새로 추가한 환경 변수가 있으면 back/Dockerfile의 캐시 만드는 단계에도 가짜 값을 넣어 주세요."
+            exit 1
+          fi
+          docker run --rm --entrypoint test back-image -s app.aot || {
+            echo "::error::이미지에 AOT 캐시(app.aot)가 없습니다."
+            exit 1
+          }
+
+      - name: Start with 512MB
+        # Render Free와 같은 메모리로 켜 본다. 메모리 DB(H2)를 쓰고, 값은 모두 CI 전용 더미 값이다.
+        env:
+          DB_URL: jdbc:h2:mem:ci;MODE=PostgreSQL
+          DB_USERNAME: sa
+          DB_PASSWORD: ""
+          SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.h2.Driver
+          CUSTOM__DICTIONARY__PREFETCH_ENABLED: "false"
+          CUSTOM__JWT__SECRET_KEY: ci-only-dummy-jwt-secret-key-0123456789abcdef0123456789abcdef
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_ID: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_SECRET: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_ID: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_SECRET: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_ID: ci-dummy
+          SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_SECRET: ci-dummy
+        run: |
+          docker run -d --name back-image-check --memory 512m --memory-swap 512m \
+            -e DB_URL -e DB_USERNAME -e DB_PASSWORD -e SPRING_DATASOURCE_DRIVER_CLASS_NAME \
+            -e CUSTOM__DICTIONARY__PREFETCH_ENABLED -e CUSTOM__JWT__SECRET_KEY \
+            -e SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_ID \
+            -e SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__KAKAO__CLIENT_SECRET \
+            -e SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_ID \
+            -e SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_SECRET \
+            -e SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_ID \
+            -e SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__NAVER__CLIENT_SECRET \
+            back-image
+
+          started=false
+          for _ in $(seq 1 60); do
+            docker logs back-image-check > "$RUNNER_TEMP/run.log" 2>&1
+            if grep -q 'Started BackApplication in' "$RUNNER_TEMP/run.log"; then started=true; break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' back-image-check)" != true ]; then break; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/run.log"
+
+          if [ "$started" != true ]; then
+            echo "::error::메모리 512MB에서 앱이 켜지지 않았습니다. 위 로그를 확인해 주세요."
+            exit 1
+          fi
+          # 캐시를 읽지 못하면 앱은 켜지지만 부팅이 느려진다.
+          if grep -E '\[(error|warning) *\]\[aot' "$RUNNER_TEMP/run.log"; then
+            echo "::error::앱은 켜졌지만 AOT 캐시를 쓰지 못했습니다."
+            exit 1
+          fi
