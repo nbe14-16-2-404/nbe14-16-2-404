@@ -27,7 +27,8 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50 -XX:+UseSerialGC"
 # 부팅을 줄이려고, 앱을 한 번 켰다 끄면서 불러온 클래스 정보를 AOT 캐시(app.aot)로 저장한다.
 # - 운영 DB 대신 메모리 DB(H2)를 쓰고, 아래 값은 모두 이 단계에서만 쓰는 가짜 값이다.
 # - 힙을 256MB로 고정한다. 빌드 서버의 메모리가 크면 힙 설정이 실행할 때와 달라져 캐시를 못 쓸 수 있다.
-# - 실패해도 배포는 막지 않는다. 캐시가 없으면 예전 속도로 켜진다.
+# - 실패해도 배포는 막지 않고 경고만 남긴다. 캐시가 없거나 덜 만들어지면 부팅이 느려질 뿐이다.
+#   종료 코드와 파일을 둘 다 본다. 캐시만 못 만들면 종료 코드가 0이고, 앱이 켜지다 실패하면 덜 만들어진 파일이 남는다.
 RUN DB_URL="jdbc:h2:mem:aot;MODE=PostgreSQL" DB_USERNAME=sa DB_PASSWORD= \
     SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver \
     CUSTOM__DICTIONARY__PREFETCH_ENABLED=false \
@@ -39,7 +40,8 @@ RUN DB_URL="jdbc:h2:mem:aot;MODE=PostgreSQL" DB_USERNAME=sa DB_PASSWORD= \
     SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_ID=dummy \
     SPRING__SECURITY__OAUTH2__CLIENT__REGISTRATION__GOOGLE__CLIENT_SECRET=dummy \
     java -Xmx256m -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh -jar app.jar \
-    || echo "경고: AOT 캐시를 만들지 못했습니다. 캐시 없이 실행합니다."
+    && [ -s app.aot ] \
+    || echo "경고: AOT 캐시를 제대로 만들지 못했습니다. 서버는 켜지지만 부팅이 느릴 수 있습니다."
 
 EXPOSE 8080
 # -Xms64m을 빼면 안 된다. RAM 512MB에서는 힙이 8MB로 시작해 캐시를 읽을 자리가 모자라고, 그러면 앱이 켜지지 않는다.
