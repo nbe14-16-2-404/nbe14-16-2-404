@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { Drafts, listScripts } from "./drafts.js";
 import { PlatformError } from "./platform.js";
+import { testPlay } from "./test-play.js";
 
 // 에디터의 자동완성과 같은 파일을 읽는다. 그래서 스크립트 API 가 바뀌어도 따로 고칠 것이 없다
 const SCRIPT_API = new URL(
@@ -38,7 +39,7 @@ const INSTRUCTIONS = `로블록스와 비슷한 게임 제작 플랫폼의 게�
 - 2d 게임은 옆에서 본다. 모든 블록의 z 는 0 이다. 앞뒤 순서는 layer 로 정한다.
 - locked 인 블록은 사용자가 움직이지 않게 잠근 것이다. 바꾸거나 지우기 전에 사용자에게 묻는다.
 - 여기서 바꾸는 것은 초안이다. 이미 공개한 게임은 바뀌지 않는다. 발행은 사용자가 에디터에서 직접 한다.
-- 스크립트를 실행해 볼 수는 없다. 저장할 때 문법 오류만 알 수 있으므로, 마치면 사용자에게 테스트 플레이 주소를 알려 주고 확인을 부탁한다.
+- 스크립트를 바꾼 뒤에는 test_draft 로 실행해 보고, 오류가 있으면 고친 뒤 다시 실행한다. 캐릭터가 가만히 서 있으므로 닿기, 클릭, 키 입력처럼 플레이해야 실행되는 코드의 오류는 나오지 않는다. 마치면 사용자에게 테스트 플레이 주소를 알려 주고, 확인하지 못한 것을 말한다.
 - 에디터를 열어 둔 사용자는 새로고침해야 바뀐 내용이 보인다. 새로고침하지 않고 저장하면 에디터가 덮어쓸지 묻는데, 덮어쓰면 여기서 바꾼 것이 지워진다.
 - 저장이 409-11로 거절되면 그사이 에디터에서 먼저 저장한 것이다. 바뀐 내용을 다시 읽고 고친다.`;
 
@@ -307,6 +308,27 @@ export function createServer(platform, { webUrl }) {
     "모듈 파일을 지운다. 되돌릴 수 없다",
     { gameId, file },
     async ({ gameId, file }) => saved(await drafts.deleteModule(gameId, file)),
+  );
+
+  // 게임을 고치지는 않지만, 스크립트가 테스트용 저장값을 바꾸고 외부 요청을 보낼 수 있어 읽기 도구로 두지 않는다
+  writeTool(
+    "test_draft",
+    "초안을 몇 초 동안 실제로 실행하고 스크립트의 오류, print, 플레이어에게 보낸 메시지를 돌려준다. 플레이어 한 명이 들어가 시작 지점에 가만히 서 있는다. errors 가 비어 있어야 정상이다. scriptStopped 는 무한 반복 등으로 서버가 스크립트를 강제로 멈췄다는 뜻이다. 스크립트가 저장하는 값은 테스트용 저장소에 남는다",
+    {
+      gameId,
+      seconds: z
+        .number()
+        .int()
+        .min(1)
+        .max(30)
+        .default(5)
+        .describe("실행할 시간. 타이머를 확인하려면 그보다 길게"),
+    },
+    async ({ gameId, seconds }) => ({
+      ...(await testPlay(platform, gameId, seconds)),
+      testPlayUrl: links(gameId).testPlayUrl,
+    }),
+    false,
   );
 
   writeTool(

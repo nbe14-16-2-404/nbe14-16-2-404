@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import assert from "node:assert/strict";
 import { createServer as createHttpServer } from "node:http";
 import { after, beforeEach, test } from "node:test";
+import { WebSocketServer } from "ws";
 
 import { Platform } from "../src/platform.js";
 import { createServer } from "../src/server.js";
@@ -11,6 +12,9 @@ import { createServer } from "../src/server.js";
 let draft;
 let logins;
 let validToken;
+/** 테스트 플레이 방에 들어온 연결로 할 일 */
+let room;
+let left;
 const http = createHttpServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -32,6 +36,12 @@ const http = createHttpServer(async (req, res) => {
   if (req.headers.authorization !== `Bearer ${validToken}`)
     return reply(401, null, "로그인 후 이용해 주세요.");
   if (req.url === "/api/v1/game-apps") return; // 답하지 않는 백엔드
+  if (req.url === "/api/v1/ws-tickets") {
+    const { gameAppId, draft } = JSON.parse(body);
+    return gameAppId === 7 && draft === true
+      ? reply(200, { ticket: "t1", expiresInSeconds: 30 })
+      : reply(403, null, "게임 주인만 테스트 플레이를 할 수 있습니다.");
+  }
   if (req.url !== "/api/v1/game-apps/7/draft")
     return reply(404, null, "없는 게임입니다.");
   if (req.method === "PUT") {
@@ -44,6 +54,11 @@ const http = createHttpServer(async (req, res) => {
     };
   }
   reply(200, draft);
+});
+new WebSocketServer({ server: http }).on("connection", (socket, req) => {
+  if (req.url !== "/ws/play?ticket=t1") return socket.close(4001, "입장권");
+  left = new Promise((resolve) => socket.on("close", resolve));
+  room(socket, (msg) => socket.send(JSON.stringify(msg)));
 });
 await new Promise((resolve) => http.listen(0, "127.0.0.1", resolve));
 after(() => {
@@ -298,4 +313,55 @@ test("내 컴퓨터가 아닌 서버에는 연결하지 않는다", () => {
       () => new Platform({ apiUrl: url, username: "u", password: "p" }),
       /내 컴퓨터/,
     );
+});
+
+const init = { t: "init", scriptStopped: false, players: [{ id: "u1" }] };
+const log = (level, text) => ({ t: "log", level, text });
+
+test("초안을 실행해 오류와 print 를 나눠 모으고, 끝나면 방에서 나간다", async () => {
+  room = (_, send) => {
+    send(init);
+    for (let i = 0; i < 150; i++) send(log("info", `줄 ${i}`));
+    send(log("error", "join 중 오류: x is not defined"));
+    send(log("error", "join 중 오류: x is not defined"));
+    send({ t: "msg", text: "어서 오세요" });
+    send({ t: "screenText", text: "3" });
+    send({ t: "screenText", text: "2" });
+    send({ t: "tick" });
+    send({ t: "scriptStopped" });
+  };
+  const result = await call("test_draft", { gameId: 7, seconds: 1 });
+
+  assert.deepEqual(result.errors, ["join 중 오류: x is not defined (2번)"]);
+  assert.equal(result.prints.length, 100);
+  assert.equal(result.dropped, 50);
+  assert.deepEqual(result.messages, ["어서 오세요"]);
+  assert.equal(result.screenText, "2");
+  assert.equal(result.scriptStopped, true);
+  assert.equal(result.warning, undefined);
+  assert.equal(result.closedEarly, undefined);
+  await left;
+});
+
+test("이미 열려 있던 방이면 시작할 때의 로그가 빠졌을 수 있다고 알린다", async () => {
+  room = (_, send) => send({ ...init, players: [{ id: "u1" }, { id: "u2" }] });
+  const { warning } = await call("test_draft", { gameId: 7, seconds: 1 });
+  assert.match(warning, /이미 테스트 플레이 중/);
+});
+
+test("방이 먼저 닫히면 그때까지 모은 것과 이유를 주고, 들어가지 못하면 실패로 알린다", async () => {
+  room = (socket, send) => {
+    send(init);
+    send(log("info", "시작"));
+    socket.close(1008, "비공개로 바뀌었습니다");
+  };
+  const result = await call("test_draft", { gameId: 7, seconds: 30 });
+  assert.deepEqual(result.prints, ["시작"]);
+  assert.equal(result.closedEarly, "비공개로 바뀌었습니다");
+
+  room = (socket) => socket.close(1011, "방을 열지 못했습니다");
+  const failed = await call("test_draft", { gameId: 7 });
+  assert.match(failed.error, /방을 열지 못했습니다/);
+
+  assert.match((await call("test_draft", { gameId: 8 })).error, /주인만/);
 });
