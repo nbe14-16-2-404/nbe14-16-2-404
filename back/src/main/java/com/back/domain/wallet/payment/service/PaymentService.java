@@ -6,6 +6,7 @@ import com.back.domain.wallet.payment.entity.Payment;
 import com.back.domain.wallet.payment.entity.PaymentStatus;
 import com.back.domain.wallet.payment.repository.PaymentRepository;
 import com.back.domain.wallet.payment.toss.TossClient;
+import com.back.domain.wallet.payment.toss.TossPaymentNotFoundException;
 import com.back.domain.wallet.payment.toss.TossRejectedException;
 import com.back.domain.wallet.payment.toss.TossUnknownResultException;
 import com.back.domain.wallet.wallet.service.WalletService;
@@ -58,7 +59,7 @@ public class PaymentService {
      *
      * @param amount 브라우저가 보낸 금액. 저장된 금액과 비교만 하고, 승인에는 저장된 금액을 쓴다.
      * @throws java.util.NoSuchElementException 없는 주문이면 (404-1)
-     * @throws ServiceException 남의 주문이면 403-2, 금액이 다르면 400-10, 토스가 거절하면 400-11,
+     * @throws ServiceException 남의 주문이면 403-2, 금액이 다르면 400-10, 토스가 거절하거나 결제를 못 찾으면 400-11,
      *                          이미 실패한 주문이면 409-12, 토스 키가 없으면 503-3, 승인 결과를 모르면 503-4
      */
     public Payment confirm(Member member, String orderId, String paymentKey, long amount) {
@@ -81,6 +82,9 @@ public class PaymentService {
         } catch (TossRejectedException e) {
             self.failOrder(orderId);
             throw new ServiceException("400-11", "결제가 거절되었습니다: " + e.getMessage());
+        } catch (TossPaymentNotFoundException e) {
+            // 주문을 READY로 둔다. 앞선 승인이 응답만 끊긴 채 성공했다면, 올바른 paymentKey로 다시 승인할 수 있어야 한다.
+            throw new ServiceException("400-11", "결제를 찾을 수 없습니다: " + e.getMessage());
         } catch (TossUnknownResultException e) {
             // 주문을 READY로 둔다. 돈이 나갔을 수 있으므로 사람이 찾아볼 수 있게 주문 번호를 남긴다.
             log.error("결제 승인 결과를 알 수 없음: 주문 {}, 회원 {}", orderId, member.getId(), e);

@@ -8,6 +8,7 @@ import com.back.domain.wallet.payment.entity.Payment;
 import com.back.domain.wallet.payment.entity.PaymentStatus;
 import com.back.domain.wallet.payment.repository.PaymentRepository;
 import com.back.domain.wallet.payment.toss.TossClient;
+import com.back.domain.wallet.payment.toss.TossPaymentNotFoundException;
 import com.back.domain.wallet.payment.toss.TossRejectedException;
 import com.back.domain.wallet.payment.toss.TossUnknownResultException;
 import com.back.global.exception.ServiceException;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
@@ -173,6 +175,24 @@ class PaymentServiceTest {
 
         willDoNothing().given(tossClient).confirm(any(), any(), anyLong());
         paymentService.confirm(member, orderId, "key", 1_000);
+        assertThat(charges()).containsExactly(100L);
+    }
+
+    @Test
+    @DisplayName("결과를 모르는 주문에 잘못된 paymentKey가 와도 실패로 끝내지 않아, 올바른 키로 다시 요청하면 충전된다")
+    void unknownThenWrongKeyThenRetry() {
+        willThrow(new TossUnknownResultException("시간 초과", null))
+                .willDoNothing()
+                .given(tossClient).confirm(eq("key"), any(), anyLong());
+        willThrow(new TossPaymentNotFoundException("존재하지 않는 결제 정보 입니다."))
+                .given(tossClient).confirm(eq("wrongKey"), any(), anyLong());
+
+        assertResultCode(() -> paymentService.confirm(member, orderId, "key", 1_000), "503-4");
+        assertResultCode(() -> paymentService.confirm(member, orderId, "wrongKey", 1_000), "400-11");
+        assertThat(status()).isEqualTo(PaymentStatus.READY);
+
+        paymentService.confirm(member, orderId, "key", 1_000);
+        assertThat(status()).isEqualTo(PaymentStatus.DONE);
         assertThat(charges()).containsExactly(100L);
     }
 

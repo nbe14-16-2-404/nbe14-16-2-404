@@ -1,6 +1,7 @@
 package com.back.domain.wallet.payment.toss;
 
 import com.back.global.exception.ServiceException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -13,22 +14,43 @@ import java.util.UUID;
 /**
  * 토스페이먼츠 승인 API를 부른다.
  * <p>
- * 실패를 "확실한 거절"(TossRejectedException)과 "결과를 모름"(TossUnknownResultException)으로 나눠 알린다.
+ * 실패를 "확실한 거절"(TossRejectedException), "그런 결제가 없음"(TossPaymentNotFoundException),
+ * "결과를 모름"(TossUnknownResultException)으로 나눠 알린다.
  * 모르는 것을 거절로 다루면, 돈은 나갔는데 코인은 못 받는 주문이 생긴다.
  * 승인 요청에 모르는 에러가 오면 결제를 조회해 실제 상태로 정한다.
  */
+@Slf4j
 public class TossClient {
-    // 돈이 나가지 않은 것이 확실한 에러 코드. 여기 없는 코드는 모두 "결과를 모름"으로 다룬다.
+    private static final String TEST_KEY_PREFIX = "test_";
+
+    // 카드사·은행이 거절해 돈이 나가지 않은 것이 확실한 에러 코드.
+    // 이 목록과 NOT_FOUND_CODES에 없는 코드는 모두 "결과를 모름"으로 다룬다.
     // https://docs.tosspayments.com/reference/error-codes
     private static final Set<String> REJECTED_CODES = Set.of(
             "REJECT_CARD_COMPANY",
             "REJECT_CARD_PAYMENT",
             "REJECT_ACCOUNT_PAYMENT",
             "INVALID_REJECT_CARD",
-            // 결제창 인증 뒤 10분이 지났다
-            "NOT_FOUND_PAYMENT_SESSION",
-            "NOT_FOUND_PAYMENT"
+            // 쓸 수 없는 카드
+            "INVALID_STOPPED_CARD",
+            "INVALID_CARD_LOST_OR_STOLEN",
+            "INVALID_CARD_EXPIRATION",
+            "INVALID_CARD_NUMBER",
+            // 쓸 수 없는 계좌
+            "RESTRICTED_TRANSFER_ACCOUNT",
+            "INVALID_ACCOUNT_INFO_RE_REGISTER",
+            "REJECT_TOSSPAY_INVALID_ACCOUNT",
+            // 한도 초과
+            "EXCEED_MAX_AMOUNT",
+            "EXCEED_MAX_PAYMENT_AMOUNT",
+            "EXCEED_MAX_DAILY_PAYMENT_COUNT",
+            "EXCEED_MAX_MONTHLY_PAYMENT_AMOUNT",
+            "EXCEED_MAX_ONE_DAY_AMOUNT",
+            "EXCEED_MAX_ONE_DAY_WITHDRAW_AMOUNT",
+            "EXCEED_MAX_ONE_TIME_WITHDRAW_AMOUNT"
     );
+    // 보낸 paymentKey의 결제가 없다. 뒤의 것은 결제창 인증 뒤 승인할 수 있는 시간이 지난 경우다.
+    private static final Set<String> NOT_FOUND_CODES = Set.of("NOT_FOUND_PAYMENT", "NOT_FOUND_PAYMENT_SESSION");
 
     // 결제를 조회했을 때 승인되지 않고 끝난 상태. ABORTED는 승인 실패, EXPIRED는 승인 없이 유효 시간이 지난 것이다.
     private static final Set<String> NOT_PAID_STATUSES = Set.of("ABORTED", "EXPIRED");
@@ -38,11 +60,15 @@ public class TossClient {
 
     /**
      * @param restClient 토스 API 주소와 제한 시간이 정해진 클라이언트
-     * @param secretKey  시크릿 키. 비어 있으면 충전 기능만 막힌다.
+     * @param secretKey  테스트 시크릿 키. 비어 있거나 테스트 키가 아니면 충전 기능만 막힌다.
      */
     public TossClient(RestClient restClient, String secretKey) {
         this.restClient = restClient;
-        this.secretKey = secretKey;
+
+        // 라이브 키를 잘못 넣으면 실제 돈이 나가므로 키가 없는 것처럼 다룬다. 키 값은 로그에 남기지 않는다.
+        boolean usable = secretKey.isBlank() || secretKey.startsWith(TEST_KEY_PREFIX);
+        if (!usable) log.error("토스 시크릿 키가 테스트 키(test_)가 아니어서 코인 충전을 막습니다.");
+        this.secretKey = usable ? secretKey : "";
     }
 
     private record ConfirmReqBody(String paymentKey, String orderId, long amount) {
@@ -60,7 +86,7 @@ public class TossClient {
     }
 
     /**
-     * 시크릿 키가 없으면 503-3으로 막는다.
+     * 쓸 수 있는 시크릿 키가 없으면 503-3으로 막는다.
      * 사전처럼 가짜 구현으로 대신하지 않는다. 운영에서 키를 빠뜨리면 결제 없이 코인이 지급되기 때문이다.
      */
     public void requireConfigured() {
@@ -72,8 +98,9 @@ public class TossClient {
      * 토스의 응답을 기다리는 동안 DB 연결을 붙잡지 않도록 트랜잭션 밖에서 부른다.
      *
      * @param amount 서버에 저장된 주문 금액
-     * @throws TossRejectedException      토스가 확실히 거절했을 때
-     * @throws TossUnknownResultException 승인됐는지 알 수 없을 때
+     * @throws TossRejectedException        토스가 확실히 거절했을 때
+     * @throws TossPaymentNotFoundException paymentKey의 결제가 토스에 없을 때
+     * @throws TossUnknownResultException   승인됐는지 알 수 없을 때
      */
     public void confirm(String paymentKey, String orderId, long amount) {
         requireConfigured();
@@ -152,8 +179,10 @@ public class TossClient {
             // 본문이 토스 형식의 JSON이 아니다. 아래에서 "결과를 모름"으로 다룬다.
         }
 
-        if (error != null && error.code() != null && REJECTED_CODES.contains(error.code()))
-            return new TossRejectedException(error.message());
+        if (error != null && error.code() != null) {
+            if (REJECTED_CODES.contains(error.code())) return new TossRejectedException(error.message());
+            if (NOT_FOUND_CODES.contains(error.code())) return new TossPaymentNotFoundException(error.message());
+        }
 
         return new TossUnknownResultException(
                 "토스 승인 실패: HTTP " + e.getStatusCode().value() + " " + (error == null ? "" : error.code()), e);

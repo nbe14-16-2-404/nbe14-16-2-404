@@ -4,6 +4,8 @@ import com.back.global.exception.ServiceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -77,6 +79,28 @@ class TossClientTest {
                 .isInstanceOf(TossRejectedException.class).hasMessage("결제 승인이 거절되었습니다.");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"INVALID_STOPPED_CARD", "INVALID_CARD_EXPIRATION", "RESTRICTED_TRANSFER_ACCOUNT", "EXCEED_MAX_AMOUNT"})
+    @DisplayName("쓸 수 없는 카드·계좌와 한도 초과도 조회 없이 거절로 알린다")
+    void rejectedByCardOrLimit(String code) {
+        expectError(code);
+
+        assertThatThrownBy(() -> tossClient.confirm("payKey", "order", 1000))
+                .isInstanceOf(TossRejectedException.class);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NOT_FOUND_PAYMENT", "NOT_FOUND_PAYMENT_SESSION"})
+    @DisplayName("보낸 paymentKey의 결제가 없으면 거절과 구분해 알린다")
+    void paymentNotFound(String code) {
+        expectError(code);
+
+        assertThatThrownBy(() -> tossClient.confirm("payKey", "order", 1000))
+                .isInstanceOf(TossPaymentNotFoundException.class);
+        server.verify();
+    }
+
     @Test
     @DisplayName("시간 초과는 조회하지 않고, 결과를 모르는 것으로 알린다")
     void timeout() {
@@ -93,9 +117,7 @@ class TossClientTest {
         server.expect(requestTo(LOOKUP_URL)).andExpect(method(HttpMethod.GET))
                 .andExpect(header("Authorization", AUTH))
                 .andRespond(withSuccess(body("DONE", 1000), MediaType.APPLICATION_JSON));
-        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body("{\"code\": \"ALREADY_PROCESSED_PAYMENT\", \"message\": \"이미 처리된 결제 입니다.\"}"));
+        expectError("ALREADY_PROCESSED_PAYMENT");
         expectLookup(body("DONE", 1000));
 
         for (int i = 0; i < 2; i++)
@@ -160,6 +182,23 @@ class TossClientTest {
                 .isInstanceOfSatisfying(ServiceException.class,
                         e -> assertThat(e.getRsData().resultCode()).isEqualTo("503-3"));
         assertThatCode(tossClient::requireConfigured).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("테스트 키가 아니면 실제 돈이 나가지 않게 키가 없는 것처럼 503-3으로 막는다")
+    void liveKey() {
+        TossClient liveKeyClient = new TossClient(RestClient.create(), "live_secret");
+
+        assertThatThrownBy(liveKeyClient::requireConfigured)
+                .isInstanceOfSatisfying(ServiceException.class,
+                        e -> assertThat(e.getRsData().resultCode()).isEqualTo("503-3"));
+    }
+
+    /** 승인 요청에 토스 형식의 에러를 돌려준다. */
+    private void expectError(String code) {
+        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"code\": \"%s\", \"message\": \"사유\"}".formatted(code)));
     }
 
     /** 승인 요청에 거절인지 알 수 없는 에러를 돌려준다. */
