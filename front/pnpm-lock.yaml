@@ -204,6 +204,9 @@ importers:
       '@stomp/stompjs':
         specifier: 7.5.0
         version: 7.5.0
+      '@tosspayments/tosspayments-sdk':
+        specifier: 2.11.0
+        version: 2.11.0
       monaco-editor:
         specifier: 0.52.2
         version: 0.52.2
@@ -757,6 +760,9 @@ packages:
 
   '@tailwindcss/turbopack@4.3.5':
     resolution: {integrity: sha512-0f0rOTyz4yGtPzpSiIP3ppAaYtMnQbGnEsHPGK4Yy8wNbE4xZWlNPjWtD6oyXvQZTg2N0XF4BZEhfsgvJe889g==}
+
+  '@tosspayments/tosspayments-sdk@2.11.0':
+    resolution: {integrity: sha512-9E258anzEy+aBH/8J+a5+xDv3BSFFBNMzI1NfLlF4m6OXbDTUioN8v61vfqScqwlMRB2iTL9zwZ0l8eP+D6zLA==}
 
   '@trivago/prettier-plugin-sort-imports@6.1.2':
     resolution: {integrity: sha512-655qf8TVMu+KqTYMnw0b+2pDZ4oXDYeyOTvLy5XZjqd7drLb9KgYG/Dcy1+lrMvfvjSEQazakMvP8HN0bznUvA==}
@@ -2833,6 +2839,8 @@ snapshots:
       '@tailwindcss/node': 4.3.5
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
+
+  '@tosspayments/tosspayments-sdk@2.11.0': {}
 
   '@trivago/prettier-plugin-sort-imports@6.1.2(prettier@3.10.2)':
     dependencies:

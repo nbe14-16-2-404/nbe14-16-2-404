@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState } from "react";
 
 import Pagination from "@/domain/vocabulary/components/Pagination";
@@ -22,7 +24,7 @@ const formatDateTime = (dateTime: string) =>
     timeStyle: "short",
   });
 
-// 지갑 화면. 내 어의코인 잔액과 거래 내역을 보여 준다. 읽기만 한다.
+// 지갑 화면. 내 어의코인 잔액과 거래 내역을 보여 준다. 충전은 /wallet/charge에서 한다.
 export default withLogin(function Page() {
   const [balance, setBalance] = useState<number | null>(null);
   const [ledger, setLedger] = useState<LedgerPage | null>(null);
@@ -68,11 +70,19 @@ export default withLogin(function Page() {
     <div className="flex flex-col gap-4 p-4">
       <h1 className="text-xl font-bold">지갑</h1>
 
-      <div className="flex flex-col gap-1 rounded-lg border border-gray-300 p-4">
-        <span className="text-sm text-gray-500">내 잔액</span>
-        <span className="text-2xl font-bold">
-          {balance === null ? "-" : formatCoin(balance)}
-        </span>
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-300 p-4">
+        <div className="flex flex-col gap-1">
+          <span className="text-sm text-gray-500">내 잔액</span>
+          <span className="text-2xl font-bold">
+            {balance === null ? "-" : formatCoin(balance)}
+          </span>
+        </div>
+        <Link
+          href="/wallet/charge"
+          className="shrink-0 rounded bg-gray-700 px-4 py-2 text-white hover:bg-gray-800"
+        >
+          충전
+        </Link>
       </div>
 
       {errorMsg && (
