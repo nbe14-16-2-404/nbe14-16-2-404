@@ -1,6 +1,7 @@
 // 코인 충전 API 호출. 화면 컴포넌트는 client를 직접 쓰지 않고 이 함수들만 쓴다.
 import { type Result, call } from "@/domain/studio/api";
 import type { ChargeParams } from "@/domain/wallet/chargeResult";
+import { shareInFlight } from "@/domain/wallet/shareInFlight";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
@@ -34,8 +35,8 @@ export function createPayment(chargePackage: ChargePackage) {
   );
 }
 
-// 응답을 기다리는 승인 요청. 주문 번호로 찾는다.
-const confirming = new Map<string, Promise<Result<PaymentDto>>>();
+// 같은 주문의 승인 요청을 하나로 합친다. key는 주문 번호다.
+const shareConfirm = shareInFlight<Result<PaymentDto>>();
 
 /**
  * POST /api/v1/payments/confirm. 결제를 승인하고 코인을 받는다.
@@ -43,14 +44,9 @@ const confirming = new Map<string, Promise<Result<PaymentDto>>>();
  * 개발 모드(StrictMode)는 effect를 두 번 실행하는데, 승인이 겹치면 토스가 "처리 중" 오류를 줄 수 있어서다.
  */
 export function confirmPayment(params: ChargeParams) {
-  const running = confirming.get(params.orderId);
-  if (running) return running;
-
-  // 끝나면 Map에서 지운다. 남겨 두면 "다시 확인"을 눌러도 예전 실패가 돌아온다.
-  const request = call<PaymentDto>(() =>
-    client.POST("/api/v1/payments/confirm", { body: params }),
-  ).finally(() => confirming.delete(params.orderId));
-
-  confirming.set(params.orderId, request);
-  return request;
+  return shareConfirm(params.orderId, () =>
+    call<PaymentDto>(() =>
+      client.POST("/api/v1/payments/confirm", { body: params }),
+    ),
+  );
 }

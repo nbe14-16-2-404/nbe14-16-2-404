@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { formatCoin } from "@/domain/wallet/api";
 import {
@@ -23,6 +23,14 @@ export default withLogin(function Page() {
   const [selected, setSelected] = useState<ChargePackage>("KRW_1000");
   const [isPaying, setIsPaying] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  // 모바일은 결제창이 이 화면을 대신해 열린다. "뒤로 가기"로 오면 브라우저가 떠날 때 화면을 그대로 되살리기도 한다.
+  // 그때 "결제 진행 중"으로 잠긴 버튼을 푼다.
+  useEffect(() => {
+    const unlock = () => setIsPaying(false);
+    window.addEventListener("pageshow", unlock);
+    return () => window.removeEventListener("pageshow", unlock);
+  }, []);
 
   const pay = async () => {
     // 결제할 수 없는 상태에서 주문만 쌓이지 않게 먼저 막는다.
