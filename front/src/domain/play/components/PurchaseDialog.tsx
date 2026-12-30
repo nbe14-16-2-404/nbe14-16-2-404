@@ -1,11 +1,12 @@
 import Link from "next/link";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatCoin } from "@/domain/wallet/api";
 
 import { getBuyerBalance, purchaseProduct } from "../api";
 import type { PurchaseOffer } from "../messages";
+import { isNotEnoughCoin, purchaseGuide } from "../purchaseGuide";
 
 // 창이 뜨는 순간 게임을 하려고 누른 클릭으로 사지 않게, 그동안 구매 버튼을 막는다.
 const BUY_DELAY_MS = 1000;
@@ -27,8 +28,19 @@ export function PurchaseDialog({
   const [balance, setBalance] = useState<number | null>(null);
   const [canBuy, setCanBuy] = useState(false);
   const [isBuying, setIsBuying] = useState(false);
-  const [error, setError] = useState("");
-  const isShort = balance !== null && balance < offer.price;
+  const [failure, setFailure] = useState<{
+    msg: string;
+    resultCode?: string;
+  } | null>(null);
+  const { shortage, error } = purchaseGuide(balance, offer.price, failure);
+
+  // 요청이 겹치면 마지막 것만 쓴다. 충전 전에 보낸 느린 응답이 충전한 잔액을 덮어쓰지 않게 한다.
+  const lastBalanceRequest = useRef(0);
+  const loadBalance = useCallback(async () => {
+    const request = ++lastBalanceRequest.current;
+    const loaded = await getBuyerBalance(offer.buyerId);
+    if (request === lastBalanceRequest.current) setBalance(loaded);
+  }, [offer.buyerId]);
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -40,34 +52,20 @@ export function PurchaseDialog({
   }, []);
 
   useEffect(() => {
-    let ignore = false;
-    const loadBalance = async () => {
-      const loaded = await getBuyerBalance(offer.buyerId);
-      if (!ignore) setBalance(loaded);
-    };
     loadBalance();
     // 새 탭에서 충전하고 돌아오면 바로 살 수 있게 잔액을 다시 불러온다.
     window.addEventListener("focus", loadBalance);
-    return () => {
-      ignore = true;
-      window.removeEventListener("focus", loadBalance);
-    };
-  }, [offer.buyerId]);
+    return () => window.removeEventListener("focus", loadBalance);
+  }, [loadBalance]);
 
   const handleBuy = async () => {
     setIsBuying(true);
-    setError("");
     const res = await purchaseProduct(offer, idempotencyKey);
-    let hasChargeGuide = false;
-    if (!res.ok && res.resultCode === "400-8") {
-      // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 다시 불러와 충전 안내를 보여 준다.
-      const latest = await getBuyerBalance(offer.buyerId);
-      setBalance(latest);
-      hasChargeGuide = latest !== null && latest < offer.price;
-    }
+    // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 다시 불러와 충전 안내를 보여 준다.
+    if (!res.ok && isNotEnoughCoin(res.resultCode)) await loadBalance();
     setIsBuying(false);
     if (res.ok) onBought();
-    else if (!hasChargeGuide) setError(res.msg);
+    else setFailure(res);
   };
 
   return (
@@ -96,9 +94,9 @@ export function PurchaseDialog({
           내 잔액 {formatCoin(balance)}
         </p>
       )}
-      {isShort && (
+      {!isBuying && shortage > 0 && (
         <p role="status" className="mt-3 text-sm text-red-600">
-          {formatCoin(offer.price - balance)}이 부족해요.{" "}
+          {formatCoin(shortage)}이 부족해요.{" "}
           {/* 이 탭에서 이동하면 플레이가 끊기므로 새 탭으로 연다. */}
           <Link
             href="/wallet/charge"
@@ -110,7 +108,7 @@ export function PurchaseDialog({
           </Link>
         </p>
       )}
-      {error && (
+      {!isBuying && error && (
         <p role="alert" className="mt-3 text-sm text-red-600">
           {error}
         </p>
@@ -125,7 +123,7 @@ export function PurchaseDialog({
         </button>
         <button
           className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-          disabled={!canBuy || isBuying || isShort}
+          disabled={!canBuy || isBuying || shortage > 0}
           onClick={handleBuy}
         >
           {isBuying ? "구매 중..." : "구매"}
