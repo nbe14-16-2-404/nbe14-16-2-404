@@ -73,6 +73,14 @@ test("loginUrl·joinUrl: next를 주소에 실어 보낸다", () => {
   );
 });
 
+test("loginUrl: 충전 성공 화면의 결제 정보가 로그인 뒤에도 그대로 남는다", () => {
+  const next =
+    "/wallet/charge/success?paymentKey=tgen_a%2Bb&orderId=o-1&amount=1000";
+  const params = new URL(loginUrl(next), "http://localhost").searchParams;
+
+  assert.equal(toSafeNextPath(params.get("next")), next);
+});
+
 test("loginUrl·joinUrl: next가 없거나 받을 수 없으면 붙이지 않는다", () => {
   assert.equal(loginUrl(), "/members/login");
   assert.equal(loginUrl(null), "/members/login");
