@@ -26,7 +26,8 @@ export async function openTossPayment(order: PaymentDto) {
     // 금액은 화면의 상품 목록이 아니라 서버가 만든 주문의 값을 쓴다. 다르면 승인이 거절된다(400-10).
     amount: { currency: "KRW", value: order.amountKrw },
     orderId: order.orderId,
-    orderName: `어의코인 ${order.coins.toLocaleString("ko-KR")}개`,
+    // 쉼표를 넣지 않는다. "1,000개"로 보냈을 때만 카드 앱에 상품명 대신 가맹점명이 나왔다.
+    orderName: `어의코인 ${order.coins}개`,
     successUrl: `${window.location.origin}/wallet/charge/success`,
     failUrl: `${window.location.origin}/wallet/charge/fail`,
   });
