@@ -136,6 +136,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 충전 주문 생성
+         * @description 응답의 orderId와 amountKrw로 토스 결제창을 띄운다. 없는 충전 상품이면 400-1, 서버에 토스 키가 없으면 503-3
+         */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 결제 승인
+         * @description 결제창에서 돌아온 뒤 10분 안에 부른다. 승인되면 코인이 들어온다. 같은 요청을 다시 보내도 한 번만 충전된다. 금액이 주문과 다르면 400-10, 토스가 거절하면 400-11, 남의 주문이면 403-2, 없는 주문이면 404-1, 이미 실패한 주문이면 409-12, 서버에 토스 키가 없으면 503-3, 승인 결과를 확인하지 못하면 503-4 (같은 값으로 다시 요청하면 된다)
+         */
+        post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members": {
         parameters: {
             query?: never;
@@ -240,7 +280,7 @@ export interface paths {
          * 단어 제출 (대전 주인만)
          * @description 규칙 위반은 400-2(앞 글자), 400-3(중복), 400-4(글자 수), 400-5(사전에 없음), 400-6(종료된 대전), 400-7(제한 시간 지남)
          */
-        post: operations["create"];
+        post: operations["create_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -264,7 +304,7 @@ export interface paths {
          * 게임 만들기
          * @description template을 보내면 그 템플릿을 복사하고(dimension은 무시), 없으면 dimension의 빈 맵으로 시작한다. 둘 다 없으면 400-1
          */
-        post: operations["create_1"];
+        post: operations["create_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -384,7 +424,7 @@ export interface paths {
          * 비공개 방 만들기
          * @description 수업용 비공개 방을 열고 6자리 방 코드를 준다. 로그인한 회원이면 누구나, 발행된 공개 게임에 만들 수 있다. 코드를 아는 사람만 입장권 발급(roomCode)으로 들어오고, 빈자리 자동 배정과 같이 하기로는 들어갈 수 없다. 만든 사람이 나가도 방은 남고, 아무도 없는 채로 10분이 지나면 닫힌다. 한 회원은 한 게임에 비공개 방을 하나만 열 수 있다. 이미 연 방이 열려 있으면 그 방과 코드를 다시 준다. 다시 발행한 뒤에는 그 방이 비어 있을 때만 새 버전의 방을 연다(사람이 있으면 같은 코드). 방 인원은 게임의 한 방 최대 인원(만든 사람 포함)과 같다. 발행 전이거나 비공개 처리됐거나 없는 게임은 404-1
          */
-        post: operations["create_2"];
+        post: operations["create_3"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1317,8 +1357,8 @@ export interface components {
             locked: boolean;
         };
         Place: {
-            dimension: string;
             skyColor: string;
+            dimension: string;
             parts: components["schemas"]["Part"][];
             script: string;
             modules: components["schemas"]["ScriptModule"][];
@@ -1447,6 +1487,30 @@ export interface components {
             resultCode: string;
             msg: string;
             data: components["schemas"]["PurchaseDto"];
+        };
+        PaymentCreateReqBody: {
+            /** @enum {string} */
+            chargePackage: "KRW_1000" | "KRW_5000" | "KRW_10000";
+        };
+        PaymentDto: {
+            orderId: string;
+            /** Format: int64 */
+            amountKrw: number;
+            /** Format: int64 */
+            coins: number;
+            /** @enum {string} */
+            status: "READY" | "DONE" | "FAILED";
+        };
+        RsDataPaymentDto: {
+            resultCode: string;
+            msg: string;
+            data: components["schemas"]["PaymentDto"];
+        };
+        PaymentConfirmReqBody: {
+            paymentKey: string;
+            orderId: string;
+            /** Format: int64 */
+            amount: number;
         };
         MemberJoinReqBody: {
             username: string;
@@ -2387,6 +2451,72 @@ export interface operations {
             };
         };
     };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentCreateReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPaymentDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
+    confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentConfirmReqBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataPaymentDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json;charset=UTF-8": components["schemas"]["RsDataVoid"];
+                };
+            };
+        };
+    };
     join: {
         parameters: {
             query?: never;
@@ -2548,7 +2678,7 @@ export interface operations {
             };
         };
     };
-    create: {
+    create_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -2616,7 +2746,7 @@ export interface operations {
             };
         };
     };
-    create_1: {
+    create_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -2812,7 +2942,7 @@ export interface operations {
             };
         };
     };
-    create_2: {
+    create_3: {
         parameters: {
             query?: never;
             header?: never;

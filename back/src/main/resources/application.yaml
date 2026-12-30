@@ -97,6 +97,12 @@ custom:
     prefetch:
       # 봇 단어를 미리 받을지. 서버를 켤 때마다 사전을 최대 500번 부르므로 운영에서만 켠다.
       enabled: false
+  payment:
+    toss:
+      # 토스페이먼츠 시크릿 키(테스트 키). 비어 있으면 서버는 뜨지만 충전할 수 없다(503-3).
+      # 실제 값은 Git에 올리지 않고 환경 변수(.env, Render)로만 넣는다.
+      secretKey: ${CUSTOM__PAYMENT__TOSS__SECRET_KEY:}
+      baseUrl: https://api.tosspayments.com
   bot:
     # 쉬움 봇이 한 턴에 포기할 확률(0~1). 봇이 세 단어를 낸 뒤부터 적용한다. (BotGiveUpPolicy)
     easyGiveUpProbability: ${CUSTOM__BOT__EASY_GIVE_UP_PROBABILITY:0.1}
