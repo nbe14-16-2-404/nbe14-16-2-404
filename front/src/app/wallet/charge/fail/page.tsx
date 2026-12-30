@@ -5,15 +5,17 @@ import { useSearchParams } from "next/navigation";
 
 import { Suspense } from "react";
 
-/** 결제창에서 실패하거나 취소했을 때의 안내. 토스가 주소에 붙여 준 code로 문구를 고른다. */
+import { chargeFailNotice } from "@/domain/wallet/chargeResult";
+
+/** 결제창에서 실패하거나 취소했을 때의 안내. 제목과 이유를 보여 준다. */
 function FailMessage() {
-  // 주소의 message는 누구나 바꿔 넣을 수 있어 화면에 그대로 보여 주지 않는다.
-  const isCanceled = useSearchParams().get("code") === "PAY_PROCESS_CANCELED";
+  const { title, reason } = chargeFailNotice(useSearchParams().get("code"));
 
   return (
-    <h1 className="text-xl font-bold">
-      {isCanceled ? "결제를 취소했어요" : "결제하지 못했어요"}
-    </h1>
+    <>
+      <h1 className="text-xl font-bold">{title}</h1>
+      <p>{reason}</p>
+    </>
   );
 }
 

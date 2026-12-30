@@ -25,9 +25,11 @@ export default withLogin(function Page() {
   const [errorMsg, setErrorMsg] = useState("");
 
   // 모바일은 결제창이 이 화면을 대신해 열린다. "뒤로 가기"로 오면 브라우저가 떠날 때 화면을 그대로 되살리기도 한다.
-  // 그때 "결제 진행 중"으로 잠긴 버튼을 푼다.
+  // 그때 "결제 진행 중"으로 잠긴 버튼을 푼다. pageshow는 처음 열 때도 오므로, 되살아난 화면(persisted)인지 확인한다.
   useEffect(() => {
-    const unlock = () => setIsPaying(false);
+    const unlock = (e: PageTransitionEvent) => {
+      if (e.persisted) setIsPaying(false);
+    };
     window.addEventListener("pageshow", unlock);
     return () => window.removeEventListener("pageshow", unlock);
   }, []);

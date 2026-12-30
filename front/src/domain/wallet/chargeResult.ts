@@ -29,3 +29,37 @@ export function readChargeParams(params: {
  */
 export const canRetryConfirm = (resultCode?: string) =>
   resultCode === undefined || resultCode.startsWith("5");
+
+/**
+ * 실패 페이지에 보여 줄 제목과 이유. 토스가 주소에 붙여 준 code로 고른다.
+ * 함께 오는 message는 누구나 바꿔 넣을 수 있어 쓰지 않고, 우리가 정한 문구만 보여 준다.
+ * 코드 목록: https://docs.tosspayments.com/sdk/v2/error-codes (failUrl로 전달되는 에러)
+ */
+export function chargeFailNotice(code: string | null): {
+  title: string;
+  reason: string;
+} {
+  switch (code) {
+    case "PAY_PROCESS_CANCELED":
+      return {
+        title: "결제를 취소했어요",
+        reason: "결제를 끝내기 전에 취소했어요.",
+      };
+    case "REJECT_CARD_COMPANY":
+      return {
+        title: "결제하지 못했어요",
+        reason:
+          "카드사에서 결제를 거절했어요. 카드 정보를 확인하거나 다른 카드를 써 주세요.",
+      };
+    case "PAY_PROCESS_ABORTED":
+      return {
+        title: "결제하지 못했어요",
+        reason: "결제가 중간에 멈췄어요. 잠시 후 다시 시도해 주세요.",
+      };
+    default:
+      return {
+        title: "결제하지 못했어요",
+        reason: "결제 중에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
+      };
+  }
+}
