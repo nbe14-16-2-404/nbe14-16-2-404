@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { useEffect, useRef, useState } from "react";
 
 import { formatCoin, getWallet } from "@/domain/wallet/api";
@@ -25,6 +27,7 @@ export function PurchaseDialog({
   const [canBuy, setCanBuy] = useState(false);
   const [isBuying, setIsBuying] = useState(false);
   const [error, setError] = useState("");
+  const isShort = balance !== null && balance < offer.price;
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -33,12 +36,17 @@ export function PurchaseDialog({
 
     const timer = setTimeout(() => setCanBuy(true), BUY_DELAY_MS);
     let ignore = false;
-    getWallet().then((res) => {
-      if (!ignore && res.ok) setBalance(res.data.balance);
-    });
+    const loadBalance = () =>
+      getWallet().then((res) => {
+        if (!ignore && res.ok) setBalance(res.data.balance);
+      });
+    loadBalance();
+    // 새 탭에서 충전하고 돌아오면 바로 살 수 있게 잔액을 다시 불러온다.
+    window.addEventListener("focus", loadBalance);
     return () => {
       clearTimeout(timer);
       ignore = true;
+      window.removeEventListener("focus", loadBalance);
     };
   }, []);
 
@@ -46,9 +54,14 @@ export function PurchaseDialog({
     setIsBuying(true);
     setError("");
     const res = await purchaseProduct(offer, idempotencyKey);
+    // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 다시 불러와 충전 안내를 보여 준다.
+    const wallet =
+      !res.ok && res.resultCode === "400-8" ? await getWallet() : null;
     setIsBuying(false);
+    if (wallet?.ok) setBalance(wallet.data.balance);
     if (res.ok) onBought();
-    else setError(res.msg);
+    else if (!wallet?.ok || wallet.data.balance >= offer.price)
+      setError(res.msg);
   };
 
   return (
@@ -77,6 +90,20 @@ export function PurchaseDialog({
           내 잔액 {formatCoin(balance)}
         </p>
       )}
+      {isShort && (
+        <p role="status" className="mt-3 text-sm text-red-600">
+          {formatCoin(offer.price - balance)}이 부족해요.{" "}
+          {/* 이 탭에서 이동하면 플레이가 끊기므로 새 탭으로 연다. */}
+          <Link
+            href="/wallet/charge"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-700 underline"
+          >
+            충전하기(새 탭)
+          </Link>
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-red-600">
           {error}
@@ -92,7 +119,7 @@ export function PurchaseDialog({
         </button>
         <button
           className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-          disabled={!canBuy || isBuying}
+          disabled={!canBuy || isBuying || isShort}
           onClick={handleBuy}
         >
           {isBuying ? "구매 중..." : "구매"}
