@@ -91,6 +91,14 @@ jobs:
             echo "::error::메모리 512MB에서 앱이 켜지지 않았습니다. 위 로그를 확인해 주세요."
             exit 1
           fi
+          # 켜졌다는 로그를 남긴 직후 죽는 경우도 잡는다.
+          sleep 5
+          if [ "$(docker inspect -f '{{.State.Running}}' back-image-check)" != true ]; then
+            docker logs --tail 50 back-image-check
+            docker inspect -f '메모리 부족으로 종료: {{.State.OOMKilled}}, 종료 코드: {{.State.ExitCode}}' back-image-check
+            echo "::error::앱이 켜진 직후 종료됐습니다. 위 로그를 확인해 주세요."
+            exit 1
+          fi
           # 캐시를 읽지 못하면 앱은 켜지지만 부팅이 느려진다.
           if grep -E '\[(error|warning) *\]\[aot' "$RUNNER_TEMP/run.log"; then
             echo "::error::앱은 켜졌지만 AOT 캐시를 쓰지 못했습니다."
