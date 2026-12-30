@@ -214,6 +214,7 @@ cp .env.default .env
 - `CUSTOM__JWT__SECRET_KEY`: 충분히 긴 랜덤 문자열 (예: `openssl rand -hex 48`의 결과)
 - `CUSTOM__DICTIONARY__API_KEY` (선택): 표준국어대사전 Open API 키. 비워 두면 가짜 사전(하드코딩한 단어 몇십 개)으로 동작합니다. 실제 사전으로 확인하려면 [Open API 안내](https://kdict.korean.go.kr/standard/openapi/openApiInfo.do)에서 키를 발급받아 넣습니다.
 - `CUSTOM__PLAY__SECRET_ENCRYPTION_KEY` (선택): 게임 비밀키를 암호화하는 키 (`openssl rand -base64 32`의 결과). 비워 두면 게임 비밀키 등록만 503-2로 막힙니다. 자세한 내용은 [게임 제작 백엔드 설명](back/docs/play.md)을 참고하세요.
+- `CUSTOM__PAYMENT__TOSS__SECRET_KEY` (선택): 토스페이먼츠 시크릿 키. 비워 두면 코인 충전만 503-3으로 막힙니다. 자세한 내용은 [코인 충전 설정](#코인-충전-설정)을 참고하세요.
 - 소셜 로그인 키: 팀 비공개 채널에서 공유받습니다. 비워 두면 아이디/비밀번호 로그인만 동작합니다. 자세한 내용은 [소셜 로그인 설정](#소셜-로그인-설정)을 참고하세요.
 
 > ⚠️ `back/.env`는 절대 커밋하지 마세요. 이 리포는 Public입니다.
@@ -274,6 +275,22 @@ pnpm dlx openapi-typescript http://localhost:8080/v3/api-docs \
   -o src/global/backend/apiV1/schema.d.ts
 ```
 
+### 코인 충전 설정
+
+토스페이먼츠 **테스트 키**로 결제합니다. 실제로 돈이 나가지 않습니다. 키가 없어도 다른 기능은 모두 동작합니다.
+
+[토스페이먼츠 개발자센터](https://developers.tosspayments.com)의 API 키 메뉴에서 **API 개별 연동 키** 한 쌍을 복사해 넣고, 백엔드와 프론트를 다시 시작합니다.
+
+| 키 | 로컬 | 운영 |
+|---|---|---|
+| 클라이언트 키 (`test_ck_...`) | `front/.env.local`의 `NEXT_PUBLIC_TOSS_CLIENT_KEY` | Vercel 환경변수 |
+| 시크릿 키 (`test_sk_...`) | `back/.env`의 `CUSTOM__PAYMENT__TOSS__SECRET_KEY` | Render Secret File(`.env`) |
+
+- 결제위젯 연동 키(`test_gck_...`, `test_gsk_...`)로는 결제창을 띄울 수 없습니다.
+- 두 키는 같은 상점의 한 쌍이어야 합니다.
+- 클라이언트 키는 커밋되는 `front/.env`가 아니라 `front/.env.local`에 넣습니다. 시크릿 키는 프론트에 넣지 않습니다.
+- `NEXT_PUBLIC_*` 값은 빌드할 때 코드에 들어갑니다. Vercel에서 값을 바꾸면 다시 배포해야 합니다.
+
 ### 소셜 로그인 설정
 
 카카오·구글·네이버 앱은 팀 공용으로 하나씩 등록해 두었습니다. 키를 공유받아 `back/.env`에 넣으면 로컬에서 바로 동작합니다.
@@ -313,6 +330,7 @@ Redirect URI는 제공자마다 로컬용과 운영용을 모두 등록합니다
 - **Vercel 환경변수에 아래 두 값을 꼭 넣어야 합니다.** 저장소에 커밋된 `front/.env`에는 로컬 주소(`localhost`)가 들어 있어서, Vercel에 값이 없으면 빌드는 성공하지만 운영 프론트가 `localhost`를 부릅니다. Vercel 환경변수가 `front/.env`보다 우선합니다.
   - `NEXT_PUBLIC_API_BASE_URL=https://eouieopne-back.onrender.com` (프록시가 넘겨 줄 백엔드 주소)
   - `NEXT_PUBLIC_FRONTEND_BASE_URL=https://nbe14-16-2-404.vercel.app` (소셜 로그인 후 돌아올 주소)
+- 코인 충전에 필요한 키는 [코인 충전 설정](#코인-충전-설정)을 참고하세요. 없으면 충전만 막힙니다.
 
 ## 참고
 
