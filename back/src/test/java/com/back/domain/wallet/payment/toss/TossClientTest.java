@@ -31,6 +31,11 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 /** 토스 승인 요청의 모양과, 응답을 거절·모름으로 나누는 규칙 테스트. 가짜 서버를 쓴다. */
 class TossClientTest {
     static final String URL = "https://toss.test/v1/payments/confirm";
+    static final String LOOKUP_URL = "https://toss.test/v1/payments/payKey";
+
+    // 토스 문서의 방식: base64("시크릿키:")
+    static final String AUTH =
+            "Basic " + Base64.getEncoder().encodeToString("test_secret:".getBytes(StandardCharsets.UTF_8));
 
     MockRestServiceServer server;
     TossClient tossClient;
@@ -46,11 +51,9 @@ class TossClientTest {
     @DisplayName("시크릿 키로 인증하고, 같은 결제를 다시 요청하면 같은 멱등성 키를 보낸다")
     void request() {
         List<String> keys = new ArrayList<>();
-        // 토스 문서의 방식: base64("시크릿키:")
-        String auth = "Basic " + Base64.getEncoder().encodeToString("test_secret:".getBytes(StandardCharsets.UTF_8));
         server.expect(ExpectedCount.times(3), requestTo(URL))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(header("Authorization", auth))
+                .andExpect(header("Authorization", AUTH))
                 .andExpect(content().json("{\"orderId\": \"order\", \"amount\": 1000}"))
                 .andExpect(request -> keys.add(request.getHeaders().getFirst("Idempotency-Key")))
                 .andRespond(withSuccess(body("DONE", 1000), MediaType.APPLICATION_JSON));
@@ -75,16 +78,66 @@ class TossClientTest {
     }
 
     @Test
-    @DisplayName("시간 초과, 서버 오류, 모르는 에러 코드는 결과를 모르는 것으로 알린다")
-    void unknown() {
+    @DisplayName("시간 초과는 조회하지 않고, 결과를 모르는 것으로 알린다")
+    void timeout() {
         server.expect(requestTo(URL)).andRespond(withException(new SocketTimeoutException()));
-        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY)
-                .contentType(MediaType.TEXT_HTML).body("<html></html>"));
+
+        assertUnknown();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("모르는 에러가 와도 조회해 보니 승인된 결제면 정상으로 끝난다")
+    void errorButPaid() {
+        expectServerError();
+        server.expect(requestTo(LOOKUP_URL)).andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", AUTH))
+                .andRespond(withSuccess(body("DONE", 1000), MediaType.APPLICATION_JSON));
         server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"code\": \"ALREADY_PROCESSED_PAYMENT\", \"message\": \"이미 처리된 결제 입니다.\"}"));
+        expectLookup(body("DONE", 1000));
 
-        for (int i = 0; i < 3; i++) assertUnknown();
+        for (int i = 0; i < 2; i++)
+            assertThatCode(() -> tossClient.confirm("payKey", "order", 1000)).doesNotThrowAnyException();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("모르는 에러 뒤에 조회해 보니 승인되지 않고 끝난 결제면 거절로 알린다")
+    void errorAndNotPaid() {
+        for (String status : List.of("ABORTED", "EXPIRED")) {
+            expectServerError();
+            expectLookup(body(status, 1000));
+        }
+
+        for (int i = 0; i < 2; i++)
+            assertThatThrownBy(() -> tossClient.confirm("payKey", "order", 1000))
+                    .isInstanceOf(TossRejectedException.class);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("조회로도 승인 여부를 알 수 없거나 주문과 다른 결제면 결과를 모르는 것으로 알린다")
+    void errorAndStillUnknown() {
+        List<String> payments = List.of(
+                body("IN_PROGRESS", 1000),
+                body("DONE", 10),
+                // 상태가 빠진 응답
+                "{\"orderId\": \"order\", \"totalAmount\": 1000}",
+                // 다른 주문의 paymentKey를 보낸 경우. 승인으로도 거절로도 다루지 않는다.
+                body("DONE", 1000).replace("\"order\"", "\"otherOrder\""),
+                body("ABORTED", 1000).replace("\"order\"", "\"otherOrder\"")
+        );
+        for (String payment : payments) {
+            expectServerError();
+            expectLookup(payment);
+        }
+        // 조회까지 실패한 경우
+        expectServerError();
+        server.expect(requestTo(LOOKUP_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        for (int i = 0; i < payments.size() + 1; i++) assertUnknown();
         server.verify();
     }
 
@@ -107,6 +160,17 @@ class TossClientTest {
                 .isInstanceOfSatisfying(ServiceException.class,
                         e -> assertThat(e.getRsData().resultCode()).isEqualTo("503-3"));
         assertThatCode(tossClient::requireConfigured).doesNotThrowAnyException();
+    }
+
+    /** 승인 요청에 거절인지 알 수 없는 에러를 돌려준다. */
+    private void expectServerError() {
+        server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY)
+                .contentType(MediaType.TEXT_HTML).body("<html></html>"));
+    }
+
+    /** 이어지는 결제 조회에 이 응답을 돌려준다. */
+    private void expectLookup(String payment) {
+        server.expect(requestTo(LOOKUP_URL)).andRespond(withSuccess(payment, MediaType.APPLICATION_JSON));
     }
 
     private void assertUnknown() {

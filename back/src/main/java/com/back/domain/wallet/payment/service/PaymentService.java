@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 2. 토스 승인 API를 부른다 (트랜잭션 밖. 응답을 기다리는 동안 DB 연결을 붙잡지 않는다).
  * 3. 주문을 잠그고, 완료 표시와 코인 지급을 한 트랜잭션으로 처리한다.
  * 2와 3 사이에 서버가 꺼지면 주문은 READY로 남는다. 같은 값으로 승인을 다시 요청하면 토스가 처음 결과를 돌려줘 3부터 이어진다.
+ * 처음 결과가 에러였으면 TossClient가 결제를 조회해 실제로 승인됐는지 확인한다.
  */
 @Slf4j
 @Service

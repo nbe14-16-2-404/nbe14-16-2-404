@@ -15,6 +15,7 @@ import java.util.UUID;
  * <p>
  * 실패를 "확실한 거절"(TossRejectedException)과 "결과를 모름"(TossUnknownResultException)으로 나눠 알린다.
  * 모르는 것을 거절로 다루면, 돈은 나갔는데 코인은 못 받는 주문이 생긴다.
+ * 승인 요청에 모르는 에러가 오면 결제를 조회해 실제 상태로 정한다.
  */
 public class TossClient {
     // 돈이 나가지 않은 것이 확실한 에러 코드. 여기 없는 코드는 모두 "결과를 모름"으로 다룬다.
@@ -28,6 +29,9 @@ public class TossClient {
             "NOT_FOUND_PAYMENT_SESSION",
             "NOT_FOUND_PAYMENT"
     );
+
+    // 결제를 조회했을 때 승인되지 않고 끝난 상태. ABORTED는 승인 실패, EXPIRED는 승인 없이 유효 시간이 지난 것이다.
+    private static final Set<String> NOT_PAID_STATUSES = Set.of("ABORTED", "EXPIRED");
 
     private final RestClient restClient;
     private final String secretKey;
@@ -44,7 +48,12 @@ public class TossClient {
     private record ConfirmReqBody(String paymentKey, String orderId, long amount) {
     }
 
-    private record ConfirmResBody(String orderId, String status, long totalAmount) {
+    /** 토스의 결제 정보. 승인과 조회가 같은 모양으로 응답한다. */
+    private record PaymentResBody(String orderId, String status, long totalAmount) {
+        /** 이 주문의 금액이 실제로 결제됐는지 확인한다. */
+        boolean isPaid(String expectedOrderId, long expectedAmount) {
+            return "DONE".equals(status) && expectedOrderId.equals(orderId) && totalAmount == expectedAmount;
+        }
     }
 
     private record ErrorResBody(String code, String message) {
@@ -69,7 +78,7 @@ public class TossClient {
     public void confirm(String paymentKey, String orderId, long amount) {
         requireConfigured();
 
-        ConfirmResBody res;
+        PaymentResBody res;
         try {
             res = restClient.post()
                     .uri("/v1/payments/confirm")
@@ -79,18 +88,52 @@ public class TossClient {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new ConfirmReqBody(paymentKey, orderId, amount))
                     .retrieve()
-                    .body(ConfirmResBody.class);
+                    .body(PaymentResBody.class);
         } catch (RestClientResponseException e) {
-            throw toException(e);
+            RuntimeException failure = toException(e);
+            if (!(failure instanceof TossUnknownResultException unknown)) throw failure;
+
+            // 같은 멱등성 키로 다시 요청해도 토스는 처음의 에러를 그대로 돌려준다. 재시도로는 풀리지 않으므로 조회한다.
+            checkPaidByLookup(paymentKey, orderId, amount, unknown);
+            return;
         } catch (RestClientException e) {
             // 시간 초과, 연결 끊김, 읽을 수 없는 응답. 요청은 토스에 도착했을 수 있다.
+            // 바로 조회하면 사용자가 두 배로 기다릴 수 있어 여기서 끝낸다. 다시 요청하면 처음 결과를 받는다.
             throw new TossUnknownResultException("토스 승인 응답을 받지 못했습니다.", e);
         }
 
         // 200이어도 돈이 들어왔다는 뜻은 아니다. 가상계좌는 입금 전(WAITING_FOR_DEPOSIT)에도 200을 준다.
-        if (res == null || !"DONE".equals(res.status())
-                || !orderId.equals(res.orderId()) || res.totalAmount() != amount)
+        if (res == null || !res.isPaid(orderId, amount))
             throw new TossUnknownResultException("토스 승인 응답이 주문과 다릅니다: " + res, null);
+    }
+
+    /**
+     * 결제를 조회해 승인됐는지 확인한다. 정상으로 끝나면 돈이 나간 것이다.
+     *
+     * @param unknown 승인 요청이 실패한 원인. 조회로도 알 수 없으면 그대로 던진다.
+     * @throws TossRejectedException 승인되지 않고 끝난 결제일 때
+     */
+    private void checkPaidByLookup(String paymentKey, String orderId, long amount, TossUnknownResultException unknown) {
+        PaymentResBody payment;
+        try {
+            payment = restClient.get()
+                    // paymentKey는 브라우저가 보낸 값이라 이어 붙이지 않고 변수로 넣어 인코딩되게 한다.
+                    .uri("/v1/payments/{paymentKey}", paymentKey)
+                    .headers(headers -> headers.setBasicAuth(secretKey, "", StandardCharsets.UTF_8))
+                    .retrieve()
+                    .body(PaymentResBody.class);
+        } catch (RestClientException e) {
+            unknown.addSuppressed(e);
+            throw unknown;
+        }
+
+        // 다른 주문의 paymentKey를 보냈을 수 있으므로 주문 번호가 같을 때만 믿는다.
+        // status가 없는 응답도 여기서 거른다 (Set.of의 contains는 null을 받으면 예외를 던진다).
+        if (payment == null || payment.status() == null || !orderId.equals(payment.orderId())) throw unknown;
+        if (payment.isPaid(orderId, amount)) return;
+        if (NOT_PAID_STATUSES.contains(payment.status())) throw new TossRejectedException("승인되지 않은 결제입니다.");
+
+        throw unknown;
     }
 
     /**
