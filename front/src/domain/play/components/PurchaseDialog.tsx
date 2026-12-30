@@ -61,11 +61,18 @@ export function PurchaseDialog({
   const handleBuy = async () => {
     setIsBuying(true);
     const res = await purchaseProduct(offer, idempotencyKey);
-    // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 다시 불러와 충전 안내를 보여 준다.
-    if (!res.ok && isNotEnoughCoin(res.resultCode)) await loadBalance();
     setIsBuying(false);
-    if (res.ok) onBought();
-    else setFailure(res);
+    if (res.ok) {
+      onBought();
+      return;
+    }
+    setFailure(res);
+    if (isNotEnoughCoin(res.resultCode)) {
+      // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 옛 잔액을 비워 서버의 오류를 먼저 보여 주고,
+      // 다시 불러오면 충전 안내로 바뀐다. 기다리는 동안에도 창을 닫을 수 있다.
+      setBalance(null);
+      loadBalance();
+    }
   };
 
   return (
