@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 실제 서버에 웹소켓으로 접속한다. PlaySocketTest처럼 @Transactional로 되돌리지 않고, 만든 게임은 직접 지운다.
+// 실제 서버에 웹소켓으로 접속한다. PlaySocketTestBase처럼 @Transactional로 되돌리지 않고, 만든 게임은 직접 지운다.
 // 테스트 전용 암호화 키 (0 32바이트). 실제 환경에서는 쓰지 않는다.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "CUSTOM__PLAY__SECRET_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")

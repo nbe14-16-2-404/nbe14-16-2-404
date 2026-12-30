@@ -38,7 +38,7 @@ class OutboxTest {
         List<String> expected = IntStream.range(0, 2000).mapToObj(String::valueOf).toList();
         for (String s : expected) outbox.send(new TextMessage(s));
 
-        PlaySocketTest.waitUntil(() -> sent.size() == expected.size());
+        PlaySocketTestBase.waitUntil(() -> sent.size() == expected.size());
         assertThat(sent).isEqualTo(expected);
     }
 

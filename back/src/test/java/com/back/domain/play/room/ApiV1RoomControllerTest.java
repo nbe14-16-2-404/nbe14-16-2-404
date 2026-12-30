@@ -34,7 +34,7 @@ class ApiV1RoomControllerTest {
     @Autowired
     MemberService memberService;
     /**
-     * 실제로 방을 여는 것(코드, 유지 시간, 같은 회원의 두 번째 요청)은 PlaySocketTest 에서 본다.
+     * 실제로 방을 여는 것(코드, 유지 시간, 같은 회원의 두 번째 요청)은 PlaySocketPrivateRoomTest 에서 본다.
      * 여기서는 로그인한 회원으로 방을 만들고 응답이 맞게 나가는지만 본다
      */
     @MockitoBean

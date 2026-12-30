@@ -23,7 +23,7 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 방에 들어올 때 불리는지는 PlaySocketTest에서 본다.
+// 방에 들어올 때 불리는지는 PlaySocketJoinTest에서 본다.
 // 여러 스레드가 함께 저장하므로 @Transactional로 되돌리지 않고 직접 지운다.
 @SpringBootTest
 @ActiveProfiles("test")
