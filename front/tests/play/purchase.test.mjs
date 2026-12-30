@@ -15,7 +15,8 @@ registerHooks({
     ),
 });
 const { default: client } = await import("../../src/global/backend/client.ts");
-const { purchaseProduct } = await import("../../src/domain/play/api.ts");
+const { getBuyerBalance, purchaseProduct } =
+  await import("../../src/domain/play/api.ts");
 
 const offer = { buyerId: 3, productId: 7, name: "검", price: 50 };
 let me;
@@ -62,4 +63,19 @@ test("같은 회원이면 상품 번호와 멱등 키를 보내 구매한다", a
   assert.deepEqual(purchases, [
     ["/api/v1/purchases", { productId: 7 }, { "Idempotency-Key": "key" }],
   ]);
+});
+
+test("구매 창의 잔액은 게임을 하던 회원의 것만 쓰고, 다른 계정이거나 불러오지 못하면 null이다", async () => {
+  const wallet = (ownerId) => ({ data: { data: { ownerId, balance: 50 } } });
+
+  client.GET = async () => wallet(3);
+  assert.equal(await getBuyerBalance(offer.buyerId), 50);
+
+  client.GET = async () => wallet(4);
+  assert.equal(await getBuyerBalance(offer.buyerId), null);
+
+  client.GET = async () => {
+    throw new TypeError("연결 실패");
+  };
+  assert.equal(await getBuyerBalance(offer.buyerId), null);
 });

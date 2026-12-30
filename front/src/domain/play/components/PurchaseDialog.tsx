@@ -2,9 +2,9 @@ import Link from "next/link";
 
 import { useEffect, useRef, useState } from "react";
 
-import { formatCoin, getWallet } from "@/domain/wallet/api";
+import { formatCoin } from "@/domain/wallet/api";
 
-import { purchaseProduct } from "../api";
+import { getBuyerBalance, purchaseProduct } from "../api";
 import type { PurchaseOffer } from "../messages";
 
 // 창이 뜨는 순간 게임을 하려고 누른 클릭으로 사지 않게, 그동안 구매 버튼을 막는다.
@@ -23,6 +23,7 @@ export function PurchaseDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   // 창 하나에 키 하나. 응답을 못 받아 다시 눌러도 서버가 한 번만 처리한다.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+  // 모르면 null. 이때는 구매를 막지 않고, 살 수 있는지는 서버가 정한다.
   const [balance, setBalance] = useState<number | null>(null);
   const [canBuy, setCanBuy] = useState(false);
   const [isBuying, setIsBuying] = useState(false);
@@ -35,33 +36,38 @@ export function PurchaseDialog({
     dialogRef.current?.focus();
 
     const timer = setTimeout(() => setCanBuy(true), BUY_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     let ignore = false;
-    const loadBalance = () =>
-      getWallet().then((res) => {
-        if (!ignore && res.ok) setBalance(res.data.balance);
-      });
+    const loadBalance = async () => {
+      const loaded = await getBuyerBalance(offer.buyerId);
+      if (!ignore) setBalance(loaded);
+    };
     loadBalance();
     // 새 탭에서 충전하고 돌아오면 바로 살 수 있게 잔액을 다시 불러온다.
     window.addEventListener("focus", loadBalance);
     return () => {
-      clearTimeout(timer);
       ignore = true;
       window.removeEventListener("focus", loadBalance);
     };
-  }, []);
+  }, [offer.buyerId]);
 
   const handleBuy = async () => {
     setIsBuying(true);
     setError("");
     const res = await purchaseProduct(offer, idempotencyKey);
-    // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 다시 불러와 충전 안내를 보여 준다.
-    const wallet =
-      !res.ok && res.resultCode === "400-8" ? await getWallet() : null;
+    let hasChargeGuide = false;
+    if (!res.ok && res.resultCode === "400-8") {
+      // 창을 띄운 뒤 다른 곳에서 코인을 썼으면 잔액이 달라져 있다. 다시 불러와 충전 안내를 보여 준다.
+      const latest = await getBuyerBalance(offer.buyerId);
+      setBalance(latest);
+      hasChargeGuide = latest !== null && latest < offer.price;
+    }
     setIsBuying(false);
-    if (wallet?.ok) setBalance(wallet.data.balance);
     if (res.ok) onBought();
-    else if (!wallet?.ok || wallet.data.balance >= offer.price)
-      setError(res.msg);
+    else if (!hasChargeGuide) setError(res.msg);
   };
 
   return (
