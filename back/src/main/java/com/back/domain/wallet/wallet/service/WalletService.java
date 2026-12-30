@@ -170,6 +170,27 @@ public class WalletService {
         }
     }
 
+    /** 충전에 필요한 회원 지갑을 미리 만든다. 충전 트랜잭션을 열기 전에 부른다 (클래스 주석의 1단계). */
+    public void prepareForCharge(long memberId) {
+        requireNoTransaction();
+
+        ensureWallet(WalletOwnerType.MEMBER, memberId);
+    }
+
+    /**
+     * 결제가 승인된 코인을 회원 지갑에 넣는다. 원장에 CHARGE 한 줄을 남긴다.
+     * <p>
+     * MANDATORY: 결제 상태를 바꾸는 트랜잭션 안에서만 부를 수 있다. 따로 커밋되면 상태와 코인이 어긋날 수 있다.
+     * 같은 결제로 두 번 부르지 않는 것은 결제 행을 잠그는 쪽(PaymentService)이 지킨다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void charge(long memberId, long coins, long paymentId) {
+        if (coins <= 0) throw new IllegalArgumentException("충전할 코인은 양수여야 합니다.");
+
+        Wallet wallet = getWithLock(WalletOwnerType.MEMBER, memberId);
+        post(wallet, coins, LedgerEntryType.CHARGE, paymentId, null);
+    }
+
     /**
      * 잔액을 바꾸고 원장 한 줄을 남긴다. 잔액을 바꾸는 유일한 곳이다.
      * 구매·충전·정산 기능도 이 메서드를 써야 한다.
