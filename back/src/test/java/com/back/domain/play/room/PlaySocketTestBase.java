@@ -23,7 +23,6 @@ import com.back.domain.word.word.repository.WordRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,6 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mockingDetails;
 
 // 방에 웹소켓으로 접속하는 테스트(PlaySocket…Test)가 함께 쓰는 준비와 정리. 설정이 같아서 서버는 한 번만 띄운다.
+// 한 테스트 파일에만 @MockitoBean이나 설정을 더하면 서버를 한 번 더 띄우므로, 필요하면 여기에 넣는다.
 // 실제 서버를 띄우고 웹소켓으로 접속한다. 방은 다른 스레드에서 돌고 DB도 커밋돼야 하므로
 // @Transactional로 되돌리지 않고, 만든 게임은 테스트가 끝날 때 직접 지운다.
 // 스크립트 오류를 모아 저장하는 간격을 줄인다. 기본값 5초면 waitUntil 의 제한 시간과 같다
@@ -115,7 +115,7 @@ abstract class PlaySocketTestBase {
     long gameId;
     final List<Long> createdGameIds = new ArrayList<>();
     boolean mayLeavePrivateRooms;
-    // t16에서 여러 스레드가 동시에 접속하므로 동기화된 목록을 쓴다
+    // 여러 스레드가 동시에 접속하는 테스트가 있으므로 동기화된 목록을 쓴다
     final List<WebSocketSession> sessions = Collections.synchronizedList(new ArrayList<>());
     /** 테스트가 바꾼 설정을 되돌리는 일. tearDown 에서 부른다 */
     final List<Runnable> restoreAfterTest = new ArrayList<>();
