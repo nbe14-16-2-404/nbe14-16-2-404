@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@stomp/stompjs": "7.5.0",
+    "@tosspayments/tosspayments-sdk": "2.11.0",
     "monaco-editor": "0.52.2",
     "next": "16.4.6",
     "openapi-fetch": "^0.17.0",
