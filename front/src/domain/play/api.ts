@@ -1,5 +1,6 @@
 // 플레이 화면이 쓰는 API 호출.
 import { call } from "@/domain/studio/api";
+import { getWallet } from "@/domain/wallet/api";
 import type { components } from "@/global/backend/apiV1/schema";
 import client from "@/global/backend/client";
 
@@ -62,6 +63,13 @@ export function purchaseProduct(
       body: { productId },
     });
   });
+}
+
+// 구매 창에 보여 줄 잔액. 불러오지 못했거나 다른 탭에서 계정을 바꿨으면 null.
+// 다른 계정의 잔액을 보여 주면 그 계정으로 충전하게 된다.
+export async function getBuyerBalance(buyerId: number) {
+  const res = await getWallet();
+  return res.ok && res.data.ownerId === buyerId ? res.data.balance : null;
 }
 
 // 수업용 비공개 방: 방 코드로 들어가는 플레이 화면 주소. 선생님이 이 링크나 코드를 학생들에게 나눠 준다.
