@@ -54,7 +54,7 @@ class ApiV1WsTicketControllerTest {
     @Autowired
     FriendshipService friendshipService;
     /**
-     * 같이 하기의 방 확인은 실제 방이 있어야 해서 PlaySocketTest 에서 본다.
+     * 같이 하기의 방 확인은 실제 방이 있어야 해서 PlaySocketJoinTest 에서 본다.
      * 여기서는 그 결과에 따라 응답 코드가 맞게 나가는지만 본다
      */
     @MockitoBean

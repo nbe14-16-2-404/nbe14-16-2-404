@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 방에서 난 오류가 여기까지 오는지는 PlaySocketTest에서 본다.
+// 방에서 난 오류가 여기까지 오는지는 PlaySocketScriptTest에서 본다.
 // flush는 이 스레드에서 직접 부르므로 저장한 것이 테스트와 함께 되돌려진다.
 @SpringBootTest
 @ActiveProfiles("test")
